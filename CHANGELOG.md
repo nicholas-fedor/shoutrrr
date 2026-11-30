@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Build each send's request parts once for all chats by @nicholas-fedor in [#2373](https://github.com/nicholas-fedor/shoutrrr/pull/2373)
 - Send JSON requests without building a client per send by @nicholas-fedor in [#2369](https://github.com/nicholas-fedor/shoutrrr/pull/2369)
 - Copy headers into each request's own header map by @nicholas-fedor in [#2359](https://github.com/nicholas-fedor/shoutrrr/pull/2359)
 - Build one push request per send by @nicholas-fedor in [#2357](https://github.com/nicholas-fedor/shoutrrr/pull/2357)
