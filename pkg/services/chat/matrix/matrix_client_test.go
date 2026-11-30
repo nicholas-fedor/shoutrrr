@@ -3,7 +3,6 @@ package matrix
 import (
 	"bytes"
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -72,6 +71,9 @@ var (
 		status: http.StatusUnauthorized,
 		body:   `{"errcode":"` + errCodeUnknownToken + `","error":"Unrecognized access token","soft_logout":false}`,
 	}
+	// testEvent is the encoded message event the send tests pass. The
+	// requests only read it, so the tests share it.
+	testEvent = []byte(`{"msgtype":"m.text","body":"test message"}`)
 )
 
 // Do answers req with the next scripted reply. A request whose context has
@@ -302,7 +304,7 @@ func TestAPIRequestFailures(t *testing.T) {
 			return c.apiDo(ctx, http.MethodGet, apiLogin, nil, &apiResLogin{})
 		},
 		"POST": func(c *client, ctx context.Context) error {
-			return c.apiDo(ctx, http.MethodPost, apiLogin, &struct{}{}, &apiResLogin{})
+			return c.apiDo(ctx, http.MethodPost, apiLogin, emptyJSONObject, &apiResLogin{})
 		},
 	}
 
@@ -332,22 +334,11 @@ func TestAPIRequestFailures(t *testing.T) {
 	}
 }
 
-// TestAPIDo verifies that apiDo reports marshaling, request creation, and
-// path escape errors without sending. It also checks the bodies it sends. A
-// request value goes as JSON with the given method, raw JSON goes byte for
-// byte, and a nil request sends no body.
+// TestAPIDo verifies that apiDo reports request creation and path escape
+// errors without sending. It also checks that a body goes byte for byte with
+// the given method and that a nil body sends no body.
 func TestAPIDo(t *testing.T) {
 	t.Parallel()
-
-	t.Run("unmarshalable request", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := newScriptedClient(t)
-		err := c.apiDo(t.Context(), http.MethodPost, apiLogin, make(chan string), &apiResLogin{})
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "marshaling")
-	})
 
 	t.Run("invalid method", func(t *testing.T) {
 		t.Parallel()
@@ -369,26 +360,14 @@ func TestAPIDo(t *testing.T) {
 		assert.Contains(t, err.Error(), "creating")
 	})
 
-	t.Run("JSON request", func(t *testing.T) {
+	t.Run("body sent byte for byte", func(t *testing.T) {
 		t.Parallel()
 
 		c, httpClient := newScriptedClient(t, ok(`{}`))
-		request := apiReqSend{MsgType: msgTypeText, Body: "test message"}
-		require.NoError(t, c.apiDo(t.Context(), http.MethodPut, "/_matrix/client/v3/rooms/!room/send/m.room.message/txn", request, &apiResEvent{}))
+		require.NoError(t, c.apiDo(t.Context(), http.MethodPost, apiLogin, []byte(`{ "kept": "as is" }`), &apiResLogin{}))
 
 		require.Len(t, httpClient.requests, 1)
-		assert.Equal(t, http.MethodPut, httpClient.requests[0].Method)
-		assert.Equal(t, "application/json", httpClient.requests[0].Header.Get("Content-Type"))
-		assert.JSONEq(t, `{"msgtype":"m.text","body":"test message"}`, httpClient.bodies[0])
-	})
-
-	t.Run("raw JSON request", func(t *testing.T) {
-		t.Parallel()
-
-		c, httpClient := newScriptedClient(t, ok(`{}`))
-		require.NoError(t, c.apiDo(t.Context(), http.MethodPost, apiLogin, jsontext.Value(`{ "kept": "as is" }`), &apiResLogin{}))
-
-		require.Len(t, httpClient.requests, 1)
+		assert.Equal(t, http.MethodPost, httpClient.requests[0].Method)
 		assert.Equal(t, "application/json", httpClient.requests[0].Header.Get("Content-Type"))
 		//nolint:testifylint // The bytes must match exactly, which JSONEq would not check.
 		assert.Equal(t, `{ "kept": "as is" }`, httpClient.bodies[0], "the request is sent byte for byte")
@@ -568,10 +547,8 @@ func TestAPIDoRetriesRateLimits(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		request := apiReqSend{MsgType: msgTypeText, Body: "test message"}
-
 		c, httpClient := newScriptedClient(t, rateLimited("2"), ok(`{"event_id":"$event"}`))
-		require.NoError(t, c.apiDo(t.Context(), http.MethodPut, apiRooms+"!room:matrix.example.com"+apiSendMessage+"txn", request, &apiResEvent{}))
+		require.NoError(t, c.apiDo(t.Context(), http.MethodPut, apiRooms+"!room:matrix.example.com"+apiSendMessage+"txn", testEvent, &struct{}{}))
 
 		assert.Equal(t, 2*time.Second, time.Since(start))
 		require.Equal(t, 2, httpClient.requestCount())
@@ -1084,14 +1061,14 @@ func TestSendMessageToRoom(t *testing.T) {
 		t.Parallel()
 
 		c, _ := newScriptedClient(t, failed("mock error"))
-		require.Error(t, c.sendMessageToRoom(t.Context(), "test message", "!room:matrix.example.com"))
+		require.Error(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
 	})
 
 	t.Run("room ID without the sigil", func(t *testing.T) {
 		t.Parallel()
 
 		c, httpClient := newScriptedClient(t)
-		require.ErrorIs(t, c.sendMessageToRoom(t.Context(), "test message", ".."), ErrInvalidRoomID)
+		require.ErrorIs(t, c.sendMessageToRoom(t.Context(), testEvent, ".."), ErrInvalidRoomID)
 		assert.Empty(t, httpClient.requests)
 	})
 
@@ -1099,7 +1076,7 @@ func TestSendMessageToRoom(t *testing.T) {
 		t.Parallel()
 
 		c, httpClient := newScriptedClient(t, ok(`{"event_id":"$event"}`))
-		require.NoError(t, c.sendMessageToRoom(t.Context(), "test message", "!a/../b?c:matrix.example.com"))
+		require.NoError(t, c.sendMessageToRoom(t.Context(), testEvent, "!a/../b?c:matrix.example.com"))
 		require.Len(t, httpClient.requests, 1)
 		assert.True(t, strings.HasPrefix(
 			httpClient.requests[0].URL.EscapedPath(),
@@ -1146,7 +1123,7 @@ func TestSendToExplicitRooms(t *testing.T) {
 			t.Parallel()
 
 			c, httpClient := newScriptedClient(t, tt.replies...)
-			err := c.sendToExplicitRooms(t.Context(), tt.rooms, "test message")
+			err := c.sendToExplicitRooms(t.Context(), tt.rooms, testEvent)
 
 			assert.Equal(t, tt.wantErrs, errorCount(err))
 			assert.Equal(t, tt.wantRequests, httpClient.requestCount())
@@ -1168,7 +1145,7 @@ func TestSendToExplicitRoomsContextEnded(t *testing.T) {
 	cancel()
 
 	c, httpClient := newScriptedClient(t)
-	err := c.sendToExplicitRooms(ctx, []string{"!a:matrix.example.com", "!b:matrix.example.com"}, "test message")
+	err := c.sendToExplicitRooms(ctx, []string{"!a:matrix.example.com", "!b:matrix.example.com"}, testEvent)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 1, errorCount(err))
@@ -1208,7 +1185,7 @@ func TestSendToJoinedRooms(t *testing.T) {
 			t.Parallel()
 
 			c, _ := newScriptedClient(t, tt.replies...)
-			err := c.sendToJoinedRooms(t.Context(), "test message")
+			err := c.sendToJoinedRooms(t.Context(), testEvent)
 
 			assert.Equal(t, tt.wantErrs, errorCount(err))
 
@@ -1254,12 +1231,12 @@ func TestSetAuthorizationHeader(t *testing.T) {
 	}
 }
 
-// TestGenerateTransactionID verifies that transaction IDs are unique and use
+// TestAppendTransactionID verifies that transaction IDs are unique and use
 // the timestamp-hex format.
-func TestGenerateTransactionID(t *testing.T) {
+func TestAppendTransactionID(t *testing.T) {
 	t.Parallel()
 
-	first, second := generateTransactionID(), generateTransactionID()
+	first, second := string(appendTransactionID(nil)), string(appendTransactionID(nil))
 
 	assert.NotEqual(t, first, second)
 	assert.Regexp(t, `^[0-9]+-[a-f0-9]+$`, first)

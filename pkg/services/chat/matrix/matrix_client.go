@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +49,11 @@ type client struct {
 	httpClient types.HTTPClient
 	// accessToken authenticates the requests after login, or is empty before.
 	accessToken string
+	// authorization is the Authorization header value for authorizedToken,
+	// kept so each request does not build it again.
+	authorization string
+	// authorizedToken is the access token authorization was built from.
+	authorizedToken string
 	// renewal, when set, logs the client in again after the homeserver
 	// rejects its token.
 	//
@@ -123,12 +128,11 @@ const (
 
 	// transactionIDRandLen is the length of random bytes in transaction ID.
 	transactionIDRandLen = 8
-
-	// byteMask is the mask for extracting a single byte from an integer.
-	byteMask = 0xFF
-
-	// bitsPerByte is the number of bits in a byte.
-	bitsPerByte = 8
+	// decimalBase is the base of the transaction ID's time.
+	decimalBase = 10
+	// requestPathCap is the room path length a request path is built in
+	// without growing, which fits a room ID or alias and a transaction ID.
+	requestPathCap = 128
 
 	// authorizationHeader is the HTTP header name for Bearer token authentication.
 	authorizationHeader = "Authorization"
@@ -156,9 +160,8 @@ const (
 )
 
 // emptyJSONObject is the request body of a room join, which takes no fields. A
-// request only reads its body, so concurrent joins share it. It is held as an
-// interface value, so passing it as a request does not box the slice again.
-var emptyJSONObject any = jsontext.Value(`{}`)
+// request only reads its body, so concurrent joins share it.
+var emptyJSONObject = []byte(`{}`)
 
 // Do performs the HTTP request.
 //
@@ -194,8 +197,8 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //   - ctx: cancellation and deadline for the request and the waits.
 //   - method: the HTTP method.
 //   - path: the escaped API path, which the request uses as written.
-//   - request: the value sent as the JSON request body, sent byte for byte
-//     when it is a [jsontext.Value], or nil to send no body.
+//   - body: the encoded JSON request body, sent byte for byte, or nil to
+//     send no body.
 //   - response: the value the JSON response is decoded into.
 //
 // Returns:
@@ -203,11 +206,10 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //     [ErrUnexpectedStatus] for such a status without one, the rate limit's
 //     error joined with ctx's error when ctx ends during a wait, the error of
 //     logging in again (returned by later requests too, unless ctx ended the
-//     login), or the marshaling, request, read, or decoding error. Reading
-//     stops at [httpbody.MaxSize]. A status outside 200 to 299 is reported
-//     from the bytes read, and an oversized success body wraps
-//     [httpbody.ErrTooLarge].
-func (c *client) apiDo(ctx context.Context, method, path string, request, response any) error {
+//     login), or the request, read, or decoding error. Reading stops at
+//     [httpbody.MaxSize]. A status outside 200 to 299 is reported from the
+//     bytes read, and an oversized success body wraps [httpbody.ErrTooLarge].
+func (c *client) apiDo(ctx context.Context, method, path string, body []byte, response any) error {
 	if c.loginErr != nil {
 		return c.loginErr
 	}
@@ -215,20 +217,6 @@ func (c *client) apiDo(ctx context.Context, method, path string, request, respon
 	if c.renewal.rejected != "" {
 		if err := c.renew(ctx, c.renewal.rejected); err != nil {
 			return err
-		}
-	}
-
-	var body []byte
-
-	switch request := request.(type) {
-	case nil:
-	case jsontext.Value:
-		// Raw JSON goes out as it is, which skips the encoder's check and copy.
-		body = request
-	default:
-		var err error
-		if body, err = json.Marshal(request, jsonopts.Default); err != nil {
-			return fmt.Errorf("marshaling %s request: %w", method, err)
 		}
 	}
 
@@ -300,13 +288,9 @@ func (c *client) getJoinedRooms(ctx context.Context) ([]string, error) {
 func (c *client) joinRoom(ctx context.Context, room string) (string, error) {
 	resRoom := apiResRoom{}
 
-	err := c.apiDo(
-		ctx,
-		http.MethodPost,
-		apiRoomJoin+url.PathEscape(room),
-		emptyJSONObject,
-		&resRoom,
-	)
+	path := appendRoomSegment(append(make([]byte, 0, requestPathCap), apiRoomJoin...), room)
+
+	err := c.apiDo(ctx, http.MethodPost, string(path), emptyJSONObject, &resRoom)
 	if err != nil {
 		return "", err
 	}
@@ -380,21 +364,17 @@ func (c *client) login(ctx context.Context, user, password string) error {
 func (c *client) loginPassword(ctx context.Context, user, password string) error {
 	response := apiResLogin{}
 
-	deviceID := generateDeviceID(user, c.host)
-
-	err := c.apiDo(
-		ctx,
-		http.MethodPost,
-		apiLogin,
-		&apiReqLogin{
-			Type:       flowLoginPassword,
-			Password:   password,
-			Identifier: identifier{Type: idTypeUser, User: user},
-			DeviceID:   deviceID,
-		},
-		&response,
-	)
+	body, err := json.Marshal(&apiReqLogin{
+		Type:       flowLoginPassword,
+		Password:   password,
+		Identifier: identifier{Type: idTypeUser, User: user},
+		DeviceID:   generateDeviceID(user, c.host),
+	}, jsonopts.Default)
 	if err != nil {
+		return fmt.Errorf("encoding login request: %w", err)
+	}
+
+	if err := c.apiDo(ctx, http.MethodPost, apiLogin, body, &response); err != nil {
 		return fmt.Errorf("failed to log in: %w", err)
 	}
 
@@ -556,11 +536,17 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 //     error when it ended the send, joined. A failed lookup of the joined rooms
 //     returns its own error. An account in no room returns [ErrNoJoinedRooms].
 func (c *client) sendMessage(ctx context.Context, message string, rooms []string) error {
-	if len(rooms) >= minSliceLength {
-		return c.sendToExplicitRooms(ctx, rooms, message)
+	// Every room gets the same event, so it is encoded once.
+	event, err := json.Marshal(&apiReqSend{MsgType: msgTypeText, Body: message}, jsonopts.Default)
+	if err != nil {
+		return fmt.Errorf("encoding message: %w", err)
 	}
 
-	return c.sendToJoinedRooms(ctx, message)
+	if len(rooms) >= minSliceLength {
+		return c.sendToExplicitRooms(ctx, rooms, event)
+	}
+
+	return c.sendToJoinedRooms(ctx, event)
 }
 
 // sendMessageToRoom sends a message to a specific room using PUT method with transaction ID.
@@ -568,26 +554,24 @@ func (c *client) sendMessage(ctx context.Context, message string, rooms []string
 //
 // Parameters:
 //   - ctx: bounds the request.
-//   - message: the message.
+//   - event: the encoded message event.
 //   - roomID: the room ID.
 //
 // Returns:
 //   - error: [ErrInvalidRoomID] for a room ID without the ! sigil, or the
 //     request error or the API's error.
-func (c *client) sendMessageToRoom(ctx context.Context, message, roomID string) error {
-	rest, ok := strings.CutPrefix(roomID, roomIDSigil)
-	if !ok {
+func (c *client) sendMessageToRoom(ctx context.Context, event []byte, roomID string) error {
+	if !strings.HasPrefix(roomID, roomIDSigil) {
 		return ErrInvalidRoomID
 	}
 
-	resEvent := apiResEvent{}
-	txnID := generateTransactionID()
+	path := append(make([]byte, 0, requestPathCap), apiRooms...)
+	path = appendRoomSegment(path, roomID)
+	path = append(path, apiSendMessage...)
+	path = appendTransactionID(path)
 
-	// A path segment holds the ! as is, so only the rest of the room ID is
-	// escaped.
-	path := apiRooms + roomIDSigil + url.PathEscape(rest) + apiSendMessage + txnID
-
-	return c.apiDo(ctx, http.MethodPut, path, &apiReqSend{MsgType: msgTypeText, Body: message}, &resEvent)
+	// The reply holds the sent event's ID, which the send does not need.
+	return c.apiDo(ctx, http.MethodPut, string(path), event, &struct{}{})
 }
 
 // sendToExplicitRooms sends a message to explicitly specified rooms, and keeps
@@ -600,12 +584,12 @@ func (c *client) sendMessageToRoom(ctx context.Context, message, roomID string) 
 // Parameters:
 //   - ctx: bounds the requests.
 //   - rooms: the room aliases or IDs.
-//   - message: the message.
+//   - event: the encoded message event.
 //
 // Returns:
 //   - error: the errors of the rooms that are empty or that the message could
 //     not reach, and ctx's error when it ended the send, joined.
-func (c *client) sendToExplicitRooms(ctx context.Context, rooms []string, message string) error {
+func (c *client) sendToExplicitRooms(ctx context.Context, rooms []string, event []byte) error {
 	return sequential.Send(
 		ctx,
 		rooms,
@@ -627,7 +611,7 @@ func (c *client) sendToExplicitRooms(ctx context.Context, rooms []string, messag
 				c.logger.Debug(ctx, "room alias resolved")
 			}
 
-			if err := c.sendMessageToRoom(ctx, message, roomID); err != nil {
+			if err := c.sendMessageToRoom(ctx, event, roomID); err != nil {
 				return fmt.Errorf("failed to send message to room '%v': %w", roomID, err)
 			}
 
@@ -641,13 +625,13 @@ func (c *client) sendToExplicitRooms(ctx context.Context, rooms []string, messag
 //
 // Parameters:
 //   - ctx: bounds the requests.
-//   - message: the message.
+//   - event: the encoded message event.
 //
 // Returns:
 //   - error: the errors of the rooms the message could not reach and ctx's
 //     error when it ended the send, joined. A failed lookup of the joined rooms
 //     returns its own error. An account in no room returns [ErrNoJoinedRooms].
-func (c *client) sendToJoinedRooms(ctx context.Context, message string) error {
+func (c *client) sendToJoinedRooms(ctx context.Context, event []byte) error {
 	joinedRooms, err := c.getJoinedRooms(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to get joined rooms: %w", err)
@@ -662,7 +646,7 @@ func (c *client) sendToJoinedRooms(ctx context.Context, message string) error {
 			// Rooms identify the recipients, so the record leaves them out.
 			c.logger.Debug(ctx, "sending message")
 
-			if err := c.sendMessageToRoom(ctx, message, roomID); err != nil {
+			if err := c.sendMessageToRoom(ctx, event, roomID); err != nil {
 				return fmt.Errorf("failed to send message to room '%v': %w", roomID, err)
 			}
 
@@ -675,28 +659,58 @@ func (c *client) sendToJoinedRooms(ctx context.Context, message string) error {
 // Parameters:
 //   - req: the request.
 func (c *client) setAuthorizationHeader(req *http.Request) {
-	if c.accessToken != "" {
-		req.Header.Set(authorizationHeader, bearerPrefix+c.accessToken)
+	if c.accessToken == "" {
+		return
 	}
+
+	if c.authorizedToken != c.accessToken {
+		c.authorization = bearerPrefix + c.accessToken
+		c.authorizedToken = c.accessToken
+	}
+
+	req.Header.Set(authorizationHeader, c.authorization)
 }
 
-// generateTransactionID generates a unique transaction ID using a timestamp
-// and random bytes to ensure uniqueness across requests.
+// appendTransactionID appends a unique transaction ID to dst. The ID is the
+// time in nanoseconds and random bytes in hex, joined by a dash.
+//
+// Parameters:
+//   - dst: the buffer to append to.
 //
 // Returns:
-//   - string: the transaction ID.
-func generateTransactionID() string {
+//   - []byte: dst with the transaction ID appended.
+func appendTransactionID(dst []byte) []byte {
 	now := time.Now().UnixNano()
-	randBytes := make([]byte, transactionIDRandLen)
 
-	if _, err := rand.Read(randBytes); err != nil {
-		// Fallback: use timestamp-based bytes if crypto/rand fails
-		for i := range randBytes {
-			randBytes[i] = byte((now >> (bitsPerByte * i)) & byteMask)
-		}
+	var randBytes [transactionIDRandLen]byte
+
+	// Read never returns an error, and it always fills the buffer.
+	_, _ = rand.Read(randBytes[:])
+
+	dst = strconv.AppendInt(dst, now, decimalBase)
+	dst = append(dst, '-')
+
+	return hex.AppendEncode(dst, randBytes[:])
+}
+
+// appendRoomSegment appends room to dst as one escaped path segment.
+//
+// A path segment holds the ! sigil of a room ID as is, so only the rest of the
+// ID is escaped. An alias is escaped whole, so its # does not start a fragment.
+//
+// Parameters:
+//   - dst: the buffer to append to.
+//   - room: the room ID or alias.
+//
+// Returns:
+//   - []byte: dst with the room appended.
+func appendRoomSegment(dst []byte, room string) []byte {
+	if rest, ok := strings.CutPrefix(room, roomIDSigil); ok {
+		dst = append(dst, roomIDSigil...)
+		room = rest
 	}
 
-	return fmt.Sprintf("%d-%s", now, hex.EncodeToString(randBytes))
+	return append(dst, url.PathEscape(room)...)
 }
 
 // generateDeviceID generates a deterministic device ID based on the user and
