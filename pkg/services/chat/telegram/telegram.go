@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 	"unicode/utf16"
@@ -166,15 +167,24 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		s.warnings.Plaintext(ctx, s)
 	}
 
-	httpClient := s.sendClient(ctx, &config)
+	client := Client{httpClient: s.sendClient(ctx, &config), token: config.Token, apiURL: config.APIURL}
+	endpoint := client.endpointURL("sendMessage")
+
+	// The chats go out one at a time, so they share one payload and one reply.
+	// The reply skips the sent message, which the send does not need.
+	var reply apiReply[struct{}]
 
 	return sequential.Send(
 		ctx,
 		targets,
 		sequential.PerTarget(defaultHTTPTimeout),
 		func(ctx context.Context, target chatTarget) error {
-			if err := s.sendMessageToAPI(ctx, httpClient, &payload, target, &config); err != nil {
-				return fmt.Errorf("sending to chat %q: %w", target.chat, err)
+			payload.ID = target.id
+			payload.MessageThreadID = target.threadID
+			reply = apiReply[struct{}]{}
+
+			if err := call(ctx, &client, http.MethodPost, endpoint, &payload, &reply); err != nil {
+				return fmt.Errorf("sending to chat %q: sending message: %w", target.chat, err)
 			}
 
 			return nil
@@ -232,35 +242,6 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 	}
 
 	return s.client.Client()
-}
-
-// sendMessageToAPI sends a send's message to one chat.
-//
-// Parameters:
-//   - ctx: cancellation and deadline for the request.
-//   - httpClient: the HTTP client of the send.
-//   - payload: the send's request body without a chat, which is left
-//     unchanged.
-//   - target: the chat to send the message to.
-//   - config: the configuration for this send.
-//
-// Returns:
-//   - error: the Telegram API error or the request error.
-func (*Service) sendMessageToAPI(
-	ctx context.Context,
-	httpClient types.HTTPClient,
-	payload *SendMessagePayload,
-	target chatTarget,
-	config *Config,
-) error {
-	request := *payload
-	request.ID = target.id
-	request.MessageThreadID = target.threadID
-
-	client := &Client{token: config.Token, apiURL: config.APIURL, httpClient: httpClient}
-	_, err := client.SendMessageContext(ctx, &request)
-
-	return err
 }
 
 // tooLong reports whether a message without a parse mode is longer than

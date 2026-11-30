@@ -44,10 +44,11 @@ type Message struct {
 	MessageID int64 `json:"message_id"`
 }
 
-// messageResponse is the response to a sendMessage request.
-type messageResponse struct {
-	// Result is the sent message when OK is true.
-	Result *Message `json:"result"`
+// apiReply is the reply to a Bot API request. It holds the method's result
+// when OK is true, and the failure otherwise.
+type apiReply[T any] struct {
+	// Result is the method's result when OK is true.
+	Result T `json:"result"`
 	// Description explains the failure when OK is false.
 	Description string `json:"description"`
 	// ErrorCode is the error code of the failure when OK is false.
@@ -63,18 +64,6 @@ type responseError struct {
 	// ErrorCode is the error code, usually the HTTP status.
 	ErrorCode int `json:"error_code"`
 	// OK is false for a failed request.
-	OK bool `json:"ok"`
-}
-
-// userResponse is the response to a getMe request.
-type userResponse struct {
-	// Description explains the failure when OK is false.
-	Description string `json:"description"`
-	// Result is the bot's user when OK is true.
-	Result User `json:"result"`
-	// ErrorCode is the error code of the failure when OK is false.
-	ErrorCode int `json:"error_code"`
-	// OK reports whether the request succeeded.
 	OK bool `json:"ok"`
 }
 
@@ -116,18 +105,6 @@ type updatesRequest struct {
 	Limit int `json:"limit"`
 	// Timeout is how many seconds to long poll for updates, or 0 for none.
 	Timeout int `json:"timeout"`
-}
-
-// updatesResponse is the response to a getUpdates request.
-type updatesResponse struct {
-	// Description explains the failure when OK is false.
-	Description string `json:"description"`
-	// Result lists the updates when OK is true.
-	Result []Update `json:"result"`
-	// ErrorCode is the error code of the failure when OK is false.
-	ErrorCode int `json:"error_code"`
-	// OK reports whether the request succeeded.
-	OK bool `json:"ok"`
 }
 
 // inlineQuery is an incoming inline query.
