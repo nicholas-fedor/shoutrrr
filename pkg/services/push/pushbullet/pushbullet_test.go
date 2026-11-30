@@ -549,8 +549,7 @@ func TestServiceTimeout(t *testing.T) {
 }
 
 // TestSetHTTPClient verifies that sends use the client SetHTTPClient installs,
-// or the default client that nil restores, and that the API client built on
-// either carries the access token.
+// or the default client that nil restores.
 func TestSetHTTPClient(t *testing.T) {
 	t.Parallel()
 
@@ -578,8 +577,6 @@ func TestSetHTTPClient(t *testing.T) {
 			} else {
 				assert.IsType(t, &http.Client{}, service.client.Client())
 			}
-
-			assert.Equal(t, testToken, service.newJSONClient().Headers().Get("Access-Token"))
 		})
 	}
 }

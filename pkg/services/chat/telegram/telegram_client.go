@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
@@ -30,10 +31,13 @@ type Client struct {
 //   - *User: the bot's user, from getMe.
 //   - error: the Telegram API error or the request error.
 func (c *Client) GetBotInfo() (*User, error) {
-	response := &userResponse{}
-	jc := jsonclient.NewWithHTTPClient(c.httpClient)
+	req, err := jsonclient.NewRequest(context.Background(), http.MethodGet, c.endpointURL("getMe"), nil)
+	if err != nil {
+		return nil, fmt.Errorf("getting bot info: %w", err)
+	}
 
-	if err := jc.Get(c.endpointURL("getMe"), response); err != nil || !response.OK {
+	response := &userResponse{}
+	if err := jsonclient.Do(c.httpClient, req, response); err != nil || !response.OK {
 		return nil, fmt.Errorf("getting bot info: %w", responseErr(err, response.ErrorCode, response.Description))
 	}
 
@@ -65,10 +69,14 @@ func (c *Client) GetUpdates(
 		Timeout:        timeout,
 		AllowedUpdates: allowedUpdates,
 	}
-	response := &updatesResponse{}
-	jc := jsonclient.NewWithHTTPClient(c.httpClient)
 
-	if err := jc.Post(c.endpointURL("getUpdates"), request, response); err != nil || !response.OK {
+	req, err := jsonclient.NewRequest(context.Background(), http.MethodPost, c.endpointURL("getUpdates"), request)
+	if err != nil {
+		return nil, fmt.Errorf("getting updates: %w", err)
+	}
+
+	response := &updatesResponse{}
+	if err := jsonclient.Do(c.httpClient, req, response); err != nil || !response.OK {
 		return nil, fmt.Errorf("getting updates: %w", responseErr(err, response.ErrorCode, response.Description))
 	}
 
@@ -100,10 +108,13 @@ func (c *Client) SendMessage(message *SendMessagePayload) (*Message, error) {
 //   - error: the Telegram API error or the request error, which matches ctx's
 //     error when ctx ends the request.
 func (c *Client) SendMessageContext(ctx context.Context, message *SendMessagePayload) (*Message, error) {
-	response := &messageResponse{}
-	jc := jsonclient.NewContextClient(c.httpClient)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, c.endpointURL("sendMessage"), message)
+	if err != nil {
+		return nil, fmt.Errorf("sending message: %w", err)
+	}
 
-	if err := jc.PostContext(ctx, c.endpointURL("sendMessage"), message, response); err != nil || !response.OK {
+	response := &messageResponse{}
+	if err := jsonclient.Do(c.httpClient, req, response); err != nil || !response.OK {
 		return nil, fmt.Errorf("sending message: %w", responseErr(err, response.ErrorCode, response.Description))
 	}
 

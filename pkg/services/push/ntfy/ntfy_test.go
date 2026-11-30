@@ -125,16 +125,16 @@ func newRecordingClient(t *testing.T, responses ...cannedResponse) (*mocks.MockH
 // test output.
 //
 // Parameters:
-//   - t: the test.
+//   - tb: the test or benchmark.
 //   - rawURL: the service URL.
 //
 // Returns:
 //   - *Service: the service.
-func newTestService(t *testing.T, rawURL string) *Service {
-	t.Helper()
+func newTestService(tb testing.TB, rawURL string) *Service {
+	tb.Helper()
 
 	service := &Service{}
-	require.NoError(t, service.Initialize(parseTestURL(t, rawURL), log.New(t.Output(), "", 0)))
+	require.NoError(tb, service.Initialize(parseTestURL(tb, rawURL), log.New(tb.Output(), "", 0)))
 
 	return service
 }
@@ -1097,10 +1097,10 @@ func TestAddHeaderIfNotEmpty(t *testing.T) {
 
 	header := http.Header{}
 
-	addHeaderIfNotEmpty(&header, "Title", "")
+	addHeaderIfNotEmpty(header, "Title", "")
 	assert.Empty(t, header)
 
-	addHeaderIfNotEmpty(&header, "Tags", "a")
-	addHeaderIfNotEmpty(&header, "Tags", "b")
+	addHeaderIfNotEmpty(header, "Tags", "a")
+	addHeaderIfNotEmpty(header, "Tags", "b")
 	assert.Equal(t, http.Header{"Tags": {"a", "b"}}, header)
 }

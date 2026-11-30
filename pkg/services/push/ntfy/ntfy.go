@@ -175,19 +175,6 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 	}
 }
 
-// newAPIClient returns the JSON client for one send, so every send has its own
-// request headers.
-//
-// Parameters:
-//   - ctx: the context of the send, passed to the client's warnings.
-//   - config: the configuration for this send.
-//
-// Returns:
-//   - jsonclient.ContextClient: a new client over the send's HTTP client.
-func (s *Service) newAPIClient(ctx context.Context, config *Config) jsonclient.ContextClient {
-	return jsonclient.NewContextClient(s.sendClient(ctx, config))
-}
-
 // sendAPI sends a notification to the ntfy API. A topic behind a base path is
 // published as JSON to the base path, with the topic in the body.
 //
@@ -199,68 +186,72 @@ func (s *Service) newAPIClient(ctx context.Context, config *Config) jsonclient.C
 // Returns:
 //   - error: the ntfy API error or the request error.
 func (s *Service) sendAPI(ctx context.Context, config *Config, message string) error {
-	response := apiResponseError{}
-
-	client := s.newAPIClient(ctx, config)
-
-	// Prepare request headers
-	headers := client.Headers()
-
 	// Shoutrrr cannot tell whether a proxy strips the base path. Posted to the
 	// base path and topic, a message would reach a server hosted at the root
 	// as a topic and a sequence ID, and ntfy would publish it to the wrong
 	// topic. So a topic behind a base path is published as JSON to the base
 	// path itself, which a stripping proxy forwards to ntfy's root and a
-	// server hosted at the root answers with "page not found". The client
-	// already sends a JSON Content-Type.
+	// server hosted at the root answers with "page not found".
 	apiPath, request := config.Topic, any(message)
+
+	var contentType string
 
 	switch basePath, topic := path.Split(config.Topic); {
 	case basePath != "":
 		apiPath = basePath
 		request = &publishRequest{Topic: topic, Message: message, Markdown: config.Markdown}
+		contentType = jsonclient.ContentType
 	case config.Markdown:
-		headers.Set("Content-Type", "text/markdown")
+		contentType = "text/markdown"
 	default:
-		headers.Set("Content-Type", "text/plain; charset=utf-8")
+		contentType = "text/plain; charset=utf-8"
 	}
 
-	headers.Set("User-Agent", meta.UserAgent())
-	addHeaderIfNotEmpty(&headers, "Title", config.Title)
-	addHeaderIfNotEmpty(&headers, "Priority", config.Priority.String())
-	addHeaderIfNotEmpty(&headers, "Tags", strings.Join(config.Tags, ","))
-	addHeaderIfNotEmpty(&headers, "Delay", config.Delay)
-	addHeaderIfNotEmpty(&headers, "Actions", strings.Join(config.Actions, ";"))
-	addHeaderIfNotEmpty(&headers, "Click", config.Click)
-	addHeaderIfNotEmpty(&headers, "Attach", config.Attach)
-	addHeaderIfNotEmpty(&headers, "X-Icon", config.Icon)
-	addHeaderIfNotEmpty(&headers, "Filename", config.Filename)
-	addHeaderIfNotEmpty(&headers, "Email", config.Email)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.apiURL(apiPath), request)
+	if err != nil {
+		return fmt.Errorf("posting to ntfy API: %w", err)
+	}
+
+	// The request holds its own Content-Type value, written in place.
+	req.Header["Content-Type"][0] = contentType
+	req.Header.Set("User-Agent", meta.UserAgent())
+	addHeaderIfNotEmpty(req.Header, "Title", config.Title)
+	addHeaderIfNotEmpty(req.Header, "Priority", config.Priority.String())
+	addHeaderIfNotEmpty(req.Header, "Tags", strings.Join(config.Tags, ","))
+	addHeaderIfNotEmpty(req.Header, "Delay", config.Delay)
+	addHeaderIfNotEmpty(req.Header, "Actions", strings.Join(config.Actions, ";"))
+	addHeaderIfNotEmpty(req.Header, "Click", config.Click)
+	addHeaderIfNotEmpty(req.Header, "Attach", config.Attach)
+	addHeaderIfNotEmpty(req.Header, "X-Icon", config.Icon)
+	addHeaderIfNotEmpty(req.Header, "Filename", config.Filename)
+	addHeaderIfNotEmpty(req.Header, "Email", config.Email)
 
 	if !config.Cache {
-		headers.Add("Cache", "no")
+		req.Header.Add("Cache", "no")
 	}
 
 	if !config.Firebase {
-		headers.Add("Firebase", "no")
+		req.Header.Add("Firebase", "no")
 	}
 
 	// Access tokens use Bearer auth and take precedence over username and password.
 	if config.Token != "" {
-		headers.Set("Authorization", "Bearer "+config.Token)
+		req.Header.Set("Authorization", "Bearer "+config.Token)
 	} else if config.Username != "" || config.Password != "" {
-		headers.Set(
+		req.Header.Set(
 			"Authorization",
 			"Basic "+base64.StdEncoding.EncodeToString([]byte(config.Username+":"+config.Password)),
 		)
 	}
 
-	// Send the HTTP request
-	if err := client.PostContext(ctx, config.apiURL(apiPath), request, &response); err != nil {
+	// The reply is the published message. It is decoded only to reject a reply
+	// that is not JSON, such as a page from an intermediate server.
+	if err := jsonclient.Do(s.sendClient(ctx, config), req, &struct{}{}); err != nil {
 		// Every ntfy error has a code or a message. A JSON body without either,
 		// such as a proxy's, is not ntfy's error.
-		if client.ErrorResponse(err, &response) && (response.Code != 0 || response.Message != "") {
-			return &response
+		response := &apiResponseError{}
+		if jsonclient.ErrorResponse(err, response) && (response.Code != 0 || response.Message != "") {
+			return response
 		}
 
 		return fmt.Errorf("posting to ntfy API: %w", err)
@@ -333,7 +324,7 @@ func (s *Service) sendConfig(ctx context.Context, params *types.Params) (Config,
 //   - headers: the request headers.
 //   - key: the header name.
 //   - value: the header value, which is skipped when empty.
-func addHeaderIfNotEmpty(headers *http.Header, key, value string) {
+func addHeaderIfNotEmpty(headers http.Header, key, value string) {
 	if value != "" {
 		headers.Add(key, value)
 	}

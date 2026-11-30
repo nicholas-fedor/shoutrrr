@@ -114,11 +114,10 @@ type Error struct {
 
 // client wraps an HTTP client for JSON operations.
 type client struct {
+	// httpClient sends the requests, handled as [Do] handles its client.
+	httpClient types.HTTPClient
 	// headers are set on every request.
 	headers http.Header
-	// http holds the HTTP client that sends the requests, or the default
-	// client when none was given.
-	http httpclient.Holder
 }
 
 // ContentType defines the default MIME type for JSON requests.
@@ -133,6 +132,10 @@ var ErrUnexpectedStatus = errors.New("got unexpected HTTP status")
 // Deprecated: Use NewWithHTTPClient with an explicit client instead.
 // This will continue to use http.DefaultClient.
 var DefaultClient = NewWithHTTPClient(http.DefaultClient)
+
+// defaultHTTPClient supplies the client that sends a request when the caller
+// gives none. Every request without a client shares it.
+var defaultHTTPClient httpclient.Holder
 
 // Error returns the string representation of the error.
 //
@@ -218,15 +221,99 @@ func NewWithHTTPClient(httpClient types.HTTPClient) Client {
 // Returns:
 //   - ContextClient: a client that sends JSON requests through httpClient.
 func NewContextClient(httpClient types.HTTPClient) ContextClient {
-	c := &client{
+	return &client{
+		httpClient: httpClient,
 		headers: http.Header{
 			"Content-Type": []string{ContentType},
 		},
-		http: httpclient.Holder{},
 	}
-	c.http.Set(httpClient)
+}
 
-	return c
+// NewRequest builds a JSON request for [Do].
+//
+// A string request is sent as it
+// is, and any other value is encoded as JSON. Such a request carries a
+// Content-Type of application/json. A nil request gives a request without a
+// body or a Content-Type. The caller sets any other headers it needs on the
+// request. Its header values belong to the request alone, so the caller may
+// change them in place.
+//
+// Parameters:
+//   - ctx: cancellation and deadline for the request.
+//   - method: the HTTP method.
+//   - url: the URL to send the request to.
+//   - request: the request body, or nil for none. Pass a struct through a
+//     pointer, since a struct value is copied before it is encoded. A []byte
+//     is encoded as a base64 JSON string, so pass JSON that is already
+//     encoded as a jsontext.Value.
+//
+// Returns:
+//   - *http.Request: the request.
+//   - error: the encoding error, or the error building the request, without
+//     the URL.
+func NewRequest(ctx context.Context, method, url string, request any) (*http.Request, error) {
+	if request == nil {
+		return buildRequest(ctx, method, url, http.NoBody)
+	}
+
+	body, err := requestBody(request)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := buildRequest(ctx, method, url, body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", ContentType)
+
+	return req, nil
+}
+
+// Do sends req and decodes a reply with a status from 200 to 299 into
+// response.
+//
+// Parameters:
+//   - httpClient: the HTTP client that sends the request. Nil, or a nil
+//     *http.Client, sends through a default client. A nil value of another
+//     type is used as given, and a runtime panic from it fails the request
+//     with [types.ErrNilHTTPClient].
+//   - req: the request, such as one from [NewRequest].
+//   - response: the value the JSON response is decoded into.
+//
+// Returns:
+//   - error: an [Error] for a status outside 200 to 299 or invalid JSON, or
+//     the request error, which matches the error of the request's context
+//     when that context ends the request.
+func Do(httpClient types.HTTPClient, req *http.Request, response any) error {
+	res, err := defaultHTTPClient.Prefer(httpClient).Do(req)
+	if err != nil {
+		return fmt.Errorf("sending %s request: %w", req.Method, redact.URLError(err))
+	}
+
+	defer func() { _ = res.Body.Close() }()
+
+	return parseResponse(res, response)
+}
+
+// ErrorResponse reports whether err is an [Error] for a status of 400 or more
+// whose body decodes as JSON into response. Only an error status carries the
+// server's error. The body of any other status, such as a redirect the HTTP
+// client did not follow, is left undecoded.
+//
+// Parameters:
+//   - err: the error of a request.
+//   - response: the value the error's body is decoded into.
+//
+// Returns:
+//   - bool: whether the body decoded into response.
+func ErrorResponse(err error, response any) bool {
+	if errMsg, ok := errors.AsType[Error](err); ok && errMsg.StatusCode >= http.StatusBadRequest {
+		return json.Unmarshal([]byte(errMsg.Body), response, jsonopts.Default) == nil
+	}
+
+	return false
 }
 
 // Get fetches a URL using GET and unmarshals the response into the provided object using DefaultClient.
@@ -277,11 +364,7 @@ func Post(url string, request, response any) error {
 //   - bool: whether err is an [Error] for a status of 400 or more whose body
 //     decoded into response.
 func (c *client) ErrorResponse(err error, response any) bool {
-	if errMsg, ok := errors.AsType[Error](err); ok && errMsg.StatusCode >= http.StatusBadRequest {
-		return json.Unmarshal([]byte(errMsg.Body), response, jsonopts.Default) == nil
-	}
-
-	return false
+	return ErrorResponse(err, response)
 }
 
 // Get fetches a URL using GET and unmarshals the response into the provided object.
@@ -309,19 +392,14 @@ func (c *client) Get(url string, response any) error {
 //   - error: an [Error] for a status outside 200 to 299 or invalid JSON, or the request error,
 //     which matches ctx's error when ctx ends the request.
 func (c *client) GetContext(ctx context.Context, url string, response any) error {
-	req, err := c.newRequest(ctx, http.MethodGet, url, http.NoBody)
+	req, err := buildRequest(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return err
 	}
 
-	res, err := c.http.Client().Do(req)
-	if err != nil {
-		return fmt.Errorf("executing GET request: %w", redact.URLError(err))
-	}
+	c.setHeaders(req)
 
-	defer func() { _ = res.Body.Close() }()
-
-	return parseResponse(res, response)
+	return Do(c.httpClient, req, response)
 }
 
 // Headers returns the default headers for requests.
@@ -359,53 +437,28 @@ func (c *client) Post(url string, request, response any) error {
 //   - error: an [Error] for a status outside 200 to 299 or invalid JSON, or the request error,
 //     which matches ctx's error when ctx ends the request.
 func (c *client) PostContext(ctx context.Context, url string, request, response any) error {
-	var body io.Reader
-
-	if strReq, ok := request.(string); ok {
-		// A string is sent as it is, without a copy.
-		body = strings.NewReader(strReq)
-	} else {
-		data, err := json.Marshal(request, jsonopts.Default)
-		if err != nil {
-			return fmt.Errorf("marshaling request to JSON: %w", err)
-		}
-
-		body = bytes.NewReader(data)
-	}
-
-	req, err := c.newRequest(ctx, http.MethodPost, url, body)
+	body, err := requestBody(request)
 	if err != nil {
 		return err
 	}
 
-	res, err := c.http.Client().Do(req)
+	req, err := buildRequest(ctx, http.MethodPost, url, body)
 	if err != nil {
-		return fmt.Errorf("sending POST request: %w", redact.URLError(err))
+		return err
 	}
 
-	defer func() { _ = res.Body.Close() }()
+	c.setHeaders(req)
 
-	return parseResponse(res, response)
+	return Do(c.httpClient, req, response)
 }
 
-// newRequest builds a request carrying a copy of every header the client
-// holds, so a request never shares its header values with the client.
+// setHeaders sets a copy of every header the client holds on req, replacing
+// any values req has for them. A request never shares its header values with
+// the client.
 //
 // Parameters:
-//   - ctx: cancellation and deadline for the request.
-//   - method: the HTTP method.
-//   - url: the URL to send the request to.
-//   - body: the request body.
-//
-// Returns:
-//   - *http.Request: the request.
-//   - error: the error building the request, without the URL.
-func (c *client) newRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
-	if err != nil {
-		return nil, fmt.Errorf("creating %s request: %w", method, redact.URLError(err))
-	}
-
+//   - req: the request.
+func (c *client) setHeaders(req *http.Request) {
 	// Filling the header map the request already has, with the values in one
 	// backing array as http.Header.Clone lays them out, saves allocating a
 	// second map.
@@ -427,6 +480,24 @@ func (c *client) newRequest(ctx context.Context, method, url string, body io.Rea
 		copied := copy(backing, values)
 		req.Header[key] = backing[:copied:copied]
 		backing = backing[copied:]
+	}
+}
+
+// buildRequest builds a request without headers.
+//
+// Parameters:
+//   - ctx: cancellation and deadline for the request.
+//   - method: the HTTP method.
+//   - url: the URL to send the request to.
+//   - body: the request body.
+//
+// Returns:
+//   - *http.Request: the request.
+//   - error: the error building the request, without the URL.
+func buildRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, fmt.Errorf("creating %s request: %w", method, redact.URLError(err))
 	}
 
 	return req, nil
@@ -474,4 +545,26 @@ func parseResponse(res *http.Response, response any) error {
 	}
 
 	return nil
+}
+
+// requestBody returns the body of a JSON request. A string is sent as it is
+// without a copy. Any other value is encoded as JSON.
+//
+// Parameters:
+//   - request: the request.
+//
+// Returns:
+//   - io.Reader: the body, which knows its length and can be read again.
+//   - error: the encoding error.
+func requestBody(request any) (io.Reader, error) {
+	if text, ok := request.(string); ok {
+		return strings.NewReader(text), nil
+	}
+
+	data, err := json.Marshal(request, jsonopts.Default)
+	if err != nil {
+		return nil, fmt.Errorf("marshaling request to JSON: %w", err)
+	}
+
+	return bytes.NewReader(data), nil
 }
