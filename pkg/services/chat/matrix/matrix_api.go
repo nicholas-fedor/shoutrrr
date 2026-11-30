@@ -71,12 +71,6 @@ type apiResVersions struct {
 	Versions []string `json:"versions"`
 }
 
-// apiResEvent represents the response from sending a message event.
-type apiResEvent struct {
-	// EventID is the ID of the sent message event.
-	EventID string `json:"event_id"`
-}
-
 // apiResError represents an error response from the Matrix API.
 type apiResError struct {
 	// Message describes the error.

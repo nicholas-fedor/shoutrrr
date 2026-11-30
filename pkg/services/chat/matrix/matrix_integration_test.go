@@ -296,8 +296,13 @@ func writeReply(w http.ResponseWriter, reply apiReply) {
 //   - room: the room alias or ID.
 //
 // Returns:
-//   - string: the path, with the room escaped as one segment.
+//   - string: the path, with the room escaped as one segment. A room ID keeps
+//     its ! as is.
 func joinPath(room string) string {
+	if rest, ok := strings.CutPrefix(room, "!"); ok {
+		return joinPathPrefix + "!" + url.PathEscape(rest)
+	}
+
 	return joinPathPrefix + url.PathEscape(room)
 }
 
