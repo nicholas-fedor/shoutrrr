@@ -354,11 +354,12 @@ func TestSendRequestBodies(t *testing.T) {
 		},
 		{name: "notification off", query: "chats=channel-1&notification=no", want: []string{`{"text":"Message","chat_id":"channel-1","disable_notification":true}`}},
 		{
-			name:  "thread ID",
-			query: "chats=channel-1,channel-2:10",
+			name:  "thread ID for one chat only",
+			query: "chats=channel-1,channel-2:10,channel-3",
 			want: []string{
 				`{"text":"Message","chat_id":"channel-1","disable_notification":false}`,
 				`{"message_thread_id":10,"text":"Message","chat_id":"channel-2","disable_notification":false}`,
+				`{"text":"Message","chat_id":"channel-3","disable_notification":false}`,
 			},
 		},
 	}
@@ -566,6 +567,34 @@ func TestSendContinuesAfterFailedChat(t *testing.T) {
 	apiErr, ok := errors.AsType[*responseError](err)
 	require.True(t, ok, "the error should carry the Telegram API error")
 	assert.Equal(t, "Bad Request: chat not found", apiErr.Description)
+}
+
+// TestSendChecksEachReply verifies that each chat's reply is checked on its
+// own. A reply without ok fails its chat even after an earlier chat succeeded.
+func TestSendChecksEachReply(t *testing.T) {
+	t.Parallel()
+
+	replies := []string{sendSuccessBody, `{}`}
+	requests := 0
+
+	service := newTestService(t, "telegram://12345:mock-token@telegram/?chats=channel-1,channel-2")
+	service.SetHTTPClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if requests == len(replies) {
+			return nil, errUnexpectedRequest
+		}
+
+		reply := replies[requests]
+		requests++
+
+		return newResponse(req, http.StatusOK, reply), nil
+	})})
+
+	err := service.Send("Message", nil)
+
+	require.ErrorIs(t, err, ErrUnexpectedResponse)
+	assert.Equal(t, len(replies), requests)
+	assert.Contains(t, err.Error(), `"channel-2"`)
+	assert.NotContains(t, err.Error(), `"channel-1"`)
 }
 
 // TestSendStopsWhenContextEnds verifies that once the caller's context ends,

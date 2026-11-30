@@ -36,7 +36,7 @@ const (
 var errUnexpectedRequest = errors.New("unexpected request to the Telegram API")
 
 // botInfoResponder answers getMe with a bot named mockbot.
-var botInfoResponder = httpmock.NewJsonResponderOrPanic(http.StatusOK, &userResponse{
+var botInfoResponder = httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[User]{
 	OK:     true,
 	Result: User{ID: 1, IsBot: true, Username: "mockbot"},
 })
@@ -84,7 +84,7 @@ func TestGeneratorBuildsURLFromUpdates(t *testing.T) {
 	activateTelegramMock(t)
 
 	httpmock.RegisterResponder(http.MethodGet, generatorAPIBase+"getMe", botInfoResponder)
-	httpmock.RegisterResponder(http.MethodPost, generatorAPIBase+"getUpdates", httpmock.NewJsonResponderOrPanic(http.StatusOK, &updatesResponse{
+	httpmock.RegisterResponder(http.MethodPost, generatorAPIBase+"getUpdates", httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[[]Update]{
 		OK: true,
 		Result: []Update{
 			{
@@ -183,7 +183,7 @@ func TestGeneratorUsesAPIURL(t *testing.T) {
 	const apiBase = "http://localhost:8081/bot" + generatorToken + "/"
 
 	httpmock.RegisterResponder(http.MethodGet, apiBase+"getMe", botInfoResponder)
-	httpmock.RegisterResponder(http.MethodPost, apiBase+"getUpdates", httpmock.NewJsonResponderOrPanic(http.StatusOK, &updatesResponse{
+	httpmock.RegisterResponder(http.MethodPost, apiBase+"getUpdates", httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[[]Update]{
 		OK: true,
 		Result: []Update{{
 			Message: &Message{

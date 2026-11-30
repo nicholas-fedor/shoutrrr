@@ -42,7 +42,9 @@ func PerTarget(perTarget time.Duration) Policy {
 }
 
 // Send calls send for each item in order and keeps going after an item fails.
-// Each item gets the context that policy gives it.
+// It calls send for an item only after the call for the item before it
+// returns, so the calls may share values that each call changes. Each item
+// gets the context that policy gives it.
 //
 // Once ctx ends, Send sends no more items and reports ctx's error. That error
 // appears once, even when a failed item already returned it.

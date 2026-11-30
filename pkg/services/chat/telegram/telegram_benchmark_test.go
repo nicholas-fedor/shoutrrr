@@ -11,6 +11,13 @@ import (
 // without a network round trip.
 type acceptingClient struct{}
 
+// sentMessage is the Bot API's reply to a sendMessage request, as a bot
+// posting to a supergroup gets it.
+const sentMessage = `{"ok":true,"result":{"message_id":42,` +
+	`"from":{"id":123456789,"is_bot":true,"first_name":"Alerts","username":"alerts_bot"},` +
+	`"chat":{"id":-1001234567890,"title":"Operations","type":"supergroup"},` +
+	`"date":1764500000,"text":"Message"}}`
+
 // Do answers req with HTTP 200 and a sent message.
 //
 // Parameters:
@@ -23,7 +30,7 @@ func (acceptingClient) Do(req *http.Request) (*http.Response, error) {
 	return &http.Response{
 		StatusCode: http.StatusOK,
 		Status:     "200 OK",
-		Body:       io.NopCloser(strings.NewReader(`{"ok":true,"result":{"message_id":1}}`)),
+		Body:       io.NopCloser(strings.NewReader(sentMessage)),
 		Request:    req,
 	}, nil
 }

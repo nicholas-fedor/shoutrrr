@@ -31,17 +31,12 @@ type Client struct {
 //   - *User: the bot's user, from getMe.
 //   - error: the Telegram API error or the request error.
 func (c *Client) GetBotInfo() (*User, error) {
-	req, err := jsonclient.NewRequest(context.Background(), http.MethodGet, c.endpointURL("getMe"), nil)
-	if err != nil {
+	reply := &apiReply[User]{}
+	if err := call(context.Background(), c, http.MethodGet, c.endpointURL("getMe"), nil, reply); err != nil {
 		return nil, fmt.Errorf("getting bot info: %w", err)
 	}
 
-	response := &userResponse{}
-	if err := jsonclient.Do(c.httpClient, req, response); err != nil || !response.OK {
-		return nil, fmt.Errorf("getting bot info: %w", responseErr(err, response.ErrorCode, response.Description))
-	}
-
-	return &response.Result, nil
+	return &reply.Result, nil
 }
 
 // GetUpdates retrieves the latest updates.
@@ -69,18 +64,13 @@ func (c *Client) GetUpdates(
 		Timeout:        timeout,
 		AllowedUpdates: allowedUpdates,
 	}
+	reply := &apiReply[[]Update]{}
 
-	req, err := jsonclient.NewRequest(context.Background(), http.MethodPost, c.endpointURL("getUpdates"), request)
-	if err != nil {
+	if err := call(context.Background(), c, http.MethodPost, c.endpointURL("getUpdates"), request, reply); err != nil {
 		return nil, fmt.Errorf("getting updates: %w", err)
 	}
 
-	response := &updatesResponse{}
-	if err := jsonclient.Do(c.httpClient, req, response); err != nil || !response.OK {
-		return nil, fmt.Errorf("getting updates: %w", responseErr(err, response.ErrorCode, response.Description))
-	}
-
-	return response.Result, nil
+	return reply.Result, nil
 }
 
 // SendMessage sends the specified Message.
@@ -108,17 +98,12 @@ func (c *Client) SendMessage(message *SendMessagePayload) (*Message, error) {
 //   - error: the Telegram API error or the request error, which matches ctx's
 //     error when ctx ends the request.
 func (c *Client) SendMessageContext(ctx context.Context, message *SendMessagePayload) (*Message, error) {
-	req, err := jsonclient.NewRequest(ctx, http.MethodPost, c.endpointURL("sendMessage"), message)
-	if err != nil {
+	reply := &apiReply[*Message]{}
+	if err := call(ctx, c, http.MethodPost, c.endpointURL("sendMessage"), message, reply); err != nil {
 		return nil, fmt.Errorf("sending message: %w", err)
 	}
 
-	response := &messageResponse{}
-	if err := jsonclient.Do(c.httpClient, req, response); err != nil || !response.OK {
-		return nil, fmt.Errorf("sending message: %w", responseErr(err, response.ErrorCode, response.Description))
-	}
-
-	return response.Result, nil
+	return reply.Result, nil
 }
 
 // endpointURL returns the URL of a Bot API method, which is the server's base
@@ -179,4 +164,30 @@ func responseErr(err error, errorCode int, description string) error {
 	default:
 		return ErrUnexpectedResponse
 	}
+}
+
+// call sends a Bot API request through client and decodes its reply.
+//
+// Parameters:
+//   - ctx: cancellation and deadline for the request.
+//   - client: the client that sends the request.
+//   - method: the HTTP method.
+//   - url: the URL of the Bot API method.
+//   - request: the request body, or nil for none.
+//   - reply: the value the reply is decoded into.
+//
+// Returns:
+//   - error: the Telegram API error or the request error, which matches ctx's
+//     error when ctx ends the request.
+func call[T any](ctx context.Context, client *Client, method, url string, request any, reply *apiReply[T]) error {
+	req, err := jsonclient.NewRequest(ctx, method, url, request)
+	if err != nil {
+		return err
+	}
+
+	if err := jsonclient.Do(client.httpClient, req, reply); err != nil || !reply.OK {
+		return responseErr(err, reply.ErrorCode, reply.Description)
+	}
+
+	return nil
 }

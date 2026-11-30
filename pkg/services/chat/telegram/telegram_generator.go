@@ -144,9 +144,9 @@ func (g *Generator) Generate(
 	// outlasts the long poll only once polling starts. Both refuse a redirect
 	// to another host, which would carry the bot token in the request path.
 	g.client = &Client{
+		httpClient: httpclient.NewClient(roundTripper, defaultHTTPTimeout),
 		token:      token,
 		apiURL:     apiURL,
-		httpClient: httpclient.NewClient(roundTripper, defaultHTTPTimeout),
 	}
 
 	botInfo, err := g.client.GetBotInfo()
