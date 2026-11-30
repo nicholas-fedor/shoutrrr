@@ -3,6 +3,7 @@ package pushbullet
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -117,7 +118,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	ctx, cancel := httpclient.BoundContext(ctx, config.sendBudget())
 	defer cancel()
 
-	client := s.newJSONClient()
+	client := s.client.Client()
 	// The targets go out one at a time, so they share one push and each sets
 	// its own target on it.
 	push := NewNotePush(message, config.Title)
@@ -129,7 +130,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		func(ctx context.Context, target string) error {
 			push.SetTarget(target)
 
-			if err := doSend(ctx, client, push); err != nil {
+			if err := doSend(ctx, client, config.Token, push); err != nil {
 				return fmt.Errorf("sending to target %q: %w", target, err)
 			}
 
@@ -169,38 +170,34 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 	s.client.Set(client)
 }
 
-// newJSONClient builds the API client from the injected or default HTTP client,
-// with the access token set, so every request is authenticated whichever HTTP
-// client it goes through. The service must be initialized.
-//
-// Returns:
-//   - jsonclient.ContextClient: the API client.
-func (s *Service) newJSONClient() jsonclient.ContextClient {
-	client := jsonclient.NewContextClient(s.client.Client())
-	client.Headers().Set("Access-Token", s.Config.Token)
-
-	return client
-}
-
 // doSend sends a push to the target it names. The API answers every failure
 // with an error status, so a push counts as sent once the API accepts it,
 // whatever its copy of the push says.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
-//   - client: the API client of the send.
+//   - client: the HTTP client of the send.
+//   - token: the access token, which authenticates the request whichever HTTP
+//     client sends it.
 //   - push: the push, with its target set.
 //
 // Returns:
 //   - error: the API error or the request error.
-func doSend(ctx context.Context, client jsonclient.ContextClient, push *PushRequest) error {
+func doSend(ctx context.Context, client types.HTTPClient, token string, push *PushRequest) error {
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, pushesEndpoint, push)
+	if err != nil {
+		return fmt.Errorf("failed to push: %w", err)
+	}
+
+	req.Header.Set("Access-Token", token)
+
 	// The reply is the created push. It is decoded only to reject a reply that
 	// is not JSON, such as a page from an intermediate server.
-	if err := client.PostContext(ctx, pushesEndpoint, push, &struct{}{}); err != nil {
+	if err := jsonclient.Do(client, req, &struct{}{}); err != nil {
 		// Every Pushbullet error has a message. A JSON body without one, such
 		// as a proxy's, is not the API's error.
 		errorResponse := &ResponseError{}
-		if client.ErrorResponse(err, errorResponse) && errorResponse.ErrorData.Message != "" {
+		if jsonclient.ErrorResponse(err, errorResponse) && errorResponse.ErrorData.Message != "" {
 			return fmt.Errorf("API error: %w", errorResponse)
 		}
 

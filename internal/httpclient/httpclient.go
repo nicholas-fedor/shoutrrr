@@ -128,10 +128,11 @@ func (h *Holder) InsecureClient(warn func()) types.HTTPClient {
 //
 // A service passes the exported client field it keeps for compatibility. Its
 // SetHTTPClient calls Set and clears that field, so whichever of the two the
-// caller set last carries the send.
+// caller set last carries the send. A function that sends through a client
+// its caller gives passes that client, so a zero holder supplies the default.
 //
 // Parameters:
-//   - client: the service's exported client field, or nil.
+//   - client: the client to prefer, or nil.
 //
 // Returns:
 //   - types.HTTPClient: client, or the holder's client when client is unset.
@@ -237,8 +238,13 @@ func normalize(client types.HTTPClient) types.HTTPClient {
 		return nil
 	}
 
-	if c, ok := client.(*http.Client); ok && c == nil {
-		return nil
+	// The usual client needs no reflection.
+	if c, ok := client.(*http.Client); ok {
+		if c == nil {
+			return nil
+		}
+
+		return client
 	}
 
 	// Values of these kinds can be nil inside a non-nil interface. Values of

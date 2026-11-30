@@ -33,33 +33,36 @@ func (s *Service) sendRequest(
 	postURL string,
 	request *MessageRequest,
 ) error {
-	jsonClient := jsonclient.NewContextClient(client)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, postURL, request)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrSendFailed, err)
+	}
+
 	if config.UseHeader {
-		jsonClient.Headers().Set("X-Gotify-Key", config.Token)
+		req.Header.Set("X-Gotify-Key", config.Token)
 	}
 
 	// The reply is the created message. It is decoded only to reject a reply
 	// that is not JSON, such as a page from an intermediate server.
-	err := jsonClient.PostContext(ctx, postURL, request, &struct{}{})
+	err = jsonclient.Do(client, req, &struct{}{})
 	if err == nil {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %w", ErrSendFailed, serverError(jsonClient, err))
+	return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err))
 }
 
 // serverError returns the Gotify error in the body of an error status,
 // labeled as a client or server error by status.
 //
 // Parameters:
-//   - client: the API client that made the request.
 //   - err: the request error.
 //
 // Returns:
 //   - error: the labeled Gotify error, or err when its body holds none.
-func serverError(client jsonclient.Client, err error) error {
+func serverError(err error) error {
 	errorRes := &responseError{}
-	if !client.ErrorResponse(err, errorRes) || errorRes.Name == "" {
+	if !jsonclient.ErrorResponse(err, errorRes) || errorRes.Name == "" {
 		return err
 	}
 

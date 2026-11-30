@@ -1266,7 +1266,7 @@ func TestClient_Get_DoError(t *testing.T) {
 	err := client.Get("http://example.com", &response)
 
 	require.Error(t, err, "Get() should return error for Do() failure")
-	assert.Contains(t, err.Error(), "executing GET request", "Error should mention executing GET request")
+	assert.Contains(t, err.Error(), "sending GET request", "Error should mention sending GET request")
 	assert.ErrorIs(t, err, expectedErr, "Error should wrap the original HTTP error")
 }
 
@@ -1850,4 +1850,135 @@ func TestNewWithHTTPClientReturnsContextClient(t *testing.T) {
 	_, ok := NewWithHTTPClient(http.DefaultClient).(ContextClient)
 
 	assert.True(t, ok)
+}
+
+// TestNewRequest verifies that a request carries its body and a JSON
+// Content-Type and nothing else. Its body knows its length and can be read
+// again, so a redirect or a retry can send it. A string is sent as it is, and
+// any other value is encoded as JSON.
+func TestNewRequest(t *testing.T) {
+	t.Parallel()
+
+	// tests lists request values with the body each should send.
+	tests := []struct {
+		request any
+		name    string
+		want    string
+	}{
+		{name: "string", request: "plain text", want: "plain text"},
+		{name: "struct", request: &struct {
+			Text string `json:"text"`
+		}{Text: "Message"}, want: `{"text":"Message"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := NewRequest(t.Context(), http.MethodPut, "https://example.com/api", tt.request)
+			require.NoError(t, err)
+
+			assert.Equal(t, http.MethodPut, req.Method)
+			assert.Equal(t, "https://example.com/api", req.URL.String())
+			assert.Equal(t, http.Header{"Content-Type": {ContentType}}, req.Header)
+			assert.Equal(t, int64(len(tt.want)), req.ContentLength)
+
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(body))
+
+			require.NotNil(t, req.GetBody)
+			replay, err := req.GetBody()
+			require.NoError(t, err)
+
+			body, err = io.ReadAll(replay)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(body))
+		})
+	}
+}
+
+// TestNewRequestWithoutBody verifies that a nil request gives a request with
+// no body and no headers, as a GET needs.
+func TestNewRequestWithoutBody(t *testing.T) {
+	t.Parallel()
+
+	req, err := NewRequest(t.Context(), http.MethodGet, "https://example.com/api", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, http.NoBody, req.Body)
+	assert.Zero(t, req.ContentLength)
+	assert.Empty(t, req.Header)
+}
+
+// TestNewRequestErrors verifies that a value JSON cannot encode fails with the
+// encoding error, and that a URL a request cannot be built from fails without
+// quoting the URL.
+func TestNewRequestErrors(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewRequest(t.Context(), http.MethodPost, "https://example.com/", make(chan int))
+	require.ErrorContains(t, err, "marshaling request to JSON")
+
+	_, err = NewRequest(t.Context(), http.MethodPost, "https://api.example.invalid:SECRETjsonPORT/", "text")
+	require.ErrorContains(t, err, "creating POST request")
+	assert.NotContains(t, err.Error(), "SECRET")
+}
+
+// TestDo verifies that Do sends the request it is given, headers included,
+// and decodes a 2xx reply into response. An error status fails with an [Error]
+// whose body ErrorResponse decodes.
+func TestDo(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies with what Do should give for each.
+	tests := []struct {
+		name      string
+		reply     string
+		wantText  string
+		wantError string
+		status    int
+	}{
+		{name: "accepted", status: http.StatusOK, reply: `{"text":"created"}`, wantText: "created"},
+		{name: "error status", status: http.StatusForbidden, reply: `{"error":"denied"}`, wantError: "denied"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := NewRequest(t.Context(), http.MethodPost, "https://example.com/api", "text")
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer token")
+
+			httpClient := typesmocks.NewMockHTTPClient(t)
+			httpClient.EXPECT().Do(req).RunAndReturn(func(sent *http.Request) (*http.Response, error) {
+				assert.Equal(t, "Bearer token", sent.Header.Get("Authorization"))
+
+				return &http.Response{StatusCode: tt.status, Body: io.NopCloser(strings.NewReader(tt.reply))}, nil
+			}).Once()
+
+			var response struct {
+				Text string `json:"text"`
+			}
+
+			err = Do(httpClient, req, &response)
+			assert.Equal(t, tt.wantText, response.Text)
+
+			if tt.wantError == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, ErrUnexpectedStatus)
+
+			var errorBody struct {
+				Error string `json:"error"`
+			}
+
+			require.True(t, ErrorResponse(err, &errorBody))
+			assert.Equal(t, tt.wantError, errorBody.Error)
+		})
+	}
 }

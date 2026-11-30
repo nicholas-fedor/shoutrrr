@@ -88,16 +88,16 @@ func newResponse(req *http.Request, code int, body string) *http.Response {
 // parseURL parses rawURL and fails the test if it is invalid.
 //
 // Parameters:
-//   - t: the test.
+//   - tb: the test or benchmark.
 //   - rawURL: the URL to parse.
 //
 // Returns:
 //   - *url.URL: the parsed URL.
-func parseURL(t *testing.T, rawURL string) *url.URL {
-	t.Helper()
+func parseURL(tb testing.TB, rawURL string) *url.URL {
+	tb.Helper()
 
 	serviceURL, err := url.Parse(rawURL)
-	require.NoError(t, err)
+	require.NoError(tb, err)
 
 	return serviceURL
 }
@@ -105,16 +105,16 @@ func parseURL(t *testing.T, rawURL string) *url.URL {
 // newTestService initializes a service from rawURL that logs to the test output.
 //
 // Parameters:
-//   - t: the test.
+//   - tb: the test or benchmark.
 //   - rawURL: the service URL.
 //
 // Returns:
 //   - *Service: the initialized service.
-func newTestService(t *testing.T, rawURL string) *Service {
-	t.Helper()
+func newTestService(tb testing.TB, rawURL string) *Service {
+	tb.Helper()
 
 	service := &Service{}
-	require.NoError(t, service.Initialize(parseURL(t, rawURL), log.New(t.Output(), "", 0)))
+	require.NoError(tb, service.Initialize(parseURL(tb, rawURL), log.New(tb.Output(), "", 0)))
 
 	return service
 }

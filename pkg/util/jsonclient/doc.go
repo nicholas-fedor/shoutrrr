@@ -1,6 +1,10 @@
 // Package jsonclient provides a JSON HTTP client for making HTTP requests
 // that automatically marshal and unmarshal JSON payloads.
 //
+// A [Client] sets the same headers on every request. For headers that belong
+// to one request, build the request with [NewRequest] and set them on it.
+// Then send it with [Do] through any HTTP client.
+//
 // Request bodies are encoded with sorted map keys, and a nil slice or map
 // encodes as an empty array or object. Responses are decoded with member names
 // that match field names exactly. A repeated member name fails the decode.

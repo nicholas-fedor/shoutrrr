@@ -1,9 +1,7 @@
 package slack
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +10,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -157,11 +154,15 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // Returns:
 //   - error: the request error or the error the API reported.
 func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessagePayload) error {
-	response := APIResponse{}
-	jsonClient := jsonclient.NewContextClient(s.client.Client())
-	jsonClient.Headers().Set("Authorization", config.Token.Authorization())
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, apiPostMessage, payload)
+	if err != nil {
+		return fmt.Errorf("posting to Slack API: %w", err)
+	}
 
-	if err := jsonClient.PostContext(ctx, apiPostMessage, payload, &response); err != nil {
+	req.Header.Set("Authorization", config.Token.Authorization())
+
+	response := APIResponse{}
+	if err := jsonclient.Do(s.client.Client(), req, &response); err != nil {
 		return fmt.Errorf("posting to Slack API: %w", err)
 	}
 
@@ -193,26 +194,12 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 //     for a status other than 200 without one. A redirect always gives
 //     [ErrWebhookStatusFailure].
 func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *MessagePayload) error {
-	payloadBytes, err := json.Marshal(payload, jsonopts.Default)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.Token.WebhookURL(), payload)
 	if err != nil {
-		return fmt.Errorf("failed to marshal payload: %w", err)
+		return fmt.Errorf("failed to create webhook request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		config.Token.WebhookURL(),
-		bytes.NewBuffer(payloadBytes),
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create webhook request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", jsonclient.ContentType)
-
-	client := s.client.Client()
-
-	res, err := client.Do(req)
+	res, err := s.client.Client().Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to invoke webhook: %w", redact.URLError(err))
 	}

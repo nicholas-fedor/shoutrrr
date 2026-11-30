@@ -251,6 +251,7 @@ func TestHolderPrefer(t *testing.T) {
 		want   bool
 	}{
 		{name: "set client", client: &http.Client{}, want: true},
+		{name: "set client of another type", client: &derefClient{}, want: true},
 		{name: "nil", client: nil},
 		{name: "nil *http.Client", client: (*http.Client)(nil)},
 	}
