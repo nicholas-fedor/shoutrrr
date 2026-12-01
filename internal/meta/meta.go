@@ -4,7 +4,10 @@ package meta
 
 import (
 	"fmt"
+	"reflect"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -17,9 +20,11 @@ type Info struct {
 
 // Constants for repeated string values.
 const (
+	// develVersion is the version the build information gives a module built
+	// from a source directory instead of a module version.
+	develVersion    = "(devel)"
 	devVersion      = "dev"
 	unknownValue    = "unknown"
-	trueValue       = "true"
 	commitSHALength = 7 // Length to shorten Git commit SHA
 )
 
@@ -33,10 +38,14 @@ var (
 	Date = unknownValue
 )
 
-// userAgent is the HTTP User-Agent, built from Version at package
-// initialization. The linker sets Version before then, so the value names
-// the build's version.
-var userAgent = "shoutrrr/" + Version
+// modulePath is Shoutrrr's module path, which names its module in the
+// build information of a binary that imports it. It is this package's import
+// path without its directory, so it follows the path in go.mod.
+var modulePath = strings.TrimSuffix(reflect.TypeFor[Info]().PkgPath(), "/internal/meta")
+
+// userAgent is the HTTP User-Agent, built once from [GetVersion] at package
+// initialization and given without the version's leading "v".
+var userAgent = "shoutrrr/" + strings.TrimPrefix(GetVersion(), "v")
 
 // UserAgent returns the HTTP User-Agent used by Shoutrrr services.
 //
@@ -44,7 +53,8 @@ var userAgent = "shoutrrr/" + Version
 // change to [Version] does not change it.
 //
 // Returns:
-//   - string: "shoutrrr/" followed by the version the build set.
+//   - string: "shoutrrr/" followed by the version [GetVersion] reports,
+//     without its "v".
 func UserAgent() string {
 	return userAgent
 }
@@ -62,40 +72,29 @@ func GetMetaStr() string {
 	return fmt.Sprintf("%s (Built on %s from Git SHA %s)", version, date, commit)
 }
 
-// GetVersion returns the version string, using debug.ReadBuildInfo for source builds
-// or GoReleaser variables for release builds.
+// GetVersion returns the Shoutrrr version of this binary.
+//
+// A release build reports the version GoReleaser set. Any other build reports
+// the version its build information records for Shoutrrr's module.
+//
+// Returns:
+//   - string: the version with a "v", such as "v0.25.0", or "unknown" when the
+//     build records none.
 func GetVersion() string {
-	version := Version
-
-	// If building from source (not GoReleaser), try to get version from debug.ReadBuildInfo
-	if version == devVersion || version == "" {
-		if info, ok := debug.ReadBuildInfo(); ok {
-			// Get the module version (e.g., v1.1.4 or v1.1.4+dirty)
-			version = info.Main.Version
-			if version == "(devel)" || version == "" {
-				version = devVersion
-			}
-			// Check for dirty state
-			for _, setting := range info.Settings {
-				if setting.Key == "vcs.modified" && setting.Value == trueValue &&
-					version != unknownValue && !contains(version, "+dirty") {
-					version += "+dirty"
-				}
-			}
+	switch Version {
+	case devVersion, "":
+		info, ok := debug.ReadBuildInfo()
+		if !ok {
+			return unknownValue
 		}
-	} else {
-		// GoReleaser provides a valid version without 'v' prefix, so add it
-		if version != "" && version != "v" {
-			version = "v" + version
-		}
-	}
 
-	// Fallback default if still unset or invalid
-	if version == "" || version == devVersion || version == "v" {
+		return moduleVersion(info)
+	case "v":
 		return unknownValue
+	default:
+		// GoReleaser sets the version without its "v", so add one if it is missing.
+		return "v" + strings.TrimPrefix(Version, "v")
 	}
-
-	return version
 }
 
 // GetCommit returns the commit SHA, using debug.ReadBuildInfo for source builds
@@ -167,13 +166,35 @@ func GetMetaInfo() Info {
 	}
 }
 
-// contains checks if a string contains a substring.
-func contains(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
+// moduleVersion returns the version that build information records for
+// Shoutrrr's module.
+//
+// That module is the main module when Shoutrrr is the program. When another
+// program imports Shoutrrr, it is the dependency, or the module a replace
+// directive names in its place.
+//
+// Parameters:
+//   - info: the build information of the binary.
+//
+// Returns:
+//   - string: the module's version, or "unknown" when the build records none.
+func moduleVersion(info *debug.BuildInfo) string {
+	module := &info.Main
+	if module.Path != modulePath {
+		index := slices.IndexFunc(info.Deps, func(dep *debug.Module) bool { return dep.Path == modulePath })
+		if index < 0 {
+			return unknownValue
+		}
+
+		module = info.Deps[index]
+		if module.Replace != nil {
+			module = module.Replace
 		}
 	}
 
-	return false
+	if module.Version == "" || module.Version == develVersion {
+		return unknownValue
+	}
+
+	return module.Version
 }
