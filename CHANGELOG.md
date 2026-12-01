@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Build the User-Agent once by @nicholas-fedor in [#2387](https://github.com/nicholas-fedor/shoutrrr/pull/2387)
 - Build each send's recipient batches once by @nicholas-fedor in [#2385](https://github.com/nicholas-fedor/shoutrrr/pull/2385)
 - Build each send's shared request parts once for all recipients by @nicholas-fedor in [#2379](https://github.com/nicholas-fedor/shoutrrr/pull/2379)
 - Build each room's message request with fewer allocations by @nicholas-fedor in [#2375](https://github.com/nicholas-fedor/shoutrrr/pull/2375)
