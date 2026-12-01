@@ -33,12 +33,20 @@ var (
 	Date = unknownValue
 )
 
+// userAgent is the HTTP User-Agent, built from Version at package
+// initialization. The linker sets Version before then, so the value names
+// the build's version.
+var userAgent = "shoutrrr/" + Version
+
 // UserAgent returns the HTTP User-Agent used by Shoutrrr services.
 //
+// The value is built once, when the package is initialized, so a later
+// change to [Version] does not change it.
+//
 // Returns:
-//   - The string "shoutrrr/" followed by the Version build variable.
+//   - string: "shoutrrr/" followed by the version the build set.
 func UserAgent() string {
-	return "shoutrrr/" + Version
+	return userAgent
 }
 
 // GetMetaStr returns the formatted version string, including commit info only if available.
