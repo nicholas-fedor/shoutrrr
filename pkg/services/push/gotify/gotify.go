@@ -26,12 +26,12 @@ type Service struct {
 	// warnings logs each warning about the service's settings once.
 	warnings logging.Once
 
-	// urlBuilder builds the message endpoint URL. It and the builders below
-	// are set by Initialize.
-	urlBuilder URLBuilder
-	// payloadBuilder builds the request body and parses the extras.
-	payloadBuilder PayloadBuilder
-	// validator checks the message, priority, and date.
+	// urlBuilder builds the message endpoint URL.
+	urlBuilder DefaultURLBuilder
+	// payloadBuilder builds the request body and parses the extras. A
+	// concrete builder lets a send keep its config off the heap.
+	payloadBuilder DefaultPayloadBuilder
+	// validator checks the message, priority, and date. Initialize sets it.
 	validator Validator
 
 	// Config holds the server, the token, and the message options.
@@ -104,9 +104,6 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 
 	s.warnings.DeprecatedKeys(context.Background(), s, s.pkr.DeprecatedKeys())
 
-	// Inject default implementations for interfaces
-	s.urlBuilder = &DefaultURLBuilder{}
-	s.payloadBuilder = &DefaultPayloadBuilder{}
 	s.validator = &DefaultValidator{}
 
 	return nil // Return success
@@ -247,14 +244,14 @@ func (s *Service) buildRequest(
 func (s *Service) processConfig(ctx context.Context, params *types.Params) (Config, map[string]any, error) {
 	config := *s.Config
 
-	if err := s.warnings.SyncDeprecatedFields(ctx, s, &config); err != nil {
+	if err := logging.ApplyDeprecatedFields(ctx, &s.warnings, s, &config); err != nil {
 		return config, nil, err
 	}
 
 	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
 
 	// The extras param fills the payload, which ParseExtras reads.
-	if err := s.pkr.UpdateConfigFromParams(&config, params, extrasKey); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params, extrasKey); err != nil {
 		return config, nil, fmt.Errorf("failed to update config from params: %w", err)
 	}
 

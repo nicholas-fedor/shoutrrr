@@ -190,7 +190,9 @@ func TestOnceReset(t *testing.T) {
 		once.Insecure(t.Context(), logger)
 		once.Plaintext(t.Context(), logger)
 		once.DeprecatedKeys(t.Context(), logger, deprecations)
-		require.NoError(t, once.SyncDeprecatedFields(t.Context(), logger, &deprecatedConfig{SkipTLSVerify: false, Insecure: true}))
+
+		sent := deprecatedConfig{SkipTLSVerify: false, Insecure: true}
+		require.NoError(t, ApplyDeprecatedFields(t.Context(), &once, logger, &sent))
 	}
 
 	logAll()
@@ -217,12 +219,12 @@ func TestOnceDeprecations(t *testing.T) {
 	ctx := context.WithValue(t.Context(), contextKey{}, "send")
 	logger := &recordingLogger{}
 	keys := []format.Deprecation{{Name: "Insecure", Replacement: "skiptlsverify"}}
-	config := &deprecatedConfig{SkipTLSVerify: false, Insecure: true}
+	sent := deprecatedConfig{SkipTLSVerify: false, Insecure: true}
 
 	once.DeprecatedKeys(ctx, logger, keys)
 	once.DeprecatedKeys(ctx, logger, keys)
-	require.NoError(t, once.SyncDeprecatedFields(ctx, logger, config))
-	require.NoError(t, once.SyncDeprecatedFields(ctx, logger, config))
+	require.NoError(t, ApplyDeprecatedFields(ctx, &once, logger, &sent))
+	require.NoError(t, ApplyDeprecatedFields(ctx, &once, logger, &sent))
 	once.DeprecatedKeys(ctx, logger, []format.Deprecation{keys[0], {Name: "disabletlsverification", Replacement: "skiptlsverify"}})
 
 	const source = "github.com/nicholas-fedor/shoutrrr/internal/logging.TestOnceDeprecations"
@@ -329,68 +331,85 @@ func TestOnceLoggedSkipsWork(t *testing.T) {
 	assert.Zero(t, testing.AllocsPerRun(100, func() { once.Insecure(t.Context(), logger) }))
 	assert.Zero(t, testing.AllocsPerRun(100, func() { once.Plaintext(t.Context(), logger) }))
 	assert.Zero(t, testing.AllocsPerRun(100, func() { once.DeprecatedKeys(t.Context(), logger, deprecations) }))
-	assert.Zero(t, testing.AllocsPerRun(100, func() { _ = once.SyncDeprecatedFields(t.Context(), logger, unset) }))
+	assert.Zero(t, testing.AllocsPerRun(100, func() {
+		sent := *unset
+		_ = ApplyDeprecatedFields(t.Context(), &once, logger, &sent)
+	}))
 }
 
-// TestOnceSyncDeprecatedFields verifies that the deprecated fields of a config
-// move into their replacements and are warned about once over two syncs. A
-// config with no deprecated field set logs nothing. A config whose tags name no
-// replacement fails with the sync's error, logs nothing, and keeps its values.
-func TestOnceSyncDeprecatedFields(t *testing.T) {
+// TestApplyDeprecatedFields verifies that the deprecated fields set in a
+// send's config move into their replacements and are warned about once over
+// two syncs. A config with no deprecated field set logs nothing. A config whose
+// tags name no replacement fails with the sync's error, logs nothing, and keeps
+// its values.
+func TestApplyDeprecatedFields(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		config       types.ServiceConfig
-		want         types.ServiceConfig
-		wantErr      error
-		name         string
-		wantMessages []string
-	}{
-		{
-			name:         "set field",
-			config:       &deprecatedConfig{SkipTLSVerify: false, Insecure: true},
-			want:         &deprecatedConfig{SkipTLSVerify: true, Insecure: true},
-			wantErr:      nil,
-			wantMessages: []string{"config field is deprecated"},
-		},
-		{
-			name:         "no field set",
-			config:       &deprecatedConfig{SkipTLSVerify: true, Insecure: false},
-			want:         &deprecatedConfig{SkipTLSVerify: true, Insecure: false},
-			wantErr:      nil,
-			wantMessages: []string{},
-		},
-		{
-			name:         "invalid tag",
-			config:       &invalidConfig{Insecure: true},
-			want:         &invalidConfig{Insecure: true},
-			wantErr:      format.ErrInvalidDeprecatedField,
-			wantMessages: []string{},
-		},
+	t.Run("set field", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &deprecatedConfig{SkipTLSVerify: false, Insecure: true}
+		sent, messages, errs := syncTwice(t, stored)
+
+		assert.Equal(t, deprecatedConfig{SkipTLSVerify: true, Insecure: true}, sent)
+		assert.Equal(t, []string{"config field is deprecated"}, messages)
+		assert.Equal(t, [2]error{}, errs)
+	})
+
+	t.Run("no field set", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &deprecatedConfig{SkipTLSVerify: true, Insecure: false}
+		sent, messages, errs := syncTwice(t, stored)
+
+		assert.Equal(t, *stored, sent)
+		assert.Empty(t, messages)
+		assert.Equal(t, [2]error{}, errs)
+	})
+
+	t.Run("invalid tag", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &invalidConfig{Insecure: true}
+		sent, messages, errs := syncTwice(t, stored)
+
+		assert.Equal(t, *stored, sent)
+		assert.Empty(t, messages)
+
+		for _, err := range errs {
+			require.ErrorIs(t, err, format.ErrInvalidDeprecatedField)
+			require.ErrorContains(t, err, "syncing deprecated config fields: ")
+		}
+	})
+}
+
+// syncTwice syncs a send's copy of a stored config twice through one Once.
+//
+// Parameters:
+//   - t: the test.
+//   - stored: the stored config.
+//
+// Returns:
+//   - T: the send's copy after both syncs.
+//   - []string: the messages logged.
+//   - [2]error: the error of each sync.
+func syncTwice[T any, Ptr interface {
+	*T
+	types.ServiceConfig
+}](t *testing.T, stored Ptr) (T, []string, [2]error) {
+	t.Helper()
+
+	var (
+		once Once
+		errs [2]error
+	)
+
+	logger := &recordingLogger{}
+	sent := *stored
+
+	for i := range errs {
+		errs[i] = ApplyDeprecatedFields[T, Ptr](t.Context(), &once, logger, &sent)
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			var once Once
-
-			logger := &recordingLogger{}
-
-			for range 2 {
-				err := once.SyncDeprecatedFields(t.Context(), logger, tc.config)
-				if tc.wantErr == nil {
-					require.NoError(t, err)
-
-					continue
-				}
-
-				require.ErrorIs(t, err, tc.wantErr)
-				require.ErrorContains(t, err, "syncing deprecated config fields: ")
-			}
-
-			assert.Equal(t, tc.want, tc.config)
-			assert.Equal(t, tc.wantMessages, logger.messages())
-		})
-	}
+	return sent, logger.messages(), errs
 }

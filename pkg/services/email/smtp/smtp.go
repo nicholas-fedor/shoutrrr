@@ -200,7 +200,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	return withContextErr(ctx, (&session{
 		client:    client,
-		config:    &config,
+		config:    config,
 		mailboxes: parsed,
 		svc:       s,
 		closed:    false,

@@ -57,12 +57,6 @@ type cannedResponse struct {
 	statusCode int
 }
 
-// failingURLBuilder fails to build every message endpoint.
-type failingURLBuilder struct {
-	// err is the error BuildURL returns.
-	err error
-}
-
 // Values shared by the service tests.
 const (
 	// sentBody is Gotify's response to a created message.
@@ -178,8 +172,6 @@ func TestInitialize(t *testing.T) {
 
 	assert.Equal(t, Config{Host: testHost, Token: testToken, Title: "Shoutrrr notification", Priority: 3, UseHeader: true, prioritySet: true},
 		withoutURLKeys(service.Config))
-	assert.IsType(t, &DefaultURLBuilder{}, service.urlBuilder)
-	assert.IsType(t, &DefaultPayloadBuilder{}, service.payloadBuilder)
 	assert.IsType(t, &DefaultValidator{}, service.validator)
 	assert.IsType(t, &http.Client{}, service.client.Client())
 
@@ -997,30 +989,6 @@ func TestSendTimeout(t *testing.T) {
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Equal(t, 10*time.Second, time.Since(start))
 	})
-}
-
-// TestSendURLBuilderError verifies that a send fails before any request when
-// the message endpoint cannot be built.
-func TestSendURLBuilderError(t *testing.T) {
-	t.Parallel()
-
-	errBuild := errors.New("build failure")
-
-	service := newTestService(t, testServiceURL)
-	service.urlBuilder = failingURLBuilder{err: errBuild}
-	// The mock has no expectations, so a request fails the test.
-	service.SetHTTPClient(mockTypes.NewMockHTTPClient(t))
-
-	require.ErrorIs(t, service.Send("Hello", nil), errBuild)
-}
-
-// BuildURL returns the builder's error.
-//
-// Returns:
-//   - string: an empty URL.
-//   - error: the builder's error.
-func (b failingURLBuilder) BuildURL(*Config) (string, error) {
-	return "", b.err
 }
 
 // TestSendLevelPriority verifies that the level param sets the priority, debug

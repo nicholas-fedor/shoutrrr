@@ -69,6 +69,45 @@ var ErrInvalidDeprecatedField = errors.New("invalid deprecated field")
 // read once.
 var deprecatedFieldPairsByType sync.Map
 
+// ApplyDeprecatedFields copies each deprecated field set in a send's config
+// into its replacement, as [SyncDeprecatedFields] does.
+//
+// The fields move on a copy of the config, which then replaces it. The copy is
+// made only when a deprecated field is set, so a send that sets none keeps its
+// config off the heap.
+//
+// A service calls it on the copy it sends with, before applying params.
+//
+// Parameters:
+//   - config: the send's config.
+//
+// Returns:
+//   - []Deprecation: the deprecated fields that are set, sorted by name, or
+//     none.
+//   - error: the error of [SyncDeprecatedFields]. The config is then
+//     unchanged.
+func ApplyDeprecatedFields[T any, Ptr configPointer[T]](config *T) ([]Deprecation, error) {
+	structValue, pairs, err := deprecatedStruct(Ptr(config))
+	if err != nil || !anySet(pairs, structValue) {
+		return nil, err
+	}
+
+	var deprecations []Deprecation
+
+	err = applyToCopy(config, func(target Ptr) error {
+		var syncErr error
+
+		deprecations, syncErr = syncPairs(reflect.ValueOf(target).Elem(), pairs)
+
+		return syncErr
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return deprecations, nil
+}
+
 // SyncDeprecatedFields copies each deprecated field of config into the field
 // that replaces it, so a service reads only the replacement.
 //
@@ -87,8 +126,6 @@ var deprecatedFieldPairsByType sync.Map
 // into the field of the replacement key, mapped as its `replacedvalues` tag
 // says, by the same rule.
 //
-// A service calls it on the config it sends with, before applying params.
-//
 // Parameters:
 //   - config: a pointer to the config struct.
 //
@@ -101,21 +138,26 @@ var deprecatedFieldPairsByType sync.Map
 //     its replacement cannot hold. That field is not copied, and every other
 //     field still is.
 func SyncDeprecatedFields(config types.ServiceConfig) ([]Deprecation, error) {
-	// A nil pointer has no element, so its struct value stays invalid.
-	var structValue reflect.Value
-	if value := reflect.ValueOf(config); value.Kind() == reflect.Pointer {
-		structValue = value.Elem()
-	}
-
-	if structValue.Kind() != reflect.Struct {
-		return nil, fmt.Errorf("%w: %T is not a pointer to a struct", ErrInvalidDeprecatedField, config)
-	}
-
-	pairs, err := deprecatedFieldPairs(structValue.Type())
+	structValue, pairs, err := deprecatedStruct(config)
 	if err != nil {
 		return nil, err
 	}
 
+	return syncPairs(structValue, pairs)
+}
+
+// syncPairs copies the deprecated fields of a struct into their replacements,
+// as [SyncDeprecatedFields] describes.
+//
+// Parameters:
+//   - structValue: the addressable struct value.
+//   - pairs: the deprecated field pairs of the struct's type.
+//
+// Returns:
+//   - []Deprecation: the deprecated fields that are set, sorted by name.
+//   - error: an error wrapping [ErrInvalidValueForType] for the first replaced
+//     field whose value cannot be copied. Every other field is still copied.
+func syncPairs(structValue reflect.Value, pairs []deprecatedFieldPair) ([]Deprecation, error) {
 	used := []Deprecation{}
 
 	// The pairs are copied in field order, so when two deprecated fields name
@@ -205,7 +247,7 @@ func syncedCopy(structValue reflect.Value) reflect.Value {
 	}
 
 	pairs, err := deprecatedFieldPairs(structValue.Type())
-	if err != nil || !slices.ContainsFunc(pairs, func(p deprecatedFieldPair) bool { return p.isSet(structValue) }) {
+	if err != nil || !anySet(pairs, structValue) {
 		return structValue
 	}
 
@@ -214,6 +256,46 @@ func syncedCopy(structValue reflect.Value) reflect.Value {
 	moveDeprecatedFields(synced)
 
 	return synced
+}
+
+// anySet reports whether a struct sets any deprecated field of its pairs.
+//
+// Parameters:
+//   - pairs: the deprecated field pairs of the struct's type.
+//   - structValue: the struct value.
+//
+// Returns:
+//   - bool: whether a deprecated field holds a value to copy.
+func anySet(pairs []deprecatedFieldPair, structValue reflect.Value) bool {
+	return slices.ContainsFunc(pairs, func(p deprecatedFieldPair) bool { return p.isSet(structValue) })
+}
+
+// deprecatedStruct returns the struct a config points to and the deprecated
+// field pairs of its type.
+//
+// Parameters:
+//   - config: a pointer to the config struct.
+//
+// Returns:
+//   - reflect.Value: the struct value.
+//   - []deprecatedFieldPair: the pairs of the struct's type.
+//   - error: [ErrInvalidDeprecatedField] when config is not a pointer to a
+//     struct or a tag names no usable replacement.
+func deprecatedStruct(config types.ServiceConfig) (reflect.Value, []deprecatedFieldPair, error) {
+	// A nil pointer has no element, so its struct value stays invalid.
+	var structValue reflect.Value
+	if value := reflect.ValueOf(config); value.Kind() == reflect.Pointer {
+		structValue = value.Elem()
+	}
+
+	if structValue.Kind() != reflect.Struct {
+		// The type alone is formatted, so the config does not move to the heap.
+		return structValue, nil, fmt.Errorf("%w: %v is not a pointer to a struct", ErrInvalidDeprecatedField, reflect.TypeOf(config))
+	}
+
+	pairs, err := deprecatedFieldPairs(structValue.Type())
+
+	return structValue, pairs, err
 }
 
 // deprecatedFieldPairs finds the deprecated fields of a struct type and their

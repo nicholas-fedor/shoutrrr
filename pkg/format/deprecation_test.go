@@ -256,6 +256,10 @@ type passThroughReplacedConfig struct {
 	Count int `key:"count"`
 }
 
+// deprecatedSink keeps the copy the allocation test syncs, so the test
+// measures that copy.
+var deprecatedSink deprecatedConfig
+
 // TestSyncDeprecatedFields verifies how deprecated fields reach their
 // replacements.
 //
@@ -317,6 +321,76 @@ func TestSyncDeprecatedFields(t *testing.T) {
 			assert.Equal(t, tt.want, tt.config, "a second sync should change nothing")
 		})
 	}
+}
+
+// TestApplyDeprecatedFields verifies that the deprecated fields set in a
+// send's config move into their replacements. A config that sets no
+// deprecated field is not changed, and an error leaves the config as it was.
+func TestApplyDeprecatedFields(t *testing.T) {
+	t.Parallel()
+
+	t.Run("set field", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &deprecatedConfig{Insecure: true, OldToken: "secret"}
+		sent := *stored
+
+		used, err := ApplyDeprecatedFields(&sent)
+		require.NoError(t, err)
+		assert.Equal(t, []Deprecation{
+			{Name: "Insecure", Replacement: "SkipVerify"},
+			{Name: "OldToken", Replacement: "Token"},
+		}, used)
+		assert.True(t, sent.SkipVerify)
+		assert.Equal(t, "secret", sent.Token)
+	})
+
+	t.Run("no field set", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &deprecatedConfig{SkipVerify: true, Token: "secret"}
+		sent := *stored
+
+		used, err := ApplyDeprecatedFields(&sent)
+		require.NoError(t, err)
+		assert.Empty(t, used)
+		assert.Equal(t, *stored, sent)
+	})
+
+	t.Run("invalid tag", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &missingReplacementConfig{}
+		sent := *stored
+
+		_, err := ApplyDeprecatedFields(&sent)
+		require.ErrorIs(t, err, ErrInvalidDeprecatedField)
+	})
+
+	t.Run("unmapped value", func(t *testing.T) {
+		t.Parallel()
+
+		stored := &replacedConfig{Scheme: "ftp", Label: "old"}
+		sent := *stored
+
+		_, err := ApplyDeprecatedFields(&sent)
+		require.ErrorIs(t, err, ErrInvalidValueForType)
+		assert.Equal(t, *stored, sent, "a failed sync leaves the copy as it was")
+	})
+}
+
+// TestApplyDeprecatedFieldsWithoutSetFieldDoesNotAllocate verifies that a
+// send whose config sets no deprecated field keeps its config off the heap,
+// where syncing it would move it.
+func TestApplyDeprecatedFieldsWithoutSetFieldDoesNotAllocate(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	stored := &deprecatedConfig{SkipVerify: true, Token: "secret"}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		sent := *stored
+		_, _ = ApplyDeprecatedFields(&sent)
+		deprecatedSink = sent
+	})
+	assert.Zero(t, allocs)
 }
 
 // TestSyncReplacedFields verifies how a field whose keys another key

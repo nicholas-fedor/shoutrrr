@@ -43,7 +43,8 @@ func BenchmarkOnceLogged(b *testing.B) {
 
 	b.Run("no deprecations", func(b *testing.B) {
 		for b.Loop() {
-			_ = once.SyncDeprecatedFields(b.Context(), logger, unset)
+			sent := *unset
+			_ = ApplyDeprecatedFields(b.Context(), &once, logger, &sent)
 		}
 	})
 }
