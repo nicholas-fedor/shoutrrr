@@ -25,8 +25,8 @@ import (
 const (
 	// contentType is the JSON encoding the REST API takes.
 	contentType = "application/json"
-	// batchBudget is the part of the send budget each recipient batch adds.
-	batchBudget = 30 * time.Second
+	// batchTimeout is the time each recipient batch of a send is budgeted.
+	batchTimeout = 30 * time.Second
 	// maxErrorBodySize caps how much of a plain error body goes into an error.
 	maxErrorBodySize = 4 * 1024
 )

@@ -713,8 +713,8 @@ func TestSetHTTPClient(t *testing.T) {
 	})
 }
 
-// TestServiceTimeout verifies that the send budget is one client timeout for
-// each chat, using the chats from params when they are valid.
+// TestServiceTimeout verifies that the send budget is 10 seconds for each chat,
+// using the chats from params when they are valid.
 //
 // Empty chats in a config built in code do not count, since the send drops
 // them.
@@ -728,9 +728,9 @@ func TestServiceTimeout(t *testing.T) {
 		params *types.Params
 		want   time.Duration
 	}{
-		{name: "configured chats", params: nil, want: 3 * defaultHTTPTimeout},
-		{name: "chats set by params", params: &types.Params{"chats": "a,b"}, want: 2 * defaultHTTPTimeout},
-		{name: "configured chats when a param is invalid", params: &types.Params{"preview": "maybe"}, want: 3 * defaultHTTPTimeout},
+		{name: "configured chats", params: nil, want: 30 * time.Second},
+		{name: "chats set by params", params: &types.Params{"chats": "a,b"}, want: 20 * time.Second},
+		{name: "configured chats when a param is invalid", params: &types.Params{"preview": "maybe"}, want: 30 * time.Second},
 	}
 
 	for _, tt := range tests {
@@ -749,7 +749,7 @@ func TestServiceTimeout(t *testing.T) {
 		service := newTestService(t, "telegram://12345:mock-token@telegram/?chats=a")
 		service.Config.Chats = []string{"", "a", ""}
 
-		assert.Equal(t, defaultHTTPTimeout, service.ServiceTimeout(nil))
+		assert.Equal(t, 10*time.Second, service.ServiceTimeout(nil))
 	})
 }
 

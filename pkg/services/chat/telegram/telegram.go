@@ -38,8 +38,8 @@ const (
 	defaultAPIURL = "https://api.telegram.org"
 	// maxlength is the most UTF-16 code units a message can hold.
 	maxlength = 4096
-	// defaultHTTPTimeout is the part of the send budget for each chat, and the
-	// timeout of the generator's requests for the bot info.
+	// defaultHTTPTimeout is the time each chat of a send is budgeted. It is
+	// also the timeout of the generator's requests for the bot info.
 	defaultHTTPTimeout = 10 * time.Second
 )
 
@@ -51,6 +51,9 @@ var (
 	// without an error description.
 	ErrUnexpectedResponse = errors.New("telegram API reported a failure without an error description")
 )
+
+// chatBudget gives each chat of a send its own 10 seconds.
+var chatBudget = httpclient.PerItem(defaultHTTPTimeout)
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -176,7 +179,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	return httpclient.SendItems(
 		ctx,
 		targets,
-		httpclient.PerItem(defaultHTTPTimeout),
+		chatBudget,
 		func(ctx context.Context, target chatTarget) error {
 			payload.ID = target.id
 			payload.MessageThreadID = target.threadID
@@ -202,7 +205,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 //   - time.Duration: 10 seconds for each chat, and at least 10 seconds.
 func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	if s.Config == nil {
-		return defaultHTTPTimeout
+		return chatBudget.Total(1)
 	}
 
 	config := *s.Config

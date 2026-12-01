@@ -828,12 +828,12 @@ func TestSendSharesFromParams(t *testing.T) {
 	})
 }
 
-// TestServiceTimeout verifies that the send budget is one batch budget per
+// TestServiceTimeout verifies that the send budget is 30 seconds for each
 // recipient batch, counting recipients set by params.
 //
-// The stored recipients count when a param is invalid, and one batch budget
-// applies before Initialize. Empty recipients in a config built in code do not
-// count, since the send drops them.
+// The stored recipients count when a param is invalid, and 30 seconds applies
+// before Initialize. Empty recipients in a config built in code do not count,
+// since the send drops them.
 func TestServiceTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -866,7 +866,7 @@ func TestServiceTimeout(t *testing.T) {
 
 			service := newTestService(t, tt.rawURL)
 
-			assert.Equal(t, batchBudget*time.Duration(tt.want), service.ServiceTimeout(tt.params))
+			assert.Equal(t, time.Duration(tt.want)*30*time.Second, service.ServiceTimeout(tt.params))
 		})
 	}
 
@@ -876,13 +876,13 @@ func TestServiceTimeout(t *testing.T) {
 		service := newTestService(t, testServiceURL+"/group.Z3JvdXAx")
 		service.Config.Recipients = []string{"", "group.Z3JvdXAx", ""}
 
-		assert.Equal(t, batchBudget, service.ServiceTimeout(nil))
+		assert.Equal(t, 30*time.Second, service.ServiceTimeout(nil))
 	})
 
 	t.Run("before Initialize", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, batchBudget, (&Service{}).ServiceTimeout(nil))
+		assert.Equal(t, 30*time.Second, (&Service{}).ServiceTimeout(nil))
 	})
 
 	t.Run("no recipients", func(t *testing.T) {
@@ -891,7 +891,7 @@ func TestServiceTimeout(t *testing.T) {
 		service := newTestService(t, testServiceURL)
 		service.Config.Recipients = nil
 
-		assert.Equal(t, batchBudget, service.ServiceTimeout(nil))
+		assert.Equal(t, 30*time.Second, service.ServiceTimeout(nil))
 	})
 }
 

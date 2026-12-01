@@ -34,6 +34,9 @@ type Service struct {
 	pkr format.PropKeyResolver
 }
 
+// recipientBudget gives each recipient of a send its own 10 seconds.
+var recipientBudget = httpclient.PerItem(defaultHTTPTimeout)
+
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
 	_ types.Service          = (*Service)(nil)
@@ -108,9 +111,6 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return types.ErrServiceNotInitialized
 	}
 
-	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
-	defer cancel()
-
 	// Params apply to this send only, so they update a copy of the service config.
 	configCopy := *s.Config
 	config := &configCopy
@@ -124,6 +124,9 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
+	ctx, cancel := httpclient.BoundContext(ctx, config.sendBudget())
+	defer cancel()
+
 	body, err := config.messageBody(message)
 	if err != nil {
 		return err
@@ -134,7 +137,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	return httpclient.SendItems(
 		ctx,
 		config.ToNumbers,
-		httpclient.PerItem(defaultHTTPTimeout),
+		recipientBudget,
 		func(ctx context.Context, toNumber string) error {
 			if err := s.sendToRecipient(ctx, &request, toNumber); err != nil {
 				return fmt.Errorf("sending to %s: %w", toNumber, err)
@@ -145,22 +148,22 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	)
 }
 
-// ServiceTimeout reports the send budget of Twilio. A send makes one request
-// per recipient, one after another, so the budget allows [defaultHTTPTimeout]
-// for each.
+// ServiceTimeout reports the send budget of Twilio.
+//
+// A send makes one request per recipient, one after another, so the budget
+// allows 10 seconds for each.
 //
 // Parameters:
 //   - _: unused, because the recipients come only from the service URL.
 //
 // Returns:
-//   - time.Duration: [defaultHTTPTimeout] multiplied by the number of
-//     recipients, and at least [defaultHTTPTimeout].
+//   - time.Duration: 10 seconds for each recipient, and at least 10 seconds.
 func (s *Service) ServiceTimeout(_ *types.Params) time.Duration {
 	if s.Config == nil {
-		return defaultHTTPTimeout
+		return recipientBudget.Total(1)
 	}
 
-	return defaultHTTPTimeout * time.Duration(max(1, len(normalizeRecipients(s.Config.ToNumbers))))
+	return s.Config.sendBudget()
 }
 
 // SetHTTPClient sets a custom HTTP client for the service. A nil client,

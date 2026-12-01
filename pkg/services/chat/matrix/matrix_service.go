@@ -73,6 +73,10 @@ const (
 	minRequestsPerSend = 2
 )
 
+// roomBudget gives each configured room of a send its own 20 seconds, for its
+// join and message requests.
+var roomBudget = httpclient.PerItem(requestsPerRoom * defaultHTTPTimeout)
+
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
 	_ types.Service          = (*Service)(nil)
@@ -250,7 +254,7 @@ func (s *Service) SendWithContext(ctx context.Context, message string, params *t
 //   - time.Duration: 10 seconds for each request.
 func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	if s.Config == nil {
-		return defaultHTTPTimeout * minRequestsPerSend
+		return (&Config{}).sendBudget()
 	}
 
 	config := *s.Config

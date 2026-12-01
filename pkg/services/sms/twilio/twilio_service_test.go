@@ -509,8 +509,8 @@ func TestSendContextErrors(t *testing.T) {
 	})
 }
 
-// TestServiceTimeout verifies that the router budget is one request timeout for
-// each recipient, and at least one timeout.
+// TestServiceTimeout verifies that the router budget is 10 seconds for each
+// recipient, and at least 10 seconds.
 //
 // Empty recipients in a config built in code do not count, since the send drops
 // them.
@@ -533,7 +533,7 @@ func TestServiceTimeout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, defaultHTTPTimeout*time.Duration(tt.want), tt.service.ServiceTimeout(nil))
+			assert.Equal(t, time.Duration(tt.want)*10*time.Second, tt.service.ServiceTimeout(nil))
 		})
 	}
 }

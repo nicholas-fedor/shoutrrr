@@ -179,7 +179,7 @@ func (c *Config) prepare() error {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return defaultTimeout * time.Duration(max(1, len(util.NonEmpty(c.Events))))
+	return eventBudget.Total(len(util.NonEmpty(c.Events)))
 }
 
 // setURL updates the config from a service URL and validates it.

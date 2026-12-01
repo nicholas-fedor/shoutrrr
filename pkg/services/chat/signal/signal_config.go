@@ -254,7 +254,7 @@ func (c *Config) prepare() error {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return batchBudget * time.Duration(max(1, len(batchRecipients(util.NonEmpty(c.Recipients)))))
+	return batchBudget.Total(len(batchRecipients(util.NonEmpty(c.Recipients))))
 }
 
 // setURL updates the Config from a URL using the provided resolver. A URL

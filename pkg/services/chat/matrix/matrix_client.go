@@ -592,7 +592,7 @@ func (c *client) sendToExplicitRooms(ctx context.Context, rooms []string, event 
 	return httpclient.SendItems(
 		ctx,
 		rooms,
-		httpclient.PerItem(requestsPerRoom*defaultHTTPTimeout),
+		roomBudget,
 		func(ctx context.Context, room string) error {
 			if room == "" {
 				return ErrEmptyRoom

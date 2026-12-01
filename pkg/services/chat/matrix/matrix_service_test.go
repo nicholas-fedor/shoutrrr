@@ -815,8 +815,9 @@ func TestSendWithoutClient(t *testing.T) {
 func TestServiceTimeout(t *testing.T) {
 	t.Parallel()
 
-	// tests lists service URLs and params with the budget to expect. An empty
-	// URL leaves the service uninitialized.
+	// tests lists service URLs and params with the number of requests the budget
+	// should cover, at 10 seconds each. An empty URL leaves the service
+	// uninitialized.
 	tests := []struct {
 		name   string
 		rawURL string
@@ -839,7 +840,7 @@ func TestServiceTimeout(t *testing.T) {
 				require.NoError(t, service.Initialize(parseTestURL(t, tt.rawURL), nil))
 			}
 
-			assert.Equal(t, defaultHTTPTimeout*time.Duration(tt.want), service.ServiceTimeout(tt.params))
+			assert.Equal(t, time.Duration(tt.want)*10*time.Second, service.ServiceTimeout(tt.params))
 		})
 	}
 
@@ -850,7 +851,7 @@ func TestServiceTimeout(t *testing.T) {
 		require.NoError(t, service.Initialize(parseTestURL(t, passwordURL), nil))
 		service.Config.Rooms = []string{"", "!ops:example.com", ""}
 
-		assert.Equal(t, 5*defaultHTTPTimeout, service.ServiceTimeout(nil))
+		assert.Equal(t, 50*time.Second, service.ServiceTimeout(nil))
 	})
 }
 

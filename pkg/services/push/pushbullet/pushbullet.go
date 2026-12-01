@@ -31,9 +31,12 @@ type Service struct {
 const (
 	// pushesEndpoint is the API endpoint for creating pushes.
 	pushesEndpoint = "https://api.pushbullet.com/v2/pushes"
-	// defaultHTTPTimeout is the part of the send budget for each target.
-	defaultHTTPTimeout = 10 * time.Second
+	// targetTimeout is the time each target of a send is budgeted.
+	targetTimeout = 10 * time.Second
 )
+
+// targetBudget gives each target of a send its own 10 seconds.
+var targetBudget = httpclient.PerItem(targetTimeout)
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -125,7 +128,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	return httpclient.SendItems(
 		ctx,
 		config.sendTargets(),
-		httpclient.PerItem(defaultHTTPTimeout),
+		targetBudget,
 		func(ctx context.Context, target string) error {
 			push.SetTarget(target)
 
@@ -149,7 +152,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 //   - time.Duration: 10 seconds for each target, and at least 10 seconds.
 func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	if s.Config == nil {
-		return defaultHTTPTimeout
+		return targetBudget.Total(1)
 	}
 
 	config := *s.Config

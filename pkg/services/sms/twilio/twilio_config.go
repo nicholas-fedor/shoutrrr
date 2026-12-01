@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -195,6 +196,14 @@ func (c *Config) prepare() error {
 	}
 
 	return nil
+}
+
+// sendBudget returns the send budget that [Service.ServiceTimeout] describes.
+//
+// Returns:
+//   - time.Duration: the budget for the send.
+func (c *Config) sendBudget() time.Duration {
+	return recipientBudget.Total(len(normalizeRecipients(c.ToNumbers)))
 }
 
 // setURL updates the Config from a URL using the provided resolver.

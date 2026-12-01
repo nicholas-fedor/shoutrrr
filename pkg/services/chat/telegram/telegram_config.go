@@ -194,7 +194,7 @@ func (c *Config) prepare() ([]chatTarget, error) {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return defaultHTTPTimeout * time.Duration(max(1, len(util.NonEmpty(c.Chats))))
+	return chatBudget.Total(len(util.NonEmpty(c.Chats)))
 }
 
 // setURL updates the Config from a URL using the provided resolver.

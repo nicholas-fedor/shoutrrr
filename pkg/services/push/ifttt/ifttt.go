@@ -39,8 +39,8 @@ const (
 	// keyPathPrefix follows the event name in each webhook URL. The
 	// path-escaped webhook key follows it.
 	keyPathPrefix = "/with/key/"
-	// defaultTimeout is the part of the send budget for each event.
-	defaultTimeout = 10 * time.Second
+	// eventTimeout is the time each event of a send is budgeted.
+	eventTimeout = 10 * time.Second
 )
 
 // Errors returned when sending.
@@ -50,6 +50,9 @@ var (
 	// ErrUnexpectedStatus indicates a non-success response status.
 	ErrUnexpectedStatus = errors.New("got unexpected response status code")
 )
+
+// eventBudget gives each event of a send its own 10 seconds.
+var eventBudget = httpclient.PerItem(eventTimeout)
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -153,7 +156,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	return httpclient.SendItems(
 		ctx,
 		config.Events,
-		httpclient.PerItem(defaultTimeout),
+		eventBudget,
 		func(ctx context.Context, event string) error {
 			if err := s.doSend(ctx, payload, triggerURLPrefix+url.PathEscape(event)+keyPath); err != nil {
 				return fmt.Errorf("%w: event %q: %w", ErrSendFailed, event, err)
@@ -176,7 +179,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 //   - time.Duration: 10 seconds for each event, and at least 10 seconds.
 func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	if s.Config == nil {
-		return defaultTimeout
+		return eventBudget.Total(1)
 	}
 
 	config := *s.Config

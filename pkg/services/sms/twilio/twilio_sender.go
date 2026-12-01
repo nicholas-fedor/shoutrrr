@@ -63,8 +63,8 @@ const (
 	basicPrefix = "Basic "
 	// contentType is the content type of the URL-encoded form request body.
 	contentType = "application/x-www-form-urlencoded"
-	// defaultHTTPTimeout is the part of the send budget for each recipient,
-	// and the timeout of the client [DefaultHTTPClient] returns.
+	// defaultHTTPTimeout is the time each recipient of a send is budgeted. It
+	// is also the timeout of the client [DefaultHTTPClient] returns.
 	defaultHTTPTimeout = 10 * time.Second
 )
 
