@@ -12,7 +12,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -194,10 +193,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		})
 	}
 
-	return sequential.Send(
+	return httpclient.SendItems(
 		ctx,
 		sends,
-		sequential.SharedDeadline,
+		httpclient.SharedDeadline,
 		func(ctx context.Context, send func(context.Context) error) error {
 			return send(ctx)
 		},

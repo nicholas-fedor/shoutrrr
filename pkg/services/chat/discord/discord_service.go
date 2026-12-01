@@ -12,7 +12,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -221,31 +220,47 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 //   - params: per-send parameters, applied to this send only.
 //
 // Returns:
-//   - error: [types.ErrServiceNotInitialized] before Initialize, or the send
-//     failure.
+//   - error: [types.ErrServiceNotInitialized] before Initialize, or the send's
+//     failures joined.
 //
 // Deprecated: Use [Service.SendItemsContext], which the router calls for rich
 // messages. This method's *types.Params parameter does not match
 // [types.RichSender], so the router never calls it.
 func (s *Service) SendItems(items []types.MessageItem, params *types.Params) error {
-	return s.sendItemBatches(context.Background(), items, params)
+	var sendParams types.Params
+	if params != nil {
+		sendParams = *params
+	}
+
+	return s.SendItemsContext(context.Background(), items, sendParams)
 }
 
-// SendItemsContext delivers message items with enhanced metadata and formatting to
-// Discord, including embeds, fields, timestamps and file attachments. The router
-// calls it for rich messages, with its send deadline. A context without a
-// deadline is bounded by the budget that [Service.ServiceTimeout] reports.
+// SendItemsContext delivers message items to Discord as embeds with their
+// fields, timestamps, and files.
+//
+// The router calls it for rich messages with its send deadline. A context
+// without a deadline is bounded by the budget that [Service.ServiceTimeout]
+// reports.
 //
 // Parameters:
-//   - ctx: bounds the request and its retries.
+//   - ctx: bounds the requests and their retries.
 //   - items: the message items, sent as embeds with their fields and files.
 //   - params: per-send parameters, applied to this send only.
 //
 // Returns:
-//   - error: [types.ErrServiceNotInitialized] before Initialize, or the send
-//     failure.
+//   - error: [types.ErrServiceNotInitialized] before Initialize, or the send's
+//     failures joined. A send that the context ends reports the context's
+//     error once.
 func (s *Service) SendItemsContext(ctx context.Context, items []types.MessageItem, params types.Params) error {
-	return s.sendItemBatches(ctx, items, &params)
+	send, err := s.prepareSend(&params)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(&params))
+	defer cancel()
+
+	return s.sendBatches(ctx, send, items)
 }
 
 // ServiceTimeout reports the send budget the router gives Discord, which is
@@ -346,7 +361,8 @@ func (s *Service) prepareSend(params *types.Params) (*sendState, error) {
 	}, nil
 }
 
-// sendBatches sends items in batches that each fit one Discord message.
+// sendBatches sends the message items in batches that each fit one Discord
+// message.
 //
 // A batch holds at most [MaxEmbeds] embeds, and their text stays within
 // [TotalChunkSize] characters, counting the title on the first and each
@@ -361,17 +377,17 @@ func (s *Service) prepareSend(params *types.Params) (*sendState, error) {
 //   - items: the message items to send.
 //
 // Returns:
-//   - error: the send's failures joined. A send that ctx ends reports ctx's
-//     error once.
+//   - error: the send's failures joined. A send that the context ends reports
+//     the context's error once.
 func (s *Service) sendBatches(ctx context.Context, send *sendState, items []types.MessageItem) error {
 	batches := batchItems(items, send.config.Title, send.config.LevelColors())
 	if len(batches) <= 1 {
-		return s.sendItems(ctx, send, items)
+		return s.sendMessage(ctx, send, items)
 	}
 
 	send.multipleRequests = true
 
-	return sequential.Send(ctx, batches, sequential.SharedDeadline,
+	return httpclient.SendItems(ctx, batches, httpclient.SharedDeadline,
 		func(ctx context.Context, batch []types.MessageItem) error {
 			payload := createEmbedPayload(batch, send.config.Title, send.config.LevelColors())
 
@@ -379,34 +395,11 @@ func (s *Service) sendBatches(ctx context.Context, send *sendState, items []type
 		})
 }
 
-// sendItemBatches sends rich message items with params applied, in batches
-// that each fit one Discord message. A context without a deadline is bounded
-// by the budget that [Service.ServiceTimeout] reports.
+// sendMessage sends the message items to Discord as a single message.
 //
-// Parameters:
-//   - ctx: bounds the requests and their retries.
-//   - items: the message items to send.
-//   - params: per-send parameters, applied to a copy of the config.
-//
-// Returns:
-//   - error: [types.ErrServiceNotInitialized] before Initialize, or the send's
-//     failures joined. A send that ctx ends reports ctx's error once.
-func (s *Service) sendItemBatches(ctx context.Context, items []types.MessageItem, params *types.Params) error {
-	send, err := s.prepareSend(params)
-	if err != nil {
-		return err
-	}
-
-	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
-	defer cancel()
-
-	return s.sendBatches(ctx, send, items)
-}
-
-// sendItems builds the webhook payload for items and sends it as the only
-// request of its send, as multipart when any item carries a file. A single
-// plain item is sent as the message content when it fits there with the
-// send's mentions in front, and as an embed otherwise.
+// The request is multipart when an item carries a file. A single plain item
+// goes in the message content when it fits there after the send's mentions,
+// and in an embed otherwise.
 //
 // Parameters:
 //   - ctx: bounds the request and its retries.
@@ -415,7 +408,7 @@ func (s *Service) sendItemBatches(ctx context.Context, items []types.MessageItem
 //
 // Returns:
 //   - error: the payload or send failure, or nil on success.
-func (s *Service) sendItems(ctx context.Context, send *sendState, items []types.MessageItem) error {
+func (s *Service) sendMessage(ctx context.Context, send *sendState, items []types.MessageItem) error {
 	payload, err := CreatePayloadFromItems(items, send.config.Title, send.config.LevelColors())
 	if err != nil {
 		return fmt.Errorf("creating payload: %w", err)
