@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Report Shoutrrr's module version to programs that import it by @nicholas-fedor in [#2389](https://github.com/nicholas-fedor/shoutrrr/pull/2389)
+
 ### Performance
 
 - Build the User-Agent once by @nicholas-fedor in [#2387](https://github.com/nicholas-fedor/shoutrrr/pull/2387)
