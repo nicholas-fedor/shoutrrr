@@ -348,13 +348,30 @@ func TestServiceTimeout(t *testing.T) {
 }
 
 // TestSendItems verifies that the deprecated pointer-params SendItems sends the
-// items.
+// items with its params applied, and sends them without params when the
+// pointer is nil.
 func TestSendItems(t *testing.T) {
 	t.Parallel()
 
-	client, _ := newAcceptingClient(t, 1)
+	tests := []struct {
+		name   string
+		params *types.Params
+		want   string
+	}{
+		{name: "nil params", params: nil, want: `"content":"Test message"`},
+		{name: "username from params", params: &types.Params{"username": "CustomBot"}, want: `"username":"CustomBot"`},
+	}
 
-	require.NoError(t, newTestService(t, client).SendItems([]types.MessageItem{{Text: "Test message"}}, &types.Params{}))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, recorder := newAcceptingClient(t, 1)
+			require.NoError(t, newTestService(t, client).SendItems([]types.MessageItem{{Text: "Test message"}}, tt.params))
+
+			assert.Contains(t, recorder.sent()[0].body, tt.want)
+		})
+	}
 }
 
 // TestSendItemsContext verifies that items are sent as JSON, or as multipart
@@ -415,11 +432,12 @@ func TestSendItemsContextFailures(t *testing.T) {
 	})
 }
 
-// TestSendItemBatchesShareDeadline verifies that the batches of one message
-// share the send's deadline. A batch may wait out a rate limit, so giving each
-// batch only a share of the time would drop parts from the middle of the
-// message.
-func TestSendItemBatchesShareDeadline(t *testing.T) {
+// TestSendItemsContextBatchesShareDeadline verifies that the batches of one
+// message share the send's deadline.
+//
+// A batch may wait out a rate limit, so giving each batch only a share of the
+// time would drop parts from the middle of the message.
+func TestSendItemsContextBatchesShareDeadline(t *testing.T) {
 	t.Parallel()
 
 	client, recorder := newAcceptingClient(t, 2)
@@ -430,16 +448,18 @@ func TestSendItemBatchesShareDeadline(t *testing.T) {
 	}
 
 	service := newTestService(t, client)
-	require.NoError(t, service.sendItemBatches(t.Context(), items, &types.Params{}))
+	require.NoError(t, service.SendItemsContext(t.Context(), items, types.Params{}))
 
 	sent := recorder.sent()
 	require.Len(t, sent, 2)
 	assert.Equal(t, sent[0].deadline, sent[1].deadline)
 }
 
-// TestSendItemBatchesFailures verifies that when several batches fail, every
-// batch is still sent and every failure is returned, with nothing logged.
-func TestSendItemBatchesFailures(t *testing.T) {
+// TestSendItemsContextBatchesFail verifies that every batch is still sent when
+// several batches fail.
+//
+// Every failure is returned, and nothing is logged.
+func TestSendItemsContextBatchesFail(t *testing.T) {
 	t.Parallel()
 
 	client := mocks.NewMockHTTPClient(t)
@@ -457,7 +477,7 @@ func TestSendItemBatchesFailures(t *testing.T) {
 		items[i] = types.MessageItem{Text: "Item " + strconv.Itoa(i)}
 	}
 
-	err := service.sendItemBatches(t.Context(), items, &types.Params{})
+	err := service.SendItemsContext(t.Context(), items, types.Params{})
 
 	require.ErrorIs(t, err, ErrUnexpectedStatus)
 
@@ -468,10 +488,12 @@ func TestSendItemBatchesFailures(t *testing.T) {
 	assert.Empty(t, logs.String())
 }
 
-// TestSendItemBatchesCanceled verifies that a canceled context stops the
-// batches that have not been sent yet and is returned with any batch failure.
-// The mock client fails the test on any request past those expected.
-func TestSendItemBatchesCanceled(t *testing.T) {
+// TestSendItemsContextBatchesCanceled verifies that a canceled context stops
+// the batches that have not been sent yet.
+//
+// The context's error is returned with any batch failure. The mock client
+// fails the test on any request past those expected.
+func TestSendItemsContextBatchesCanceled(t *testing.T) {
 	t.Parallel()
 
 	items := make([]types.MessageItem, 2*MaxEmbeds+1)
@@ -485,7 +507,7 @@ func TestSendItemBatchesCanceled(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		err := newTestService(t, mocks.NewMockHTTPClient(t)).sendItemBatches(ctx, items, &types.Params{})
+		err := newTestService(t, mocks.NewMockHTTPClient(t)).SendItemsContext(ctx, items, types.Params{})
 
 		require.ErrorIs(t, err, context.Canceled)
 	})
@@ -503,7 +525,7 @@ func TestSendItemBatchesCanceled(t *testing.T) {
 			return statusResponse(http.StatusNoContent, nil), nil
 		}).Once()
 
-		err := newTestService(t, client).sendItemBatches(ctx, items, &types.Params{})
+		err := newTestService(t, client).SendItemsContext(ctx, items, types.Params{})
 
 		require.ErrorIs(t, err, context.Canceled)
 	})
@@ -521,7 +543,7 @@ func TestSendItemBatchesCanceled(t *testing.T) {
 			return statusResponse(http.StatusBadRequest, nil), nil
 		}).Once()
 
-		err := newTestService(t, client).sendItemBatches(ctx, items, &types.Params{})
+		err := newTestService(t, client).SendItemsContext(ctx, items, types.Params{})
 
 		require.ErrorIs(t, err, ErrUnexpectedStatus)
 		require.ErrorIs(t, err, context.Canceled)

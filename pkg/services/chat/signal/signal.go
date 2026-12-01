@@ -8,7 +8,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -172,10 +171,10 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - error: the joined errors of the failed requests. When ctx ends, the
 //     remaining batches are skipped and ctx's error is included.
 func (s *Service) sendMessage(ctx context.Context, message string, config *Config) error {
-	return sequential.Send(
+	return httpclient.SendItems(
 		ctx,
 		batchRecipients(config.Recipients),
-		sequential.PerTarget(batchBudget),
+		httpclient.PerItem(batchBudget),
 		func(ctx context.Context, batch []string) error {
 			batchConfig := *config
 			batchConfig.Recipients = batch

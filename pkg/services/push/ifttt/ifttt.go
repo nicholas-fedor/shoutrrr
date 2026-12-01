@@ -12,7 +12,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -151,10 +150,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	// The key path is the same for every event, so it is built once.
 	keyPath := keyPathPrefix + url.PathEscape(config.WebHookID)
 
-	return sequential.Send(
+	return httpclient.SendItems(
 		ctx,
 		config.Events,
-		sequential.PerTarget(defaultTimeout),
+		httpclient.PerItem(defaultTimeout),
 		func(ctx context.Context, event string) error {
 			if err := s.doSend(ctx, payload, triggerURLPrefix+url.PathEscape(event)+keyPath); err != nil {
 				return fmt.Errorf("%w: event %q: %w", ErrSendFailed, event, err)

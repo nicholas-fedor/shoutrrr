@@ -11,7 +11,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -174,10 +173,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	// The reply skips the sent message, which the send does not need.
 	var reply apiReply[struct{}]
 
-	return sequential.Send(
+	return httpclient.SendItems(
 		ctx,
 		targets,
-		sequential.PerTarget(defaultHTTPTimeout),
+		httpclient.PerItem(defaultHTTPTimeout),
 		func(ctx context.Context, target chatTarget) error {
 			payload.ID = target.id
 			payload.MessageThreadID = target.threadID

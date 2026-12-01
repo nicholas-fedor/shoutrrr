@@ -24,7 +24,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -590,10 +589,10 @@ func (c *client) sendMessageToRoom(ctx context.Context, event []byte, roomID str
 //   - error: the errors of the rooms that are empty or that the message could
 //     not reach, and ctx's error when it ended the send, joined.
 func (c *client) sendToExplicitRooms(ctx context.Context, rooms []string, event []byte) error {
-	return sequential.Send(
+	return httpclient.SendItems(
 		ctx,
 		rooms,
-		sequential.PerTarget(requestsPerRoom*defaultHTTPTimeout),
+		httpclient.PerItem(requestsPerRoom*defaultHTTPTimeout),
 		func(ctx context.Context, room string) error {
 			if room == "" {
 				return ErrEmptyRoom
@@ -641,7 +640,7 @@ func (c *client) sendToJoinedRooms(ctx context.Context, event []byte) error {
 		return ErrNoJoinedRooms
 	}
 
-	return sequential.Send(ctx, joinedRooms, sequential.PerTarget(defaultHTTPTimeout),
+	return httpclient.SendItems(ctx, joinedRooms, httpclient.PerItem(defaultHTTPTimeout),
 		func(ctx context.Context, roomID string) error {
 			// Rooms identify the recipients, so the record leaves them out.
 			c.logger.Debug(ctx, "sending message")

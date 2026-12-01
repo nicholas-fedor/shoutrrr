@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/sequential"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -132,10 +131,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	request := newMessageRequest(config, body)
 
-	return sequential.Send(
+	return httpclient.SendItems(
 		ctx,
 		config.ToNumbers,
-		sequential.PerTarget(defaultHTTPTimeout),
+		httpclient.PerItem(defaultHTTPTimeout),
 		func(ctx context.Context, toNumber string) error {
 			if err := s.sendToRecipient(ctx, &request, toNumber); err != nil {
 				return fmt.Errorf("sending to %s: %w", toNumber, err)
