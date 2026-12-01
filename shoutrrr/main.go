@@ -27,7 +27,7 @@ func init() {
 	cobraCmd.AddCommand(send.Cmd)
 	cobraCmd.AddCommand(docs.Cmd)
 
-	cobraCmd.Version = meta.GetMetaStr()
+	cobraCmd.Version = meta.GetVersion()
 }
 
 func main() {
