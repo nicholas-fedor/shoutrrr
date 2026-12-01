@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report the version from build information by @nicholas-fedor in [#2391](https://github.com/nicholas-fedor/shoutrrr/pull/2391)
 - Report Shoutrrr's module version to programs that import it by @nicholas-fedor in [#2389](https://github.com/nicholas-fedor/shoutrrr/pull/2389)
 
 ### Performance
