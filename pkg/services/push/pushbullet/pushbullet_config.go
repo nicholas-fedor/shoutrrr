@@ -111,7 +111,7 @@ func (c *Config) prepare() error {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return defaultHTTPTimeout * time.Duration(max(1, len(util.NonEmpty(c.Targets))))
+	return targetBudget.Total(len(util.NonEmpty(c.Targets)))
 }
 
 // sendTargets returns the targets a send pushes to. A config without targets

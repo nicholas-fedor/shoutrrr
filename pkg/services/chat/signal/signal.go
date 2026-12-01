@@ -31,6 +31,9 @@ type Service struct {
 	pkr format.PropKeyResolver
 }
 
+// batchBudget gives each recipient batch of a send its own 30 seconds.
+var batchBudget = httpclient.PerItem(batchTimeout)
+
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
 	_ types.Service          = (*Service)(nil)
@@ -138,7 +141,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 //     seconds.
 func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	if s.Config == nil {
-		return batchBudget
+		return batchBudget.Total(1)
 	}
 
 	config := *s.Config
@@ -174,7 +177,7 @@ func (s *Service) sendMessage(ctx context.Context, message string, config *Confi
 	return httpclient.SendItems(
 		ctx,
 		batchRecipients(config.Recipients),
-		httpclient.PerItem(batchBudget),
+		batchBudget,
 		func(ctx context.Context, batch []string) error {
 			batchConfig := *config
 			batchConfig.Recipients = batch

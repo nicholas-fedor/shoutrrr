@@ -156,16 +156,16 @@ func (c *Config) prepare() error {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	requests := minRequestsPerSend
+	budget := defaultHTTPTimeout * minRequestsPerSend
 	if rooms := len(util.NonEmpty(c.Rooms)); rooms > 0 {
-		requests = requestsPerRoom * rooms
+		budget = roomBudget.Total(rooms)
 	}
 
 	if c.User != "" {
-		requests += loginRequests
+		budget += defaultHTTPTimeout * loginRequests
 	}
 
-	return defaultHTTPTimeout * time.Duration(requests)
+	return budget
 }
 
 // setURL updates the Config from a URL using the provided resolver.

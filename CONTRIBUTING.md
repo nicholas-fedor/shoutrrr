@@ -312,6 +312,8 @@ Every service follows the same rules, so services behave alike for users and for
 - Pass `httpclient.PerItem` with the time one item is budgeted when the items are independent, such as chats or recipients.
   Each item may use the longer of its budget and an equal share of the time left, so an item that does not answer cannot use up the time of the others.
   The last item keeps the deadline of the send.
+  When `ServiceTimeout` can count the items, keep the budget in one package variable.
+  Report the send budget with that budget's `Total` for the send's items, so the two always agree.
 - Pass `httpclient.SharedDeadline` when the requests are parts of one exchange, such as the batches of one message or the stanzas of one session.
   Every request then keeps the deadline of the send, because cutting one short would harm the others.
 

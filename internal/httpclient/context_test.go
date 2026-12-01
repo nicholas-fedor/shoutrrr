@@ -421,6 +421,36 @@ func TestPerItemUnshared(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestItemBudgetTotal verifies that a send budget gives each item its time and
+// covers at least one item.
+//
+// A budget that shares the send's deadline, including one made from a time
+// that is not positive, gives zero.
+func TestItemBudgetTotal(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		budget ItemBudget
+		items  int
+		want   time.Duration
+	}{
+		{name: "no items", budget: PerItem(10 * time.Second), items: 0, want: 10 * time.Second},
+		{name: "one item", budget: PerItem(10 * time.Second), items: 1, want: 10 * time.Second},
+		{name: "three items", budget: PerItem(10 * time.Second), items: 3, want: 30 * time.Second},
+		{name: "shared deadline", budget: SharedDeadline, items: 3, want: 0},
+		{name: "negative time", budget: PerItem(-time.Second), items: 3, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.budget.Total(tt.items))
+		})
+	}
+}
+
 // unwrapAll returns the errors that err joins.
 //
 // Parameters:

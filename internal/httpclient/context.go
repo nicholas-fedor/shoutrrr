@@ -52,23 +52,19 @@ func BoundContext(ctx context.Context, budget time.Duration) (context.Context, c
 // share of the send's time.
 //
 // Each item gets the longer of the given time and an equal share of the time
-// left, but never past the send's deadline. An item that does not answer then
-// cannot use up the time of the others. Time an item does not use carries over
-// to the items after it, and the last item has all the time left.
-//
-// When the deadline comes from a service budget of the given time for each
-// item, every item gets the given time. A caller's longer deadline makes the
-// shares longer. A deadline too short for every item still gives each item the
-// given time, so items are sent one after another until the time runs out.
+// left before the send's deadline. An item that does not answer then cannot
+// use up the others' time. Time an item leaves unused carries over, and the
+// last item gets all that remains. A deadline from [ItemBudget.Total] gives
+// every item the given time.
 //
 // Parameters:
-//   - perItem: the time one item's requests are budgeted. A value that is not
-//     positive gives [SharedDeadline].
+//   - perItem: the time each item is budgeted. A value that is not positive
+//     gives [SharedDeadline].
 //
 // Returns:
 //   - ItemBudget: the budget.
 func PerItem(perItem time.Duration) ItemBudget {
-	return ItemBudget{perItem: perItem}
+	return ItemBudget{perItem: max(perItem, 0)}
 }
 
 // SendItems makes the requests for each item in order and keeps going after
@@ -126,6 +122,19 @@ func SendItems[T any](
 	}
 
 	return errors.Join(errs...)
+}
+
+// Total returns the send budget for a number of items.
+//
+// Parameters:
+//   - items: the number of items the send makes.
+//
+// Returns:
+//   - time.Duration: the time each item is given times the number of items,
+//     counting at least one item. It is zero for [SharedDeadline], which
+//     leaves the bound to the caller.
+func (b ItemBudget) Total(items int) time.Duration {
+	return b.perItem * time.Duration(max(1, items))
 }
 
 // itemContext returns the context for one item.

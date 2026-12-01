@@ -507,8 +507,8 @@ func TestSendShares(t *testing.T) {
 	})
 }
 
-// TestServiceTimeout verifies that the send budget is [defaultHTTPTimeout] for
-// each target, and at least [defaultHTTPTimeout].
+// TestServiceTimeout verifies that the send budget is 10 seconds for each
+// target, and at least 10 seconds.
 //
 // Empty targets in a config built in code do not count, since the send drops
 // them.
@@ -522,20 +522,20 @@ func TestServiceTimeout(t *testing.T) {
 		name    string
 		want    time.Duration
 	}{
-		{name: "uninitialized service", service: &Service{}, want: defaultHTTPTimeout},
-		{name: "no targets", service: newServiceWithConfig(&Config{}), want: defaultHTTPTimeout},
-		{name: "one target", service: newTestService(t, "pushbullet://"+testToken+"/dev1"), want: defaultHTTPTimeout},
-		{name: "empty targets", service: newServiceWithConfig(&Config{Targets: []string{"", "dev1", ""}}), want: defaultHTTPTimeout},
+		{name: "uninitialized service", service: &Service{}, want: 10 * time.Second},
+		{name: "no targets", service: newServiceWithConfig(&Config{}), want: 10 * time.Second},
+		{name: "one target", service: newTestService(t, "pushbullet://"+testToken+"/dev1"), want: 10 * time.Second},
+		{name: "empty targets", service: newServiceWithConfig(&Config{Targets: []string{"", "dev1", ""}}), want: 10 * time.Second},
 		{
 			name:    "three targets",
 			service: newTestService(t, "pushbullet://"+testToken+"/dev1/dev2/dev3"),
-			want:    3 * defaultHTTPTimeout,
+			want:    30 * time.Second,
 		},
 		{
 			name:    "invalid param keeps the stored targets",
 			service: newTestService(t, "pushbullet://"+testToken+"/dev1/dev2"),
 			params:  &types.Params{"foo": "bar"},
-			want:    2 * defaultHTTPTimeout,
+			want:    20 * time.Second,
 		},
 	}
 

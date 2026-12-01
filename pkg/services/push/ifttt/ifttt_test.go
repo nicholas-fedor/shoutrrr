@@ -510,8 +510,8 @@ func TestSendSharesFromParams(t *testing.T) {
 	})
 }
 
-// TestServiceTimeout verifies that the send budget is [defaultTimeout] for each
-// event, counting events set by params, and at least [defaultTimeout].
+// TestServiceTimeout verifies that the send budget is 10 seconds for each
+// event, counting events set by params, and at least 10 seconds.
 //
 // Empty event names in a config built in code do not count, since the send
 // drops them.
@@ -525,9 +525,9 @@ func TestServiceTimeout(t *testing.T) {
 		name   string
 		want   time.Duration
 	}{
-		{name: "configured events", want: 3 * defaultTimeout},
-		{name: "events set by params", params: &types.Params{"events": "a,b"}, want: 2 * defaultTimeout},
-		{name: "invalid param keeps the configured events", params: &types.Params{"messagevalue": "abc"}, want: 3 * defaultTimeout},
+		{name: "configured events", want: 30 * time.Second},
+		{name: "events set by params", params: &types.Params{"events": "a,b"}, want: 20 * time.Second},
+		{name: "invalid param keeps the configured events", params: &types.Params{"messagevalue": "abc"}, want: 30 * time.Second},
 	}
 
 	for _, tt := range tests {
@@ -543,7 +543,7 @@ func TestServiceTimeout(t *testing.T) {
 	t.Run("uninitialized service", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, defaultTimeout, (&Service{}).ServiceTimeout(nil))
+		assert.Equal(t, 10*time.Second, (&Service{}).ServiceTimeout(nil))
 	})
 
 	t.Run("empty event names", func(t *testing.T) {
@@ -552,7 +552,7 @@ func TestServiceTimeout(t *testing.T) {
 		service := newTestService(t, "ifttt://webhookid/?events=a")
 		service.Config.Events = []string{"", "a", ""}
 
-		assert.Equal(t, defaultTimeout, service.ServiceTimeout(nil))
+		assert.Equal(t, 10*time.Second, service.ServiceTimeout(nil))
 	})
 }
 
