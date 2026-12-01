@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Keep send configs off the heap when syncing deprecated fields by @nicholas-fedor in [#2397](https://github.com/nicholas-fedor/shoutrrr/pull/2397)
 - Copy a send's config only when it has params by @nicholas-fedor in [#2395](https://github.com/nicholas-fedor/shoutrrr/pull/2395)
 - Build the User-Agent once by @nicholas-fedor in [#2387](https://github.com/nicholas-fedor/shoutrrr/pull/2387)
 - Build each send's recipient batches once by @nicholas-fedor in [#2385](https://github.com/nicholas-fedor/shoutrrr/pull/2385)
