@@ -40,30 +40,6 @@ func parseTestURL(t *testing.T, rawURL string) *url.URL {
 	return parsed
 }
 
-// TestConfigClone verifies that Clone copies every field into a new config.
-func TestConfigClone(t *testing.T) {
-	t.Parallel()
-
-	config := &Config{
-		BotMail:       testBotMail,
-		BotKey:        testBotKey,
-		Host:          testHost,
-		Type:          MessageTypeDirect,
-		Stream:        "general",
-		Topic:         "alerts",
-		Title:         "Disk",
-		To:            "alice@example.com",
-		ReadBySender:  true,
-		SkipTLSVerify: true,
-	}
-
-	clone := config.Clone()
-
-	assert.Equal(t, config, clone)
-	assert.NotSame(t, config, clone)
-	assert.Equal(t, &Config{}, (&Config{}).Clone())
-}
-
 // TestConfigSetURL verifies that SetURL reads the bot credentials and host
 // from the URL authority and the message settings from the query, replacing
 // any earlier values.

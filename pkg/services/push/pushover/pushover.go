@@ -154,21 +154,19 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer cancel()
 
 	// Params apply to this send only, so they update a copy of the service config.
-	configCopy := *s.Config
-	config := &configCopy
-
-	if err := s.pkr.UpdateConfigFromParams(config, params); err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
-	s.applyLevel(config, params)
+	s.applyLevel(&config, params)
 
 	if err := config.prepare(); err != nil {
 		return err
 	}
 
 	device := strings.Join(config.Devices, ",")
-	if err := s.sendToDevice(ctx, device, message, config); err != nil {
+	if err := s.sendToDevice(ctx, device, message, &config); err != nil {
 		return fmt.Errorf("failed to send notifications to pushover devices: %w", err)
 	}
 
@@ -205,7 +203,7 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 		return
 	}
 
-	if levelPriority, mapped := levelPriorities[level]; mapped && s.pkr.KeepsDefault(config, params, "priority") {
+	if levelPriority, mapped := levelPriorities[level]; mapped && s.pkr.KeepsDefault(s.Config, params, "priority") {
 		config.Priority = levelPriority
 	}
 }

@@ -488,7 +488,7 @@ func TestAPIDoLogsInAgain(t *testing.T) {
 			if tt.canRenew {
 				service := &Service{}
 				require.NoError(t, service.Initialize(parseTestURL(t, passwordURL), nil))
-				c.renewal = loginRenewal{service: service, config: service.Config, rejected: ""}
+				c.renewal = loginRenewal{service: service, account: service.Config.loginKey(), rejected: ""}
 
 				if tt.pending {
 					c.renewal.rejected = c.accessToken

@@ -131,10 +131,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	}
 
 	// Params apply to this send only, so they update a copy of the service config.
-	configCopy := *s.Config
-	config := &configCopy
-
-	if err := s.pkr.UpdateConfigFromParams(config, params); err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -145,7 +143,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	ctx, cancel := httpclient.BoundContext(ctx, config.sendBudget())
 	defer cancel()
 
-	payload, err := createJSONToSend(config, message)
+	payload, err := createJSONToSend(&config, message)
 	if err != nil {
 		return err
 	}
@@ -183,9 +181,7 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	}
 
 	config := *s.Config
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
-		config = *s.Config
-	}
+	_ = format.ApplyParams(&s.pkr, &config, params) //nolint:errcheck // An invalid param fails the send itself and leaves the stored config to set the budget.
 
 	return config.sendBudget()
 }

@@ -73,29 +73,31 @@ func BenchmarkPropKeyResolverSet(b *testing.B) {
 	}
 }
 
-// BenchmarkUpdateConfigFromParams measures applying send params to a copy of
-// the config, as every send that has params does. The known case also carries
-// params that are not config keys, as a webhook's payload fields are.
-func BenchmarkUpdateConfigFromParams(b *testing.B) {
+// BenchmarkApplyParams measures applying send params to a send's config, as
+// every send that has params does. The known case also carries params that
+// are not config keys, as a webhook's payload fields are.
+func BenchmarkApplyParams(b *testing.B) {
 	resolver := format.NewPropKeyResolver(&ntfy.Config{})
 
-	// cases lists the update functions with the params each applies.
+	// cases lists the apply functions with the params each applies.
 	cases := []struct {
-		update func(types.ServiceConfig, *types.Params) error
+		apply  func(*ntfy.Config, *types.Params) error
 		params types.Params
 		name   string
 	}{
 		{
 			name:   "params",
 			params: types.Params{"title": "Backup", "Priority": "high"},
-			update: func(config types.ServiceConfig, params *types.Params) error {
-				return resolver.UpdateConfigFromParams(config, params)
+			apply: func(config *ntfy.Config, params *types.Params) error {
+				return format.ApplyParams(&resolver, config, params)
 			},
 		},
 		{
 			name:   "known params",
 			params: types.Params{"title": "Backup", "Priority": "high", "source": "backup", "host": "db1"},
-			update: resolver.UpdateConfigFromKnownParams,
+			apply: func(config *ntfy.Config, params *types.Params) error {
+				return format.ApplyKnownParams(&resolver, config, params)
+			},
 		},
 	}
 
@@ -105,7 +107,7 @@ func BenchmarkUpdateConfigFromParams(b *testing.B) {
 
 			for b.Loop() {
 				config := ntfy.Config{}
-				if err := tc.update(&config, &tc.params); err != nil {
+				if err := tc.apply(&config, &tc.params); err != nil {
 					b.Fatal(err)
 				}
 			}

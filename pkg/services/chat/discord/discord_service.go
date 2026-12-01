@@ -200,7 +200,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	// A message sent as plain content has no embed to color, so it keeps its
 	// form. The level is set before batching, since its footer counts toward
 	// each message's total.
-	if level := s.plainLevel(&send.config, params); level != types.Unknown && !send.sendsAsContent(items) {
+	if level := s.plainLevel(params); level != types.Unknown && !send.sendsAsContent(items) {
 		for i := range items {
 			items[i].Level = level
 		}
@@ -300,19 +300,18 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // embed, so the level leaves it as it is.
 //
 // Parameters:
-//   - config: the config for this send, with params already applied.
 //   - params: the send params, or nil.
 //
 // Returns:
 //   - types.MessageLevel: the level of the send, or [types.Unknown] to use the
 //     plain color.
-func (s *Service) plainLevel(config *Config, params *types.Params) types.MessageLevel {
+func (s *Service) plainLevel(params *types.Params) types.MessageLevel {
 	if params == nil {
 		return types.Unknown
 	}
 
 	level, ok := params.Level()
-	if !ok || !s.pkr.KeepsDefault(config, params, "color") {
+	if !ok || !s.pkr.KeepsDefault(s.Config, params, "color") {
 		return types.Unknown
 	}
 
@@ -337,7 +336,7 @@ func (s *Service) prepareSend(params *types.Params) (*sendState, error) {
 	}
 
 	config := *s.Config
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return nil, fmt.Errorf("updating config from params: %w", err)
 	}
 

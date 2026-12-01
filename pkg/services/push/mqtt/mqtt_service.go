@@ -149,7 +149,7 @@ func (s *Service) GetID() string {
 // The URL format is: mqtt://[username:password@]host[:port]/topic[?options]
 //
 // The MQTT client is lazily initialized on the first call to Send, allowing runtime
-// configuration changes via UpdateConfigFromParams to take effect before the client
+// configuration changes via send params to take effect before the client
 // connection is established. This means Host, Port, Username, Password, and TLS
 // settings can be modified through params in the first Send call.
 //

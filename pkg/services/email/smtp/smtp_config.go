@@ -283,10 +283,12 @@ func (c *Config) parseMailboxes() (*mailboxes, error) {
 		recipients[i] = newMailbox(recipient)
 	}
 
+	// A send's config shares its recipient list with the stored config, so the
+	// mailboxes keep a copy that a change to the stored list cannot reach.
 	return &mailboxes{
 		fromAddress: c.FromAddress,
 		fromName:    c.FromName,
-		toAddresses: c.ToAddresses,
+		toAddresses: slices.Clone(c.ToAddresses),
 		from:        newMailbox(from),
 		to:          recipients,
 	}, nil
@@ -308,8 +310,13 @@ func (c *Config) parseMailboxes() (*mailboxes, error) {
 //   - error: the error from the config's checks, such as [ErrHostMissing], or
 //     an error wrapping [ErrInvalidAddress].
 func (c *Config) prepare(previous *mailboxes) (*mailboxes, error) {
-	c.trimAddresses()
-	c.trimScopes()
+	// Spaces around an address or a scope come from the list separator, as in
+	// "a@example.com, b@example.com". A scope never holds a space (RFC 6749
+	// section 3.3). A sender of only spaces then counts as missing, and a list
+	// of blank scopes selects no client credentials grant.
+	c.FromAddress = strings.TrimSpace(c.FromAddress)
+	c.ToAddresses = trimList(c.ToAddresses)
+	c.Scopes = trimList(c.Scopes)
 	c.applyDefaults()
 
 	if err := c.validate(); err != nil {
@@ -336,6 +343,38 @@ func (c *Config) restorePlusAddresses() {
 	for i, adr := range c.ToAddresses {
 		c.ToAddresses[i] = restorePlusAddress(adr)
 	}
+}
+
+// trimList trims each element of a list and drops the ones left empty.
+//
+// It never writes to the given list, so a send's config can share its lists
+// with the stored config.
+//
+// Parameters:
+//   - values: the list.
+//
+// Returns:
+//   - []string: the given list itself when no element changes. Otherwise a
+//     new slice with the trimmed, non-empty elements in order, or nil when
+//     none remain.
+func trimList(values []string) []string {
+	if !slices.ContainsFunc(values, func(value string) bool { return value == "" || strings.TrimSpace(value) != value }) {
+		return values
+	}
+
+	kept := make([]string, 0, len(values))
+
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			kept = append(kept, trimmed)
+		}
+	}
+
+	if len(kept) == 0 {
+		return nil
+	}
+
+	return kept
 }
 
 // restorePlusAddress restores plus tags in a mailbox string.
@@ -430,34 +469,6 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	_, err = c.prepare(nil)
 
 	return err
-}
-
-// trimAddresses trims the sender and each recipient and drops the recipients
-// left empty.
-//
-// Spaces around each address are list separators, as in "a@example.com,
-// b@example.com". A sender of only spaces then counts as missing, and a list
-// of blank recipients is empty.
-func (c *Config) trimAddresses() {
-	c.FromAddress = strings.TrimSpace(c.FromAddress)
-	for i, address := range c.ToAddresses {
-		c.ToAddresses[i] = strings.TrimSpace(address)
-	}
-
-	c.ToAddresses = util.NonEmpty(c.ToAddresses)
-}
-
-// trimScopes trims each scope and drops the ones left empty.
-//
-// A scope never holds a space (RFC 6749 section 3.3), so spaces around one
-// come from the list separator, as in "scope-a, scope-b". A list of only blank
-// scopes is empty, so it selects no client credentials grant.
-func (c *Config) trimScopes() {
-	for i, scope := range c.Scopes {
-		c.Scopes[i] = strings.TrimSpace(scope)
-	}
-
-	c.Scopes = util.NonEmpty(c.Scopes)
 }
 
 // validate checks that the config has a server host, a sender, and a

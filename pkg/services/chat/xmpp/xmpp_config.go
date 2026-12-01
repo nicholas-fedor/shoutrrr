@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -64,18 +63,6 @@ const (
 	// Resource is the resource bound on the XMPP session.
 	Resource = "shoutrrr"
 )
-
-// Clone returns a copy of the config with independent target lists.
-//
-// Returns:
-//   - Config: a copy of the configuration.
-func (c *Config) Clone() Config {
-	clone := *c
-	clone.To = slices.Clone(c.To)
-	clone.Rooms = slices.Clone(c.Rooms)
-
-	return clone
-}
 
 // GetURL returns a URL representation of the current field values.
 //

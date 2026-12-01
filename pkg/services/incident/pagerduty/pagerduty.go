@@ -151,7 +151,7 @@ func (s *Service) SendContext(
 	// Params apply to this send only, so they update a copy of the service
 	// config.
 	config := *s.Config
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("failed to update config from params: %w", err)
 	}
 
@@ -230,7 +230,7 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 		return
 	}
 
-	if severity, mapped := levelSeverities[level]; mapped && s.pkr.KeepsDefault(config, params, "severity") {
+	if severity, mapped := levelSeverities[level]; mapped && s.pkr.KeepsDefault(s.Config, params, "severity") {
 		config.Severity = severity
 	}
 }

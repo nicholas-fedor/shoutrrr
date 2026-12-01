@@ -170,7 +170,7 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 		return
 	}
 
-	if levelPriority, mapped := levelPriorities[level]; mapped && s.pkr.KeepsDefault(config, params, "priority") {
+	if levelPriority, mapped := levelPriorities[level]; mapped && s.pkr.KeepsDefault(s.Config, params, "priority") {
 		config.Priority = levelPriority
 	}
 }

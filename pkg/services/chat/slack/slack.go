@@ -108,10 +108,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer cancel()
 
 	// Params apply to this send only, so they update a copy of the service config.
-	configCopy := *s.Config
-	config := &configCopy
-
-	if err := s.pkr.UpdateConfigFromParams(config, params); err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -119,13 +117,13 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	payload := CreateJSONPayload(config, message)
+	payload := CreateJSONPayload(&config, message)
 
 	var err error
 	if config.Token.IsAPIToken() {
-		err = s.sendAPI(ctx, config, &payload)
+		err = s.sendAPI(ctx, &config, &payload)
 	} else {
-		err = s.sendWebhook(ctx, config, &payload)
+		err = s.sendWebhook(ctx, &config, &payload)
 	}
 
 	if err != nil {

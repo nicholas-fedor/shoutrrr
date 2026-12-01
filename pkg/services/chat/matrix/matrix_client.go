@@ -83,8 +83,8 @@ type loginRenewal struct {
 	// service runs the login, or is nil when the client cannot log in again,
 	// as with an access token from the URL.
 	service *Service
-	// config is the send's config, which names the account.
-	config *Config
+	// account is the account the send logs in to.
+	account loginKey
 	// rejected, when set, is the token the homeserver rejected, which a login
 	// cut short by its context has not replaced yet.
 	rejected string
@@ -408,11 +408,11 @@ func (c *client) loginPassword(ctx context.Context, user, password string) error
 //   - error: the login failure, or nil when the client holds a new token.
 func (c *client) renew(ctx context.Context, rejected string) error {
 	renewal := c.renewal
-	c.renewal = loginRenewal{service: nil, config: nil, rejected: ""}
+	c.renewal = loginRenewal{service: nil, account: loginKey{host: "", user: "", password: ""}, rejected: ""}
 
 	c.logger.Debug(ctx, "access token rejected, logging in again")
 
-	err := renewal.service.logIn(ctx, c, renewal.config, rejected)
+	err := renewal.service.logIn(ctx, c, renewal.account, rejected)
 	if err == nil {
 		return nil
 	}
