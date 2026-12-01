@@ -55,6 +55,7 @@ func (s *Service) buildAPIURL(config *Config) string {
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
+//   - apiURL: the URL of the server's send endpoint.
 //   - config: the service configuration.
 //   - payload: the payload to send (passed as pointer for efficiency).
 //
@@ -63,11 +64,10 @@ func (s *Service) buildAPIURL(config *Config) string {
 //   - error: a marshaling or request creation error.
 func (s *Service) createRequest(
 	ctx context.Context,
+	apiURL string,
 	config *Config,
 	payload *sendMessagePayload,
 ) (*http.Request, error) {
-	apiURL := s.buildAPIURL(config)
-
 	jsonData, err := json.Marshal(payload, jsonopts.Default)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling payload to JSON: %w", err)

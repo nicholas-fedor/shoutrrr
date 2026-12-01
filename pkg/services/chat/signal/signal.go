@@ -113,11 +113,12 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
-	if err := config.prepare(); err != nil {
+	batches, err := config.prepare()
+	if err != nil {
 		return err
 	}
 
-	ctx, cancel := httpclient.BoundContext(ctx, config.sendBudget())
+	ctx, cancel := httpclient.BoundContext(ctx, batchBudget.Total(len(batches)))
 	defer cancel()
 
 	// Plain HTTP applies to an injected client too, because the URL decides it.
@@ -125,7 +126,28 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		s.warnings.Plaintext(ctx, s)
 	}
 
-	return s.sendMessage(ctx, message, &config)
+	// Each recipient batch is its own request, and every request goes to one
+	// URL.
+	apiURL := s.buildAPIURL(&config)
+
+	return httpclient.SendItems(
+		ctx,
+		batches,
+		batchBudget,
+		func(ctx context.Context, batch []string) error {
+			batchConfig := config
+			batchConfig.Recipients = batch
+
+			payload := createPayload(message, &batchConfig)
+
+			req, err := s.createRequest(ctx, apiURL, &batchConfig, &payload)
+			if err != nil {
+				return err
+			}
+
+			return s.sendRequest(req, &batchConfig)
+		},
+	)
 }
 
 // ServiceTimeout reports Signal's send budget. A send makes one request per
@@ -149,7 +171,8 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 		config = *s.Config
 	}
 
-	return config.sendBudget()
+	// Empty and invalid recipients count toward no batch.
+	return batchBudget.Total(countRecipients(config.Recipients).batches())
 }
 
 // SetHTTPClient sets a custom HTTP client for the service. A nil client,
@@ -159,37 +182,4 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 //   - client: the HTTP client to use for requests, or nil for the default.
 func (s *Service) SetHTTPClient(client types.HTTPClient) {
 	s.client.Set(client)
-}
-
-// sendMessage sends a message to all configured recipients.
-// Mixed recipient types are sent as separate /v2/send calls because the REST API
-// rejects phones, groups, and usernames in the same request.
-//
-// Parameters:
-//   - ctx: cancellation and deadline for the requests.
-//   - message: the message text to send.
-//   - config: the service configuration.
-//
-// Returns:
-//   - error: the joined errors of the failed requests. When ctx ends, the
-//     remaining batches are skipped and ctx's error is included.
-func (s *Service) sendMessage(ctx context.Context, message string, config *Config) error {
-	return httpclient.SendItems(
-		ctx,
-		batchRecipients(config.Recipients),
-		batchBudget,
-		func(ctx context.Context, batch []string) error {
-			batchConfig := *config
-			batchConfig.Recipients = batch
-
-			payload := createPayload(message, &batchConfig)
-
-			req, err := s.createRequest(ctx, &batchConfig, &payload)
-			if err != nil {
-				return err
-			}
-
-			return s.sendRequest(req, &batchConfig)
-		},
-	)
 }

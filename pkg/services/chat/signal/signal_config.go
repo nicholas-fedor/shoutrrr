@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -223,7 +222,8 @@ func (c *Config) parseQuery(resolver types.ConfigQueryResolver, serviceURL *url.
 	return format.ApplyQuery(resolver, query)
 }
 
-// prepare normalizes the config and checks it.
+// prepare normalizes and checks the config, then splits its recipients into
+// batches.
 //
 // It drops the empty recipients, as reading a list setting does. It sets
 // [DefaultHost] for a config without a host, and port 8080 for one without a
@@ -233,8 +233,10 @@ func (c *Config) parseQuery(resolver types.ConfigQueryResolver, serviceURL *url.
 // its URL would.
 //
 // Returns:
-//   - error: the error from the config's checks, such as [ErrNoRecipients].
-func (c *Config) prepare() error {
+//   - [][]string: the recipient batches of a send, each sent as one request.
+//   - error: the error from the config's checks, such as [ErrNoRecipients], or
+//     [ErrInvalidRecipient] for an invalid recipient.
+func (c *Config) prepare() ([][]string, error) {
 	c.Recipients = util.NonEmpty(c.Recipients)
 
 	if c.Host == "" {
@@ -245,16 +247,11 @@ func (c *Config) prepare() error {
 		c.Port = defaultPort
 	}
 
-	return c.validate()
-}
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
 
-// sendBudget returns the send budget that [Service.ServiceTimeout] describes,
-// for a config with the send's params applied.
-//
-// Returns:
-//   - time.Duration: the budget for the send.
-func (c *Config) sendBudget() time.Duration {
-	return batchBudget.Total(len(batchRecipients(util.NonEmpty(c.Recipients))))
+	return batchRecipients(c.Recipients)
 }
 
 // setURL updates the Config from a URL using the provided resolver. A URL
@@ -287,11 +284,13 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	// The source and recipients query params replace the path's values, so the
 	// final values are validated once the query is applied.
-	return c.prepare()
+	_, err := c.prepare()
+
+	return err
 }
 
-// validate checks the host, the port, the source, and the recipients that every
-// message needs, and the text mode.
+// validate checks the host, the port, the source, the text mode, and that the
+// config has recipients.
 //
 // Reading a service URL and each send run it, so a config built in code, or
 // one whose port or recipients a param changed, fails before a request.
@@ -299,10 +298,9 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // Returns:
 //   - error: an error wrapping [util.ErrInvalidHost] for a host that holds a
 //     port or brackets. [util.ErrInvalidPort] for a port outside 1 to 65535,
-//     or [ErrInvalidPhoneNumber] for an invalid source. [ErrNoRecipients] or
-//     [ErrInvalidRecipient] for missing or invalid recipients. An error
-//     wrapping [format.ErrInvalidEnumValue] for a text mode that is not one
-//     of its values. Otherwise nil.
+//     or [ErrInvalidPhoneNumber] for an invalid source. [ErrNoRecipients]
+//     for no recipients. An error wrapping [format.ErrInvalidEnumValue] for a
+//     text mode that is not one of its values. Otherwise nil.
 func (c *Config) validate() error {
 	if err := util.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
@@ -324,5 +322,5 @@ func (c *Config) validate() error {
 		return fmt.Errorf("text mode: %w", err)
 	}
 
-	return validateRecipients(c.Recipients)
+	return nil
 }

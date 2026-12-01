@@ -57,7 +57,7 @@ func TestCreateRequest(t *testing.T) {
 	config := &Config{Host: "localhost", Port: 8080, Token: "SECRETtoken"}
 	payload := &sendMessagePayload{Message: "Hello", Number: testSource, Recipients: []string{testRecipient}}
 
-	req, err := (&Service{}).createRequest(t.Context(), config, payload)
+	req, err := (&Service{}).createRequest(t.Context(), (&Service{}).buildAPIURL(config), config, payload)
 	require.NoError(t, err)
 
 	assert.Equal(t, http.MethodPost, req.Method)

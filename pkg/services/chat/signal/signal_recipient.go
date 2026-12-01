@@ -2,7 +2,27 @@ package signal
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+)
+
+// recipientKind is the kind of a Signal recipient, which decides its batch.
+type recipientKind int
+
+// batchCounts holds the number of a send's recipients of each kind, indexed by
+// the kind.
+type batchCounts [usernameRecipient + 1]int
+
+// Recipient kinds.
+const (
+	// invalidRecipient is a recipient of no kind the REST API accepts.
+	invalidRecipient recipientKind = iota
+	// phoneRecipient is a phone number.
+	phoneRecipient
+	// groupRecipient is a group ID.
+	groupRecipient
+	// usernameRecipient is a username.
+	usernameRecipient
 )
 
 // Recipient formats.
@@ -96,7 +116,7 @@ func parseRecipients(pathParts []string) ([]string, error) {
 //   - error: [ErrInvalidRecipient] naming the first invalid recipient, or nil.
 func validateRecipients(recipients []string) error {
 	for _, recipient := range recipients {
-		if !isValidRecipient(recipient) {
+		if kindOf(recipient) == invalidRecipient {
 			return fmt.Errorf("%w: %s", ErrInvalidRecipient, recipient)
 		}
 	}
@@ -104,42 +124,116 @@ func validateRecipients(recipients []string) error {
 	return nil
 }
 
-// batchRecipients splits recipients so each /v2/send payload is a single REST API type.
-// Phones share one batch, usernames share one batch, and each group is its own batch.
+// batchRecipients checks recipients and splits them so each /v2/send payload
+// holds one kind, because the REST API rejects a request that mixes them.
+//
+// The phone numbers share the first batch and the usernames the next, each in
+// the order given. Each group ID then gets its own batch. The batches share
+// memory with recipients and with each other, so a caller must not change
+// them.
 //
 // Parameters:
-//   - recipients: validated phone numbers, group IDs, and u: usernames
+//   - recipients: the recipients of a send.
 //
 // Returns:
-//   - [][]string: homogeneous batches
-func batchRecipients(recipients []string) [][]string {
-	var (
-		phones    []string
-		usernames []string
-		batches   [][]string
-	)
+//   - [][]string: the batches, or nil for no recipients.
+//   - error: [ErrInvalidRecipient] naming the first invalid recipient, or nil.
+func batchRecipients(recipients []string) ([][]string, error) {
+	counts := countRecipients(recipients)
+	if counts[invalidRecipient] > 0 {
+		return nil, validateRecipients(recipients)
+	}
 
-	for _, recipient := range recipients {
+	phones, usernames := counts[phoneRecipient], counts[usernameRecipient]
+	count := counts.batches()
+
+	switch {
+	case count == 0:
+		return nil, nil
+	case phones == len(recipients), usernames == len(recipients):
+		// Recipients of one kind other than groups are the one batch.
+		return [][]string{slices.Clip(recipients)}, nil
+	default:
+	}
+
+	batches := make([][]string, 0, count)
+
+	// The phone numbers and the usernames fill one shared slice, phone numbers
+	// first, so their two batches cost one allocation.
+	shared := make([]string, phones+usernames)
+	if phones > 0 {
+		batches = append(batches, shared[:phones:phones])
+	}
+
+	if usernames > 0 {
+		batches = append(batches, shared[phones:])
+	}
+
+	phone, username := 0, phones
+
+	// Every recipient is valid here, so its prefix alone gives its kind.
+	for i, recipient := range recipients {
 		switch {
-		case isValidGroupID(recipient):
-			batches = append(batches, []string{recipient})
-		case isValidUsername(recipient):
-			usernames = append(usernames, recipient)
+		case strings.HasPrefix(recipient, groupPrefix):
+			batches = append(batches, recipients[i:i+1:i+1])
+		case strings.HasPrefix(recipient, usernamePrefix):
+			shared[username] = recipient
+			username++
 		default:
-			phones = append(phones, recipient)
+			shared[phone] = recipient
+			phone++
 		}
 	}
 
-	var out [][]string
-	if len(phones) > 0 {
-		out = append(out, phones)
+	return batches, nil
+}
+
+// countRecipients counts recipients by kind.
+//
+// Parameters:
+//   - recipients: the recipients of a send.
+//
+// Returns:
+//   - batchCounts: the number of recipients of each kind.
+func countRecipients(recipients []string) batchCounts {
+	var counts batchCounts
+
+	for _, recipient := range recipients {
+		counts[kindOf(recipient)]++
 	}
 
-	if len(usernames) > 0 {
-		out = append(out, usernames)
-	}
+	return counts
+}
 
-	return append(out, batches...)
+// batches returns the number of batches the counted recipients go into.
+// Invalid recipients go into none.
+//
+// Returns:
+//   - int: one batch for any phone numbers, one for any usernames, and one
+//     for each group ID.
+func (c batchCounts) batches() int {
+	return min(c[phoneRecipient], 1) + min(c[usernameRecipient], 1) + c[groupRecipient]
+}
+
+// kindOf returns the kind of a recipient.
+//
+// Parameters:
+//   - recipient: the recipient.
+//
+// Returns:
+//   - recipientKind: the recipient's kind, or the invalid kind when it is none
+//     of the three.
+func kindOf(recipient string) recipientKind {
+	switch {
+	case isValidPhoneNumber(recipient):
+		return phoneRecipient
+	case isValidGroupID(recipient):
+		return groupRecipient
+	case isValidUsername(recipient):
+		return usernameRecipient
+	default:
+		return invalidRecipient
+	}
 }
 
 // isValidPhoneNumber checks if the string is a valid phone number. A phone
@@ -202,15 +296,4 @@ func isValidUsername(username string) bool {
 	rest, ok := strings.CutPrefix(username, usernamePrefix)
 
 	return ok && rest != ""
-}
-
-// isValidRecipient reports whether the string is a phone number, group ID, or username.
-//
-// Parameters:
-//   - recipient: the recipient string to validate
-//
-// Returns:
-//   - bool: true if valid, false otherwise
-func isValidRecipient(recipient string) bool {
-	return isValidPhoneNumber(recipient) || isValidGroupID(recipient) || isValidUsername(recipient)
 }
