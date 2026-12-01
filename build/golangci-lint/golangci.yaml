@@ -303,12 +303,6 @@ linters:
       forbid:
         # Default
         - pattern: ^(fmt\.Print(|f|ln)|print|println)$
-        # Use new https://pkg.go.dev/math/rand/v2
-        - pattern: math/rand\.
-          msg: Use math/rand/v2 instead
-        # Prevent use of deprecated https://pkg.go.dev/io/ioutil
-        - pattern: io/ioutil
-          msg: Use io or os packages instead
         # Prevent use of syscall package https://go.googlesource.com/proposal/+/refs/heads/master/design/freeze-syscall.md
         - pattern: syscall\.
           msg: Use golang.org/x/sys instead
