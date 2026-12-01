@@ -249,14 +249,14 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	config := *s.Config
 
-	if err := s.warnings.SyncDeprecatedFields(ctx, s, &config); err != nil {
+	if err := logging.ApplyDeprecatedFields(ctx, &s.warnings, s, &config); err != nil {
 		return err
 	}
 
 	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
 
 	// Apply any runtime parameter overrides to this send's configuration
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 

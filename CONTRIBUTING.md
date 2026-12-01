@@ -248,7 +248,8 @@ Every service follows the same rules, so services behave alike for users and for
   When every param that is not a config key fills the payload, as in a webhook body, use `format.ApplyKnownParams`.
   Any other param then fails the send, so a misspelled param is reported instead of ignored.
   Both keep the send's copy off the heap, because only a send with params reaches the reflection that would move it there.
-  A service that syncs deprecated fields on its send's copy applies params with `UpdateConfigFromParams` instead, because the sync already moves the copy to the heap.
+  Apply params with `UpdateConfigFromParams` instead when the send hands its copy to code that keeps a pointer to it.
+  The copy is on the heap then, and `format.ApplyParams` would copy it a second time.
 - Apply a send's params once, at the start of the send, and use that config for every request and branch of the send.
 - Check a send's config after applying its params, with the same checks that reading a service URL runs.
   A config built in code then fails before any request or dial, as a bad URL does.
@@ -339,7 +340,7 @@ Every service follows the same rules, so services behave alike for users and for
 - Keep an old key whose values map onto another key, such as ntfy's `scheme`, on its field with a `replacedby` tag that names the new key and a `replacedvalues` tag that maps each value.
   Give the field a `desc` that starts with "Deprecated:".
 - Warn with `Once.DeprecatedKeys` about the keys that the resolver reports.
-  Move the deprecated fields into their replacements with `Once.SyncDeprecatedFields`, which warns about each one that is set.
+  Move the deprecated fields of the send's copy into their replacements with `logging.ApplyDeprecatedFields`, which copies the config only when one is set and warns about each one that is set.
 - List the old name on the [deprecations page](docs/usage/deprecations/index.md).
 
 ### Enforcement

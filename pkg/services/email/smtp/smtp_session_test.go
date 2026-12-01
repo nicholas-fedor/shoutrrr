@@ -79,7 +79,7 @@ func newTestSession(t *testing.T, server *fakeSMTP, config *Config) *session {
 	svc := &Service{}
 	svc.SetLogger(log.New(t.Output(), "", 0))
 
-	return &session{client: client, config: config, svc: svc}
+	return &session{client: client, config: *config, svc: svc}
 }
 
 // TestSessionRun verifies the SMTP conversation of a send.
@@ -718,8 +718,8 @@ func TestSessionEhloName(t *testing.T) {
 	hostname, err := os.Hostname()
 	require.NoError(t, err)
 
-	assert.Equal(t, "client.example.com", (&session{config: &Config{ClientHost: "client.example.com"}}).ehloName(t.Context()))
-	assert.Equal(t, hostname, (&session{config: &Config{ClientHost: "auto"}}).ehloName(t.Context()))
+	assert.Equal(t, "client.example.com", (&session{config: Config{ClientHost: "client.example.com"}}).ehloName(t.Context()))
+	assert.Equal(t, hostname, (&session{config: Config{ClientHost: "auto"}}).ehloName(t.Context()))
 }
 
 // withReplies returns a server constructor with the given scripted replies.

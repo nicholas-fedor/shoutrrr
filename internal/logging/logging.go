@@ -163,27 +163,32 @@ func (o *Once) Reset() {
 	o.plaintext.Store(false)
 }
 
-// SyncDeprecatedFields copies each deprecated field of config into the field
-// that replaces it, as [format.SyncDeprecatedFields] does. It logs a warning
-// for each deprecated field that is set, once per field.
+// ApplyDeprecatedFields copies each deprecated field set in a send's config
+// into its replacement, as [format.ApplyDeprecatedFields] does. It logs a
+// warning for each deprecated field that is set, once per field for the
+// service.
 //
 // The warning names the field and its replacement.
 //
 // Parameters:
 //   - ctx: the context of the call, passed to the log handler.
+//   - warnings: the service's record of the warnings it logged.
 //   - logger: the service's logger.
-//   - config: a pointer to the config struct.
+//   - config: the send's config.
 //
 // Returns:
-//   - error: the error from [format.SyncDeprecatedFields], wrapped as syncing
+//   - error: the error from [format.ApplyDeprecatedFields], wrapped as syncing
 //     deprecated config fields. Nothing is logged then.
-func (o *Once) SyncDeprecatedFields(ctx context.Context, logger Logger, config types.ServiceConfig) error {
-	deprecations, err := format.SyncDeprecatedFields(config)
+func ApplyDeprecatedFields[T any, Ptr interface {
+	*T
+	types.ServiceConfig
+}](ctx context.Context, warnings *Once, logger Logger, config *T) error {
+	deprecations, err := format.ApplyDeprecatedFields[T, Ptr](config)
 	if err != nil {
 		return fmt.Errorf("syncing deprecated config fields: %w", err)
 	}
 
-	logDeprecations(ctx, logger, &o.fields, deprecatedFieldWarning, KeyField, deprecations)
+	logDeprecations(ctx, logger, &warnings.fields, deprecatedFieldWarning, KeyField, deprecations)
 
 	return nil
 }
@@ -211,7 +216,8 @@ func logOnce(ctx context.Context, logger Logger, logged *atomic.Bool, msg string
 // recorded yet, and records it.
 //
 // The warning names the deprecated name and its replacement. Its source is the
-// service's call to the Once method that calls logDeprecations.
+// service's call to the Once method or package function that calls
+// logDeprecations.
 //
 // Parameters:
 //   - ctx: the context of the call, passed to the log handler.
@@ -235,7 +241,8 @@ func logDeprecations(
 		}
 
 		if _, loaded := logged.LoadOrStore(deprecation.Name, struct{}{}); !loaded {
-			// Two calls up is the service's call to the Once method.
+			// Two calls up is the service's call to the logging method or
+			// function.
 			logbridge.LogAttrs(ctx, logger.Slog(), 2, slog.LevelWarn, msg, //nolint:mnd // Explained above.
 				slog.String(nameKey, deprecation.Name), slog.String(KeyReplacement, deprecation.Replacement))
 		}

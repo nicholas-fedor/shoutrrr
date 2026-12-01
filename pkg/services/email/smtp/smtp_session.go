@@ -16,12 +16,13 @@ import (
 type session struct {
 	// client is the connected SMTP client for this conversation.
 	client *smtp.Client
-	// config is the send-time configuration clone.
-	config *Config
 	// svc provides logging and message templates.
 	svc *Service
 	// mailboxes holds the sender and recipients parsed from config.
 	mailboxes *mailboxes
+	// config is the send's configuration. The session holds it by value, so the
+	// send's copy stays off the heap.
+	config Config
 	// closed is true after the connection has been closed by Quit or Close.
 	closed bool
 }
@@ -40,7 +41,7 @@ const (
 // Returns:
 //   - An error if authentication cannot be configured or the server rejects it.
 func (s *session) auth() error {
-	mechanism, err := newAuth(s.config)
+	mechanism, err := newAuth(&s.config)
 	if err != nil {
 		return err
 	}
@@ -48,7 +49,7 @@ func (s *session) auth() error {
 	if mechanism != nil {
 		if err := s.client.Auth(mechanism); err != nil {
 			if s.config.grant() != grantNone {
-				s.svc.forgetToken(s.config)
+				s.svc.forgetToken(&s.config)
 			}
 
 			return fail(FailAuthenticating, err)
@@ -278,7 +279,7 @@ func (s *session) sendMessage(recipient mailbox, message, boundary string) error
 		return fail(FailOpenDataStream, err)
 	}
 
-	if err := writeHeaders(writeCloser, headers(s.config, s.mailboxes.from, recipient, boundary)); err != nil {
+	if err := writeHeaders(writeCloser, headers(&s.config, s.mailboxes.from, recipient, boundary)); err != nil {
 		return err
 	}
 
@@ -328,7 +329,7 @@ func (s *session) startTLS(ctx context.Context) error {
 		return nil
 	}
 
-	if err := s.client.StartTLS(newTLSConfig(s.config)); err != nil {
+	if err := s.client.StartTLS(newTLSConfig(&s.config)); err != nil {
 		return fail(FailEnableStartTLS, err)
 	}
 

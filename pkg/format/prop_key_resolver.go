@@ -16,8 +16,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
-// configPointer is a pointer to a config struct, which [ApplyParams] and
-// [ApplyKnownParams] take.
+// configPointer is a pointer to a config struct.
 type configPointer[T any] interface {
 	*T
 	types.ServiceConfig
@@ -867,7 +866,11 @@ func (d *configDefaults) build(configType reflect.Type, fields []*FieldInfo) {
 //     spellings, or the first value error. The error names its key, and the
 //     config is then unchanged.
 func ApplyKnownParams[T any, Ptr configPointer[T]](pkr *PropKeyResolver, config *T, params *types.Params) error {
-	return applyToCopy(config, params, func(target Ptr) error {
+	if params == nil || len(*params) == 0 {
+		return nil
+	}
+
+	return applyToCopy(config, func(target Ptr) error {
 		resolver := pkr.forConfig(target)
 
 		// Keys that are not config keys cannot hold one key in two spellings,
@@ -910,7 +913,11 @@ func ApplyParams[T any, Ptr configPointer[T]](
 	params *types.Params,
 	payloadKeys ...string,
 ) error {
-	return applyToCopy(config, params, func(target Ptr) error {
+	if params == nil || len(*params) == 0 {
+		return nil
+	}
+
+	return applyToCopy(config, func(target Ptr) error {
 		return pkr.UpdateConfigFromParams(target, params, payloadKeys...)
 	})
 }
@@ -938,29 +945,26 @@ func isScalarKind(kind reflect.Kind) bool {
 	return kind == reflect.Bool || kind == reflect.String || util.IsNumeric(kind)
 }
 
-// applyToCopy applies params to a copy of config and copies the result back,
-// as [ApplyParams] describes.
+// applyToCopy applies a change to a copy of a send's config and copies the
+// result back.
+//
+// The change reaches the config by reflection, which moves its target to the
+// heap. Only the copy reaches it, so the send's config stays where the send
+// holds it, and only a send that needs the change makes the copy.
 //
 // Parameters:
 //   - config: the send's config.
-//   - params: the send params, or nil for none.
-//   - apply: applies params to the copy.
+//   - apply: changes the copy.
 //
 // Returns:
 //   - error: the error of apply. The config is then unchanged.
-func applyToCopy[T any, Ptr configPointer[T]](config *T, params *types.Params, apply func(Ptr) error) error {
-	if params == nil || len(*params) == 0 {
-		return nil
-	}
-
-	// Only this copy reaches the reflection. Applying to config itself would
-	// move the caller's config to the heap.
-	withParams := *config
-	if err := apply(&withParams); err != nil {
+func applyToCopy[T any, Ptr configPointer[T]](config *T, apply func(Ptr) error) error {
+	changed := *config
+	if err := apply(&changed); err != nil {
 		return err
 	}
 
-	*config = withParams
+	*config = changed
 
 	return nil
 }

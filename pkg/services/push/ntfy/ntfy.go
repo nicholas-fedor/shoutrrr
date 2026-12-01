@@ -299,13 +299,13 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 func (s *Service) sendConfig(ctx context.Context, params *types.Params) (Config, error) {
 	config := *s.Config
 
-	if err := s.warnings.SyncDeprecatedFields(ctx, s, &config); err != nil {
+	if err := logging.ApplyDeprecatedFields(ctx, &s.warnings, s, &config); err != nil {
 		return config, err
 	}
 
 	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
 
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return config, fmt.Errorf("updating config from params: %w", err)
 	}
 

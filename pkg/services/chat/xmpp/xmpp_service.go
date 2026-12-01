@@ -132,8 +132,11 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return types.ErrServiceNotInitialized
 	}
 
+	// The session factory takes the config by pointer, so the copy is on the
+	// heap already and params apply to it directly. format.ApplyParams would
+	// copy it a second time.
 	config := *s.Config
-	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
+	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
