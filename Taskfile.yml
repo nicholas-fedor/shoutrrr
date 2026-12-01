@@ -4,21 +4,7 @@ version: "3"
 
 silent: true
 
-# LDFLAGS is shared by the build and install tasks so both stamp the same
-# version metadata as GoReleaser: the tag without its "v" prefix, the short
-# commit SHA, and the commit date in UTC. Each invocation reads fresh values.
 vars:
-  VERSION:
-    sh: (git describe --tags --always --dirty 2>/dev/null || echo dev) | sed 's/^v//'
-  COMMIT_SHA:
-    sh: git rev-parse --short HEAD 2>/dev/null || echo unknown
-  COMMIT_DATE:
-    sh: TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd 2>/dev/null || echo unknown
-  LDFLAGS: >-
-    -s -w
-    -X 'github.com/nicholas-fedor/shoutrrr/internal/meta.Version={{.VERSION}}'
-    -X 'github.com/nicholas-fedor/shoutrrr/internal/meta.Commit={{.COMMIT_SHA}}'
-    -X 'github.com/nicholas-fedor/shoutrrr/internal/meta.Date={{.COMMIT_DATE}}'
   GOLANGCI_CONFIG: build/golangci-lint/golangci.yaml
   GORELEASER_CONFIG: build/goreleaser/stable.yaml
   MKDOCS_CONFIG: build/mkdocs/mkdocs.yaml
@@ -31,16 +17,16 @@ tasks:
       - task --list-all
 
   build:
-    desc: "Build a static CLI binary to ./bin/shoutrrr with version info injected"
+    desc: "Build a static CLI binary to ./bin/shoutrrr"
     # Go settings that a build needs are set on the command, where an exported
     # variable cannot override them as it would a task env entry.
     cmds:
-      - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/shoutrrr ./shoutrrr
+      - CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/shoutrrr ./shoutrrr
 
   install:
     desc: "Install the CLI to $GOBIN (or $GOPATH/bin)"
     cmds:
-      - CGO_ENABLED=0 go install -trimpath -ldflags "{{.LDFLAGS}}" ./shoutrrr
+      - CGO_ENABLED=0 go install -trimpath -ldflags "-s -w" ./shoutrrr
 
   uninstall:
     desc: "Remove the CLI from $GOBIN (or $GOPATH/bin)"

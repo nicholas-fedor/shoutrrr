@@ -28,18 +28,12 @@ project_name: "shoutrrr"
 ################################################################################
 builds:
   - id: "shoutrrr-binary"
-    main: "./shoutrrr/main.go"
+    main: "./shoutrrr"
     binary: "shoutrrr"
     flags:
       - -trimpath
     ldflags:
       - -s -w
-      - -X main.version={{ .Version }}
-      - -X main.commit={{ .Commit }}
-      - -X main.date={{ .CommitDate }}
-      - -X github.com/nicholas-fedor/shoutrrr/internal/meta.Version={{ .Version }}
-      - -X github.com/nicholas-fedor/shoutrrr/internal/meta.Commit={{ .Commit }}
-      - -X github.com/nicholas-fedor/shoutrrr/internal/meta.Date={{ .CommitDate }}
     env:
       - CGO_ENABLED=0
     goos:
