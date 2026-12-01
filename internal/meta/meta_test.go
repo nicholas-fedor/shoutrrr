@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// userAgentSink keeps the result of UserAgent alive, so the allocation test
+// measures the value it returns.
+var userAgentSink string
+
 // setBuildVars overrides the package-level build variables for one test and
 // restores them on cleanup. Callers must not run in parallel, because the
 // variables are shared package state.
@@ -205,11 +209,15 @@ func TestGetVersionInfo_InvalidVCSTime(t *testing.T) { //nolint:paralleltest // 
 	}
 }
 
-func TestUserAgent(t *testing.T) { //nolint:paralleltest // Mutates package-global Version.
-	setBuildVars(t, "dev", Commit, Date)
+// TestUserAgent verifies that the User-Agent names Shoutrrr and the version the
+// build set, and that reading it does not allocate.
+func TestUserAgent(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	if got := UserAgent(); got != "shoutrrr/"+Version {
+		t.Errorf("UserAgent() = %q, want %q", got, "shoutrrr/"+Version)
+	}
 
-	if got := UserAgent(); got != "shoutrrr/dev" {
-		t.Errorf("UserAgent() = %q, want %q", got, "shoutrrr/dev")
+	if allocs := testing.AllocsPerRun(100, func() { userAgentSink = UserAgent() }); allocs != 0 {
+		t.Errorf("UserAgent() allocated %v times, want 0", allocs)
 	}
 }
 
