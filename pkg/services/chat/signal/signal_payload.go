@@ -48,7 +48,10 @@ func composeMessage(title, message string, styled bool) string {
 }
 
 // apiRecipients maps URL recipients to REST API recipient strings.
-// Username values keep the u: prefix for URL parsing and drop it in the payload.
+//
+// Usernames keep the u: prefix in the URL and drop it in the payload. Without
+// a username, the recipients themselves are returned. It never writes to the
+// recipients.
 //
 // Parameters:
 //   - recipients: parsed URL recipients
@@ -56,16 +59,28 @@ func composeMessage(title, message string, styled bool) string {
 // Returns:
 //   - []string: recipients suitable for POST /v2/send
 func apiRecipients(recipients []string) []string {
-	out := make([]string, len(recipients))
+	var out []string
 
 	for i, recipient := range recipients {
-		if rest, ok := strings.CutPrefix(recipient, usernamePrefix); ok && rest != "" {
-			out[i] = rest
+		rest, ok := strings.CutPrefix(recipient, usernamePrefix)
+		if !ok || rest == "" {
+			if out != nil {
+				out[i] = recipient
+			}
 
 			continue
 		}
 
-		out[i] = recipient
+		if out == nil {
+			out = make([]string, len(recipients))
+			copy(out, recipients[:i])
+		}
+
+		out[i] = rest
+	}
+
+	if out == nil {
+		return recipients
 	}
 
 	return out

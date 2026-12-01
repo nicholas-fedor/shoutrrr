@@ -84,12 +84,21 @@ func TestComposeMessage(t *testing.T) {
 
 // TestAPIRecipients verifies that usernames lose the u: prefix and that other
 // recipients pass through unchanged.
+//
+// Recipients without a username come back as the same slice, and the input is
+// never written to.
 func TestAPIRecipients(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t,
-		[]string{"alice.01", testRecipient, "group.ABCD/EFGH=", "u:"},
-		apiRecipients([]string{"u:alice.01", testRecipient, "group.ABCD/EFGH=", "u:"}))
+	mixed := []string{testRecipient, "u:alice.01", "group.ABCD/EFGH=", "u:"}
+	assert.Equal(t, []string{testRecipient, "alice.01", "group.ABCD/EFGH=", "u:"}, apiRecipients(mixed))
+	assert.Equal(t, []string{testRecipient, "u:alice.01", "group.ABCD/EFGH=", "u:"}, mixed, "input unchanged")
+
+	phones := []string{testRecipient, "+15559876543"}
+	got := apiRecipients(phones)
+	assert.Equal(t, phones, got)
+	assert.Same(t, &phones[0], &got[0], "no copy without a username")
+
 	assert.Empty(t, apiRecipients(nil))
 }
 
