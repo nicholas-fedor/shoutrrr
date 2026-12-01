@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Build each send's recipient batches once by @nicholas-fedor in [#2385](https://github.com/nicholas-fedor/shoutrrr/pull/2385)
 - Build each send's shared request parts once for all recipients by @nicholas-fedor in [#2379](https://github.com/nicholas-fedor/shoutrrr/pull/2379)
 - Build each room's message request with fewer allocations by @nicholas-fedor in [#2375](https://github.com/nicholas-fedor/shoutrrr/pull/2375)
 - Build each send's request parts once for all chats by @nicholas-fedor in [#2373](https://github.com/nicholas-fedor/shoutrrr/pull/2373)
