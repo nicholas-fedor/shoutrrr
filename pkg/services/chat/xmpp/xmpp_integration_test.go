@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -231,7 +232,7 @@ func (f *fakeServer) NewSession(ctx context.Context, cfg *xmpp.Config, conn net.
 		session:     session,
 		network:     dial[0],
 		addr:        dial[1],
-		config:      cfg.Clone(),
+		config:      *cfg,
 		hasDeadline: hasDeadline,
 	})
 
@@ -740,7 +741,9 @@ func TestIntegrationConcurrentSends(t *testing.T) {
 	const sends = 8
 
 	service, server := newTestService(t, chatURL)
-	want := service.Config.Clone()
+	want := *service.Config
+	want.To = slices.Clone(want.To)
+	want.Rooms = slices.Clone(want.Rooms)
 
 	var wg sync.WaitGroup
 	for i := range sends {

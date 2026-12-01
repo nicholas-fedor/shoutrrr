@@ -241,11 +241,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return types.ErrServiceNotInitialized
 	}
 
-	// Clone the config to avoid modifying the original for this send operation.
-	config := s.Config.Clone()
-
-	// Use PropKeyResolver for consistent param handling
-	if err := s.pkr.UpdateConfigFromParams(config, params); err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -261,7 +258,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	}
 
 	if config.Type == MessageTypeDirect {
-		if err := validateDirectRecipients(parseRecipients(directRecipients(config))); err != nil {
+		if err := validateDirectRecipients(parseRecipients(directRecipients(&config))); err != nil {
 			return err
 		}
 	} else if config.Stream == "" {
@@ -272,13 +269,13 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer cancel()
 
 	// The limits lookup and the message go through the same client.
-	httpClient := s.sendClient(ctx, config)
+	httpClient := s.sendClient(ctx, &config)
 
-	contentMax, topicMax, queueID := s.limits(ctx, httpClient, config)
+	contentMax, topicMax, queueID := s.limits(ctx, httpClient, &config)
 	if queueID != "" {
 		// The queue is deleted after the message, so the message does not
 		// wait for the delete.
-		defer deleteQueue(ctx, httpClient, config, queueID)
+		defer deleteQueue(ctx, httpClient, &config, queueID)
 	}
 
 	topicLength := len([]rune(config.Topic))
@@ -306,7 +303,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		)
 	}
 
-	return s.doSend(ctx, httpClient, config, message)
+	return s.doSend(ctx, httpClient, &config, message)
 }
 
 // SendWithContext delivers a notification message with the provided context.

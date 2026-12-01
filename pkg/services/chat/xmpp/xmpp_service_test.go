@@ -287,7 +287,7 @@ func TestSendParamsLeaveConfigUnchanged(t *testing.T) {
 
 	session := &recordingSession{}
 	service := newTestService(t, chatURL, session)
-	want := service.Config.Clone()
+	want := listsCopy(service.Config)
 
 	require.NoError(t, service.Send("hello", &types.Params{"to": "dave@example.com", "title": "Alert"}))
 

@@ -54,8 +54,14 @@ type valueKeyedConfig struct {
 	Name string `key:"name"`
 }
 
-// spelledLevels formats the Level field of spelledDefaultsConfig.
-var spelledLevels = CreateEnumFormatter([]string{"Low", "High"})
+// Test variables.
+var (
+	// spelledLevels formats the Level field of spelledDefaultsConfig.
+	spelledLevels = CreateEnumFormatter([]string{"Low", "High"})
+	// appliedSink keeps the config the allocation test applies params to, so
+	// the test measures that config.
+	appliedSink testStruct
+)
 
 // TestNewPropKeyResolver verifies that the resolver lists the keys of keyed
 // fields, aliases included, in sorted order.
@@ -504,31 +510,78 @@ func TestPropKeyResolverPayloadKeys(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidConfigKey)
 }
 
-// TestPropKeyResolverUpdateConfigFromKnownParams verifies that only params
-// whose keys are config keys, in any case, update the config, and that the
-// rest, including the reserved title, are ignored. One key in two spellings
-// is still rejected.
-func TestPropKeyResolverUpdateConfigFromKnownParams(t *testing.T) {
+// TestApplyParams verifies that ApplyParams applies the send params to the
+// config it is given and leaves the config unchanged without params or when a
+// param fails after an earlier one applied.
+func TestApplyParams(t *testing.T) {
 	t.Parallel()
 
-	config := &testStruct{}
-	resolver := NewPropKeyResolver(config)
-	require.NoError(t, resolver.SetDefaultProps(config))
+	stored := testStruct{Str: "stored"}
+	resolver := NewPropKeyResolver(&stored)
 
-	require.NoError(t, resolver.UpdateConfigFromKnownParams(nil, &types.Params{
-		"Str": "val", "SIGNED": "5", "content": "payload", types.TitleKey: "title",
+	sent := stored
+	require.NoError(t, ApplyParams(&resolver, &sent, &types.Params{"str": "sent", "content": "payload"}, "content"))
+	assert.Equal(t, "sent", sent.Str)
+	assert.Equal(t, "stored", stored.Str)
+
+	for _, params := range []*types.Params{nil, {}, {"signed": "3", "zzz": "x"}} {
+		sent = stored
+		_ = ApplyParams(&resolver, &sent, params)
+		assert.Equal(t, stored, sent)
+	}
+
+	sent = stored
+	require.ErrorIs(t, ApplyParams(&resolver, &sent, &types.Params{"nope": "x"}), ErrInvalidConfigKey)
+}
+
+// TestApplyKnownParams verifies that ApplyKnownParams applies only the params
+// that name config keys, in any case, and ignores the rest, including the
+// reserved title. One key in two spellings is still rejected. The config is
+// left unchanged without params or when a param fails.
+func TestApplyKnownParams(t *testing.T) {
+	t.Parallel()
+
+	stored := testStruct{Str: "stored"}
+	resolver := NewPropKeyResolver(&stored)
+
+	sent := stored
+	require.NoError(t, ApplyKnownParams(&resolver, &sent, &types.Params{
+		"Str": "sent", "SIGNED": "5", "content": "payload", types.TitleKey: "title",
 	}))
-	assert.Equal(t, "val", config.Str)
-	assert.Equal(t, 5, config.Signed)
+	assert.Equal(t, "sent", sent.Str)
+	assert.Equal(t, 5, sent.Signed)
+	assert.Equal(t, "stored", stored.Str)
 
-	err := resolver.UpdateConfigFromKnownParams(nil, &types.Params{"str": "a", "STR": "b"})
-	require.ErrorIs(t, err, ErrConflictingKeys)
+	for _, params := range []*types.Params{nil, {}} {
+		sent = stored
+		require.NoError(t, ApplyKnownParams(&resolver, &sent, params))
+		assert.Equal(t, stored, sent)
+	}
 
-	err = resolver.UpdateConfigFromKnownParams(nil, &types.Params{"Signed": "many", "other": "x"})
+	sent = stored
+	require.ErrorIs(t, ApplyKnownParams(&resolver, &sent, &types.Params{"str": "a", "STR": "b"}), ErrConflictingKeys)
+	assert.Equal(t, stored, sent)
+
+	err := ApplyKnownParams(&resolver, &sent, &types.Params{"duration": "1m", "Signed": "many", "other": "x"})
 	require.ErrorIs(t, err, ErrParseIntFailed)
 	require.ErrorContains(t, err, `setting param "Signed"`)
+	assert.Equal(t, stored, sent)
+}
 
-	require.NoError(t, resolver.UpdateConfigFromKnownParams(nil, nil))
+// TestApplyParamsWithoutParamsDoesNotAllocate verifies that a send without
+// params keeps its config off the heap, where applying params would move it.
+func TestApplyParamsWithoutParamsDoesNotAllocate(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	stored := testStruct{Str: "stored"}
+	resolver := NewPropKeyResolver(&stored)
+	params := types.Params{}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		sent := stored
+		_ = ApplyParams(&resolver, &sent, &params)
+		_ = ApplyKnownParams(&resolver, &sent, &params)
+		appliedSink = sent
+	})
+	assert.Zero(t, allocs)
 }
 
 // TestPropKeyResolverZeroValueParams verifies that a resolver that
@@ -547,7 +600,7 @@ func TestPropKeyResolverZeroValueParams(t *testing.T) {
 	require.ErrorIs(t, resolver.UpdateConfigFromParams(config, &types.Params{"nope": "x"}), ErrInvalidConfigKey)
 
 	known := &testStruct{}
-	require.NoError(t, resolver.UpdateConfigFromKnownParams(known, &types.Params{"SIGNED": "5", "other": "x"}))
+	require.NoError(t, ApplyKnownParams(&resolver, known, &types.Params{"SIGNED": "5", "other": "x"}))
 	assert.Equal(t, 5, known.Signed)
 
 	// Without a config whose fields can be set, there are no keys to apply, so
@@ -557,8 +610,6 @@ func TestPropKeyResolverZeroValueParams(t *testing.T) {
 	for _, config := range []types.ServiceConfig{nil, nilConfig, valueKeyedConfig{}} {
 		require.ErrorIs(t, resolver.UpdateConfigFromParams(config, &types.Params{"name": "val"}), ErrInvalidConfigKey)
 		require.NoError(t, resolver.UpdateConfigFromParams(config, &types.Params{}))
-		require.NoError(t, resolver.UpdateConfigFromKnownParams(config, &types.Params{"name": "val"}))
-		require.NoError(t, resolver.UpdateConfigFromKnownParams(config, &types.Params{}))
 	}
 }
 

@@ -130,10 +130,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	// Params apply to this send only, so they update a copy of the service
 	// config.
-	configCopy := *s.Config
-	config := &configCopy
-
-	if err := s.pkr.UpdateConfigFromParams(config, params); err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -144,7 +142,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
 	defer cancel()
 
-	return s.sendToDevices(ctx, config, message)
+	return s.sendToDevices(ctx, &config, message)
 }
 
 // SetHTTPClient sets a custom HTTP client for the service.

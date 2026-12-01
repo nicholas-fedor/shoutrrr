@@ -145,7 +145,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	}
 
 	config := *s.Config
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -209,9 +209,7 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	}
 
 	config := *s.Config
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
-		config = *s.Config
-	}
+	_ = format.ApplyParams(&s.pkr, &config, params) //nolint:errcheck // An invalid param fails the send itself and leaves the stored config to set the budget.
 
 	return config.sendBudget()
 }

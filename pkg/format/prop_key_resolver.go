@@ -16,6 +16,13 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
+// configPointer is a pointer to a config struct, which [ApplyParams] and
+// [ApplyKnownParams] take.
+type configPointer[T any] interface {
+	*T
+	types.ServiceConfig
+}
+
 // PropKeyResolver implements the ConfigQueryResolver interface for services that uses key tags for query props.
 type PropKeyResolver struct {
 	// keyFields maps each key and deprecated key, in lower case, to the field
@@ -323,7 +330,9 @@ func (pkr *PropKeyResolver) Get(key string) (string, error) {
 // send asked for a value of its own.
 //
 // Parameters:
-//   - config: the config for this send, with params already applied.
+//   - config: the config for this send, or the stored config it is copied
+//     from. Params change the property only where this check finds them, so
+//     both give the same answer.
 //   - params: the send params, or nil.
 //   - key: the property key, matched case-insensitively.
 //
@@ -468,43 +477,6 @@ func (pkr *PropKeyResolver) SetDefaultProps(config types.ServiceConfig) error {
 	}
 
 	return err
-}
-
-// UpdateConfigFromKnownParams updates a config from the params whose keys are
-// config keys and ignores the rest.
-//
-// Keys match in any case. A service whose other params fill its payload, such
-// as a webhook body, uses it. The params are applied as
-// [PropKeyResolver.UpdateConfigFromParams] applies them.
-//
-// Parameters:
-//   - config: the config to update, or nil for the resolver's own config.
-//   - params: the send params, or nil for none.
-//
-// Returns:
-//   - error: an error wrapping [ErrConflictingKeys] for one key in two
-//     spellings, or the first value error. The error names its key.
-func (pkr *PropKeyResolver) UpdateConfigFromKnownParams(config types.ServiceConfig, params *types.Params) error {
-	if params == nil || len(*params) == 0 {
-		return nil
-	}
-
-	resolver := pkr.forConfig(config)
-
-	// Keys that are not config keys cannot hold one key in two spellings, so
-	// leaving them out first changes nothing but the work done. Up to eight
-	// keys fit on the stack.
-	var buf [8]string
-
-	keys := buf[:0]
-
-	for key := range *params {
-		if _, found := resolver.keyFields[strings.ToLower(key)]; found {
-			keys = append(keys, key)
-		}
-	}
-
-	return resolver.applyParams(config, *params, keys, nil)
 }
 
 // UpdateConfigFromParams updates a config from send params.
@@ -878,6 +850,71 @@ func (d *configDefaults) build(configType reflect.Type, fields []*FieldInfo) {
 	}
 }
 
+// ApplyKnownParams applies the send params that name config keys to a send's
+// config and ignores the rest.
+//
+// Keys match in any case. A service whose other params fill its payload, such
+// as a webhook body, uses it. The params are applied as [ApplyParams] applies
+// them.
+//
+// Parameters:
+//   - pkr: the resolver that applies the params.
+//   - config: the send's config.
+//   - params: the send params, or nil for none.
+//
+// Returns:
+//   - error: an error wrapping [ErrConflictingKeys] for one key in two
+//     spellings, or the first value error. The error names its key, and the
+//     config is then unchanged.
+func ApplyKnownParams[T any, Ptr configPointer[T]](pkr *PropKeyResolver, config *T, params *types.Params) error {
+	return applyToCopy(config, params, func(target Ptr) error {
+		resolver := pkr.forConfig(target)
+
+		// Keys that are not config keys cannot hold one key in two spellings,
+		// so leaving them out first changes nothing but the work done. Up to
+		// eight keys fit on the stack.
+		var buf [8]string
+
+		keys := buf[:0]
+
+		for key := range *params {
+			if _, found := resolver.keyFields[strings.ToLower(key)]; found {
+				keys = append(keys, key)
+			}
+		}
+
+		return resolver.applyParams(target, *params, keys, nil)
+	})
+}
+
+// ApplyParams applies the send params to a send's config, as
+// [PropKeyResolver.UpdateConfigFromParams] applies them.
+//
+// The params go to a copy of the config, made only when there are params, and
+// the copy then replaces the config. Applying params reaches its target by
+// reflection, which moves the target to the heap, so a send without params
+// keeps its config where the send holds it.
+//
+// Parameters:
+//   - pkr: the resolver that applies the params.
+//   - config: the send's config.
+//   - params: the send params, or nil for none.
+//   - payloadKeys: the param keys that fill the payload instead of the config.
+//
+// Returns:
+//   - error: the error of [PropKeyResolver.UpdateConfigFromParams]. The config
+//     is then unchanged.
+func ApplyParams[T any, Ptr configPointer[T]](
+	pkr *PropKeyResolver,
+	config *T,
+	params *types.Params,
+	payloadKeys ...string,
+) error {
+	return applyToCopy(config, params, func(target Ptr) error {
+		return pkr.UpdateConfigFromParams(target, params, payloadKeys...)
+	})
+}
+
 // configValue returns the indirect reflect.Value of the config.
 //
 // Parameters:
@@ -899,4 +936,31 @@ func configValue(config types.ServiceConfig) reflect.Value {
 //   - bool: true for booleans, numbers, and strings.
 func isScalarKind(kind reflect.Kind) bool {
 	return kind == reflect.Bool || kind == reflect.String || util.IsNumeric(kind)
+}
+
+// applyToCopy applies params to a copy of config and copies the result back,
+// as [ApplyParams] describes.
+//
+// Parameters:
+//   - config: the send's config.
+//   - params: the send params, or nil for none.
+//   - apply: applies params to the copy.
+//
+// Returns:
+//   - error: the error of apply. The config is then unchanged.
+func applyToCopy[T any, Ptr configPointer[T]](config *T, params *types.Params, apply func(Ptr) error) error {
+	if params == nil || len(*params) == 0 {
+		return nil
+	}
+
+	// Only this copy reaches the reflection. Applying to config itself would
+	// move the caller's config to the heap.
+	withParams := *config
+	if err := apply(&withParams); err != nil {
+		return err
+	}
+
+	*config = withParams
+
+	return nil
 }

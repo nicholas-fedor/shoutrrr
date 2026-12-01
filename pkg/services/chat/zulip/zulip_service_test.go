@@ -912,13 +912,13 @@ func TestSendLeavesConfigUnchanged(t *testing.T) {
 
 	client, fake := newFakeClient(t, defaultLimits, sent, sent)
 	service := newTestService(t, testServiceURL, client)
-	want := service.Config.Clone()
+	want := *service.Config
 	params := types.Params{"type": "direct", "to": "alice@example.com", "title": "Disk", "read_by_sender": "yes"}
 
 	require.NoError(t, service.Send("Hello", &params))
 	require.NoError(t, service.Send("Hello", nil))
 
-	assert.Equal(t, want, service.Config)
+	assert.Equal(t, want, *service.Config)
 	assert.Equal(t, types.Params{"type": "direct", "to": "alice@example.com", "title": "Disk", "read_by_sender": "yes"}, params)
 	require.Len(t, fake.messages, 2)
 	assert.Equal(t, url.Values{"type": {"stream"}, "to": {"general"}, "topic": {"alerts"}, "content": {"Hello"}}, fake.messages[1].form)

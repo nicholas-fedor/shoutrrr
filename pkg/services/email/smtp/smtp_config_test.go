@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -584,6 +585,32 @@ func TestConfigPrepareReusesMailboxes(t *testing.T) {
 	}
 }
 
+// TestConfigPrepareSeesRecipientChangedInPlace verifies that a recipient
+// changed in place in the stored list is parsed again. Each send's config
+// shares its recipient list with the stored config, so the reused mailboxes
+// must hold their own copy of the list they were parsed from.
+func TestConfigPrepareSeesRecipientChangedInPlace(t *testing.T) {
+	t.Parallel()
+
+	stored := Config{
+		Host:        "mail.example.com",
+		FromAddress: "sender@example.com",
+		ToAddresses: []string{"rec@example.com"},
+	}
+
+	first := stored
+	previous, err := first.prepare(nil)
+	require.NoError(t, err)
+
+	stored.ToAddresses[0] = "other@example.com"
+
+	second := stored
+	got, err := second.prepare(previous)
+	require.NoError(t, err)
+	require.Len(t, got.to, 1)
+	assert.Equal(t, "other@example.com", got.to[0].path)
+}
+
 // TestRestorePlusAddress verifies that spaces in the local part of an
 // address, which query decoding makes from plus signs, become plus signs
 // again.
@@ -632,4 +659,42 @@ func TestNewTLSConfig(t *testing.T) {
 	assert.Equal(t,
 		&tls.Config{ServerName: "mail.example.com", MinVersion: tls.VersionTLS12, InsecureSkipVerify: true},
 		newTLSConfig(&Config{Host: "mail.example.com", SkipTLSVerify: true}))
+}
+
+// TestTrimList verifies that trimming a list trims each element and drops the
+// empty ones without writing to the list it is given, so a send's config can
+// share its lists with the stored config.
+func TestTrimList(t *testing.T) {
+	t.Parallel()
+
+	// tests lists each list with the list trimming gives, and whether that is
+	// the given list itself.
+	tests := []struct {
+		name   string
+		values []string
+		want   []string
+		same   bool
+	}{
+		{name: "nothing to trim", values: []string{"a@example.com", "b@example.com"}, want: []string{"a@example.com", "b@example.com"}, same: true},
+		{name: "spaces around elements", values: []string{"a@example.com", " b@example.com "}, want: []string{"a@example.com", "b@example.com"}},
+		{name: "blank element", values: []string{"a@example.com", " "}, want: []string{"a@example.com"}},
+		{name: "only blanks", values: []string{" ", ""}, want: nil},
+		{name: "none", values: nil, want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			values := slices.Clone(tt.values)
+			got := trimList(values)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.values, values, "the given list is unchanged")
+
+			if tt.same {
+				assert.Same(t, &values[0], &got[0], "a list with nothing to trim is returned as it is")
+			}
+		})
+	}
 }

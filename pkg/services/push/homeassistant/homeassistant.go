@@ -134,7 +134,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer cancel()
 
 	config := *s.Config
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 

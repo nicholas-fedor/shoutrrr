@@ -264,7 +264,7 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 
 	// A priority the URL or the params set, even 0, is sent as it is. The level
 	// chooses one otherwise, which is never 0.
-	config.prioritySet = !s.pkr.KeepsDefault(&config, params, priorityKey)
+	config.prioritySet = !s.pkr.KeepsDefault(s.Config, params, priorityKey)
 	if !config.prioritySet {
 		applyLevel(&config, params)
 	}

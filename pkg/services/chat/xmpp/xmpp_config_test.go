@@ -2,6 +2,7 @@ package xmpp
 
 import (
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,6 +27,22 @@ func parseTestURL(t *testing.T, rawURL string) *url.URL {
 	require.NoError(t, err)
 
 	return parsed
+}
+
+// listsCopy returns a copy of a config with target lists of its own, so a
+// test that compares a config with it also sees a write into those lists.
+//
+// Parameters:
+//   - config: the config to copy.
+//
+// Returns:
+//   - Config: the copy.
+func listsCopy(config *Config) Config {
+	clone := *config
+	clone.To = slices.Clone(config.To)
+	clone.Rooms = slices.Clone(config.Rooms)
+
+	return clone
 }
 
 // TestConfigSetURL verifies that SetURL reads the credentials, host, port,
@@ -146,7 +163,7 @@ func TestConfigSetURLErrors(t *testing.T) {
 
 		config := &Config{}
 		require.NoError(t, config.SetURL(parseTestURL(t, "xmpp://alice:secret@xmpp.example.com/?to=bob@example.com")))
-		want := config.Clone()
+		want := listsCopy(config)
 
 		require.ErrorIs(t, config.SetURL(parseTestURL(t, "xmpp://alice:secret@xmpp.example.com/")), ErrMissingTargets)
 		assert.Equal(t, want, *config)
@@ -210,20 +227,6 @@ func TestConfigGetURL(t *testing.T) {
 
 		assert.Nil(t, (&Config{Host: "xmpp.example.com", scheme: Scheme, Port: DefaultPort}).GetURL().User)
 	})
-}
-
-// TestConfigClone verifies that a clone has its own target lists.
-func TestConfigClone(t *testing.T) {
-	t.Parallel()
-
-	config := &Config{To: []string{"bob@example.com"}, Rooms: []string{"alerts@conference.example.com"}}
-	clone := config.Clone()
-
-	clone.To[0] = "changed@example.com"
-	clone.Rooms[0] = "changed@conference.example.com"
-
-	assert.Equal(t, []string{"bob@example.com"}, config.To)
-	assert.Equal(t, []string{"alerts@conference.example.com"}, config.Rooms)
 }
 
 // TestConfigHelpers verifies the auth JID, MUC nick, and TLS helpers.

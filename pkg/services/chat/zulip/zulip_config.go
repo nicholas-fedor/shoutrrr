@@ -64,17 +64,6 @@ const Scheme = "zulip"
 // maxLabelLength is the longest DNS label of a host name, in characters.
 const maxLabelLength = 63
 
-// Clone creates a copy of the Config.
-//
-// Returns:
-//   - *Config: a copy with the same field values.
-func (c *Config) Clone() *Config {
-	// Every field is a value, so a struct copy is a full copy.
-	clone := *c
-
-	return &clone
-}
-
 // GetURL returns a URL representation of its current field values.
 //
 // Returns:

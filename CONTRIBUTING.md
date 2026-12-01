@@ -244,16 +244,19 @@ Every service follows the same rules, so services behave alike for users and for
   It matches keys in any case and rejects a key given in two spellings.
 - Read a service URL by its values, and give no particular URL, host, or user its own handling.
   A tool that needs a service's fields without a URL, such as the `docs` command, reads the zero config of a new service with `format.GetServiceConfig`.
-- Apply send params with `UpdateConfigFromParams`, naming the params that fill the payload instead, such as a username.
-  When every param that is not a config key fills the payload, as in a webhook body, use `UpdateConfigFromKnownParams`.
+- Apply send params to a copy of the stored config with `format.ApplyParams`, naming the params that fill the payload instead, such as a username.
+  When every param that is not a config key fills the payload, as in a webhook body, use `format.ApplyKnownParams`.
   Any other param then fails the send, so a misspelled param is reported instead of ignored.
+  Both keep the send's copy off the heap, because only a send with params reaches the reflection that would move it there.
+  A service that syncs deprecated fields on its send's copy applies params with `UpdateConfigFromParams` instead, because the sync already moves the copy to the heap.
 - Apply a send's params once, at the start of the send, and use that config for every request and branch of the send.
 - Check a send's config after applying its params, with the same checks that reading a service URL runs.
   A config built in code then fails before any request or dial, as a bad URL does.
   Check each enum field with `format.CheckEnumValue`, because reading a URL rejects a value outside the enum.
 - Some services let the level param set a key only while the URL leaves that key at its default.
   A URL that names the default turns the mapping off.
-  Such a service checks the key with `KeepsDefault`.
+  Such a service checks the key with `KeepsDefault` on the stored config.
+  The check reads its config by reflection, so the send's copy would move to the heap.
   Its config embeds `format.URLKeys` through an unexported alias, so the config records the keys its URL set.
   Tag the key's field `levelmapped:"true"`, so the URL its config writes keeps the key even at its default and the mapping stays off.
 - Apply the defaults that reading a URL fills in, such as a default host, to each send's config too.

@@ -160,8 +160,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return types.ErrServiceNotInitialized
 	}
 
-	config, err := s.sendConfig(params)
-	if err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.propKeyResolver, &config, params); err != nil {
 		return fail(FailApplySendParams, err)
 	}
 
@@ -209,8 +209,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 // ServiceTimeout reports the SMTP session timeout.
 //
-// Params are applied to a clone of the stored configuration. A param that
-// does not apply leaves the configured timeout in place.
+// Params apply to a copy of the stored configuration. A param that does not
+// apply leaves the configured timeout in place.
 //
 // Parameters:
 //   - params: Optional runtime overrides for configuration fields ([types.Params]).
@@ -222,10 +222,8 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 		return defaultTimeout
 	}
 
-	config, err := s.sendConfig(params)
-	if err != nil {
-		return effectiveTimeout(s.Config.Timeout)
-	}
+	config := *s.Config
+	_ = format.ApplyParams(&s.propKeyResolver, &config, params) //nolint:errcheck // A param that does not apply leaves the configured timeout.
 
 	return effectiveTimeout(config.Timeout)
 }
@@ -239,25 +237,6 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 //   - dial: The dial function. Must be safe for concurrent use when non-nil.
 func (s *Service) SetDialContext(dial types.DialContextFunc) {
 	s.dialContext = dial
-}
-
-// sendConfig returns the configuration for one send.
-//
-// The stored configuration is cloned before params are applied.
-//
-// Parameters:
-//   - params: Optional runtime overrides for configuration fields ([types.Params]).
-//
-// Returns:
-//   - The cloned configuration.
-//   - An error if a param does not apply.
-func (s *Service) sendConfig(params *types.Params) (Config, error) {
-	config := s.Config.Clone()
-	if err := s.propKeyResolver.UpdateConfigFromParams(&config, params); err != nil {
-		return Config{}, err
-	}
-
-	return config, nil
 }
 
 // effectiveTimeout returns a positive SMTP timeout.

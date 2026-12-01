@@ -142,8 +142,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	// Params apply to this send only, so they update a copy of the config.
 	config := *s.Config
-
-	if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return fmt.Errorf("updating payload fields from params: %w", err)
 	}
 
@@ -187,7 +186,7 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 		return
 	}
 
-	if levelPriority, mapped := levelPriorities[level]; mapped && s.pkr.KeepsDefault(config, params, "priority") {
+	if levelPriority, mapped := levelPriorities[level]; mapped && s.pkr.KeepsDefault(s.Config, params, "priority") {
 		config.Priority = levelPriority
 	}
 }

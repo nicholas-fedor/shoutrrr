@@ -116,10 +116,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer cancel()
 
 	// Params apply to this send only, so they update a copy of the service config.
-	configCopy := *s.Config
-	config := &configCopy
-
-	if err := s.pkr.UpdateConfigFromParams(config, params, userNameParam, channelParam); err != nil {
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, params, userNameParam, channelParam); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -127,9 +125,9 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	serviceURL := buildURL(config)
+	serviceURL := buildURL(&config)
 
-	json, err := CreateJSONPayload(config, message, params)
+	json, err := CreateJSONPayload(&config, message, params)
 	if err != nil {
 		return fmt.Errorf("creating JSON payload: %w", err)
 	}
@@ -151,7 +149,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	req.Header.Set("Content-Type", "application/json")
 
-	res, err := s.sendClient(ctx, config).Do(req)
+	res, err := s.sendClient(ctx, &config).Do(req)
 	if err != nil {
 		return fmt.Errorf("executing POST request to Mattermost API: %w", redact.URLError(err))
 	}

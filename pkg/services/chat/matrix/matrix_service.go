@@ -181,10 +181,8 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return fmt.Errorf("%w: %w", types.ErrServiceNotInitialized, ErrClientNotInitialized)
 	}
 
-	// Make a per-call copy of the config to avoid mutating the shared s.Config
 	cfg := *s.Config
-
-	if err := s.pkr.UpdateConfigFromParams(&cfg, params); err != nil {
+	if err := format.ApplyParams(&s.pkr, &cfg, params); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
@@ -258,12 +256,7 @@ func (s *Service) ServiceTimeout(params *types.Params) time.Duration {
 	}
 
 	config := *s.Config
-	if params != nil && len(*params) > 0 {
-		if err := s.pkr.UpdateConfigFromParams(&config, params); err != nil {
-			// An invalid param fails the send itself, so the stored config sets the budget.
-			config = *s.Config
-		}
-	}
+	_ = format.ApplyParams(&s.pkr, &config, params) //nolint:errcheck // An invalid param fails the send itself and leaves the stored config to set the budget.
 
 	return config.sendBudget()
 }
@@ -306,17 +299,19 @@ func (s *Service) ensureLogin(ctx context.Context, api *client, config *Config) 
 		return nil
 	}
 
+	account := config.loginKey()
+
 	// A send for the account of the latest login reuses its token without
 	// waiting for the gate.
-	if token, ok := s.sessionToken(config.loginKey()); ok {
+	if token, ok := s.sessionToken(account); ok {
 		api.accessToken = token
-	} else if err := s.logIn(ctx, api, config, ""); err != nil {
+	} else if err := s.logIn(ctx, api, account, ""); err != nil {
 		return err
 	}
 
 	// The renewal is set after the first login, so that login cannot start
 	// it while it holds the gate.
-	api.renewal = loginRenewal{service: s, config: config, rejected: ""}
+	api.renewal = loginRenewal{service: s, account: account, rejected: ""}
 
 	return nil
 }
@@ -329,14 +324,13 @@ func (s *Service) ensureLogin(ctx context.Context, api *client, config *Config) 
 // Parameters:
 //   - ctx: cancellation for waiting on and running the login.
 //   - api: the API client of the send, which the login uses too.
-//   - config: the config of the send, which names the homeserver and the
-//     credentials.
+//   - account: the homeserver and the credentials of the send's login.
 //   - rejected: the token the homeserver rejected, or empty for the send's
 //     first login.
 //
 // Returns:
 //   - error: the login failure or ctx's error, or nil when api holds a token.
-func (s *Service) logIn(ctx context.Context, api *client, config *Config, rejected string) error {
+func (s *Service) logIn(ctx context.Context, api *client, account loginKey, rejected string) error {
 	select {
 	case s.loginGate <- struct{}{}:
 	case <-ctx.Done():
@@ -345,11 +339,9 @@ func (s *Service) logIn(ctx context.Context, api *client, config *Config, reject
 
 	defer func() { <-s.loginGate }()
 
-	key := config.loginKey()
-
 	// Another send may have logged in to the same account while this one
 	// waited for the gate.
-	token, stored := s.sessionToken(key)
+	token, stored := s.sessionToken(account)
 	if stored && token != rejected {
 		api.accessToken = token
 
@@ -362,11 +354,11 @@ func (s *Service) logIn(ctx context.Context, api *client, config *Config, reject
 		s.session.Store(nil)
 	}
 
-	if err := api.login(ctx, config.User, config.Password); err != nil {
+	if err := api.login(ctx, account.user, account.password); err != nil {
 		return fmt.Errorf("logging in to Matrix: %w", err)
 	}
 
-	s.session.Store(&loginSession{key: key, token: api.accessToken})
+	s.session.Store(&loginSession{key: account, token: api.accessToken})
 
 	return nil
 }

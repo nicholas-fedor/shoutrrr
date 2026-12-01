@@ -349,9 +349,6 @@ func (s *Service) SendContext(ctx context.Context, message string, paramsPtr *ty
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(paramsPtr))
 	defer cancel()
 
-	// Create a copy of the config to avoid modifying the original
-	config := *s.Config
-
 	var params types.Params
 	// Handle nil params by creating empty map
 	if paramsPtr == nil {
@@ -361,7 +358,8 @@ func (s *Service) SendContext(ctx context.Context, message string, paramsPtr *ty
 	}
 
 	// The payload params fill the payload. Any other unknown param is an error.
-	if err := s.pkr.UpdateConfigFromParams(&config, paramsPtr,
+	config := *s.Config
+	if err := format.ApplyParams(&s.pkr, &config, paramsPtr,
 		iconParam, contentParam, footerParam, fieldsParam, updateParam, idParam); err != nil {
 		return fmt.Errorf("updating config from params: %w", err)
 	}
