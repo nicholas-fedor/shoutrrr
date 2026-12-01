@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Remove import bans forbidigo cannot match by @nicholas-fedor in [#2393](https://github.com/nicholas-fedor/shoutrrr/pull/2393)
 - Update axllent/mailpit docker tag to v1.34.1 by @renovate[bot] in [#2376](https://github.com/nicholas-fedor/shoutrrr/pull/2376)
 - Update dependency mkdocs-git-revision-date-localized-plugin to v1.7.3 by @renovate[bot] in [#2371](https://github.com/nicholas-fedor/shoutrrr/pull/2371)
 - Update dependency platformdirs to v4.14.9 by @renovate[bot] in [#2366](https://github.com/nicholas-fedor/shoutrrr/pull/2366)
