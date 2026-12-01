@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// trueValue is the value build information gives a true setting, such as
+// vcs.modified.
+const trueValue = "true"
+
 // userAgentSink keeps the result of UserAgent alive, so the allocation test
 // measures the value it returns.
 var userAgentSink string
@@ -39,6 +43,18 @@ func TestGetVersionInfo(t *testing.T) { //nolint:paralleltest // Mutates package
 		{
 			name:    "GoReleaser build",
 			version: "0.0.1",
+			commit:  "abc123456789",
+			date:    "2025-05-07T00:00:00Z",
+			expect: Info{
+				Version: "v0.0.1",
+				Commit:  "abc1234",
+				Date:    "2025-05-07",
+			},
+			partialMatch: false,
+		},
+		{
+			name:    "Build with a prefixed version",
+			version: "v0.0.1",
 			commit:  "abc123456789",
 			date:    "2025-05-07T00:00:00Z",
 			expect: Info{
@@ -209,11 +225,91 @@ func TestGetVersionInfo_InvalidVCSTime(t *testing.T) { //nolint:paralleltest // 
 	}
 }
 
-// TestUserAgent verifies that the User-Agent names Shoutrrr and the version the
-// build set, and that reading it does not allocate.
+// TestModuleVersion verifies that the version comes from Shoutrrr's module in
+// the build information, whether Shoutrrr is the program or a dependency.
+func TestModuleVersion(t *testing.T) {
+	t.Parallel()
+
+	// tests lists build information with the version it should give.
+	tests := []struct {
+		name string
+		info debug.BuildInfo
+		want string
+	}{
+		{
+			name: "main module release",
+			info: debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.25.0"}},
+			want: "v0.25.0",
+		},
+		{
+			name: "main module with uncommitted changes",
+			info: debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: "v0.25.1-0.20261201000000-abcdef123456+dirty"}},
+			want: "v0.25.1-0.20261201000000-abcdef123456+dirty",
+		},
+		{
+			name: "main module from source",
+			info: debug.BuildInfo{Main: debug.Module{Path: modulePath, Version: develVersion}},
+			want: unknownValue,
+		},
+		{
+			name: "dependency",
+			info: debug.BuildInfo{
+				Main: debug.Module{Path: "example.com/app", Version: "v1.2.3"},
+				Deps: []*debug.Module{{Path: "example.com/other", Version: "v9.9.9"}, {Path: modulePath, Version: "v0.25.0"}},
+			},
+			want: "v0.25.0",
+		},
+		{
+			name: "dependency replaced by a fork",
+			info: debug.BuildInfo{
+				Main: debug.Module{Path: "example.com/app", Version: "v1.2.3"},
+				Deps: []*debug.Module{{Path: modulePath, Version: "v0.25.0", Replace: &debug.Module{Path: "example.com/fork", Version: "v0.26.0"}}},
+			},
+			want: "v0.26.0",
+		},
+		{
+			name: "dependency replaced by a directory",
+			info: debug.BuildInfo{
+				Main: debug.Module{Path: "example.com/app", Version: "v1.2.3"},
+				Deps: []*debug.Module{{Path: modulePath, Version: "v0.25.0", Replace: &debug.Module{Path: "../shoutrrr", Version: develVersion}}},
+			},
+			want: unknownValue,
+		},
+		{
+			name: "dependency without a version",
+			info: debug.BuildInfo{
+				Main: debug.Module{Path: "example.com/app", Version: "v1.2.3"},
+				Deps: []*debug.Module{{Path: modulePath}},
+			},
+			want: unknownValue,
+		},
+		{
+			name: "not in the build",
+			info: debug.BuildInfo{
+				Main: debug.Module{Path: "example.com/app", Version: "v1.2.3"},
+				Deps: []*debug.Module{{Path: "github.com/containrrr/shoutrrr", Version: "v0.8.0"}},
+			},
+			want: unknownValue,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := moduleVersion(&tt.info); got != tt.want {
+				t.Errorf("moduleVersion() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestUserAgent verifies that the User-Agent names Shoutrrr and the version
+// GetVersion reports without its "v", and that reading it does not allocate.
 func TestUserAgent(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
-	if got := UserAgent(); got != "shoutrrr/"+Version {
-		t.Errorf("UserAgent() = %q, want %q", got, "shoutrrr/"+Version)
+	want := "shoutrrr/" + strings.TrimPrefix(GetVersion(), "v")
+	if got := UserAgent(); got != want {
+		t.Errorf("UserAgent() = %q, want %q", got, want)
 	}
 
 	if allocs := testing.AllocsPerRun(100, func() { userAgentSink = UserAgent() }); allocs != 0 {
@@ -260,53 +356,6 @@ func TestGetMetaStr(t *testing.T) { //nolint:paralleltest // Mutates package-glo
 			if !strings.HasPrefix(result, strings.Split(tt.expect, " (")[0]) ||
 				!regexp.MustCompile(`\d{4}-\d{2}-\d{2}`).MatchString(result) {
 				t.Errorf("GetMetaStr() = %q, want format like %q", result, tt.expect)
-			}
-		})
-	}
-}
-
-func TestContains(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		s        string
-		substr   string
-		expected bool
-	}{
-		{
-			name:     "Substring found",
-			s:        "v1.0.0+dirty",
-			substr:   "+dirty",
-			expected: true,
-		},
-		{
-			name:     "Substring not found",
-			s:        "v1.0.0",
-			substr:   "+dirty",
-			expected: false,
-		},
-		{
-			name:     "Empty string",
-			s:        "",
-			substr:   "+dirty",
-			expected: false,
-		},
-		{
-			name:     "Empty substring",
-			s:        "v1.0.0",
-			substr:   "",
-			expected: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			result := contains(tt.s, tt.substr)
-			if result != tt.expected {
-				t.Errorf("contains(%q, %q) = %v, want %v", tt.s, tt.substr, result, tt.expected)
 			}
 		})
 	}

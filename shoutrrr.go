@@ -140,9 +140,13 @@ func SetLogger(logger types.StdLogger) {
 	rootLogger.Store(&logger)
 }
 
-// Version returns the current Shoutrrr version.
+// Version returns the Shoutrrr version this program was built with.
+//
+// Returns:
+//   - string: the version, such as "v0.25.0", or "unknown" when the build
+//     records none.
 func Version() string {
-	return meta.Version
+	return meta.GetVersion()
 }
 
 // loadRootLogger returns the logger that [SetLogger] configured.
