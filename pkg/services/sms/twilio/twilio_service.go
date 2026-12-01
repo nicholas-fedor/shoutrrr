@@ -130,14 +130,14 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	form := encodeMessageForm(config, body)
+	request := newMessageRequest(config, body)
 
 	return sequential.Send(
 		ctx,
 		config.ToNumbers,
 		sequential.PerTarget(defaultHTTPTimeout),
 		func(ctx context.Context, toNumber string) error {
-			if err := s.sendToRecipient(ctx, config, toNumber, form); err != nil {
+			if err := s.sendToRecipient(ctx, &request, toNumber); err != nil {
 				return fmt.Errorf("sending to %s: %w", toNumber, err)
 			}
 

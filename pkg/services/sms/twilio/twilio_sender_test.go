@@ -69,7 +69,7 @@ func TestSendToRecipientReadsReply(t *testing.T) {
 	service.SetLogger(types.NewSlogLogger(slog.New(slog.DiscardHandler)))
 
 	config := &Config{AccountSID: testAccountSID, AuthToken: "authToken", FromNumber: testFrom}
-	require.NoError(t, service.sendToRecipient(t.Context(), config, testTo, encodeMessageForm(config, "Test")))
+	require.NoError(t, service.sendToRecipient(t.Context(), new(newMessageRequest(config, "Test")), testTo))
 	assert.True(t, body.drainedAtClose)
 }
 
@@ -121,7 +121,7 @@ func TestSendToRecipient(t *testing.T) {
 			client, captured := newRespondingClient(t, cannedResponse{statusCode: http.StatusCreated, body: messageBody})
 			service := &Service{HTTPClient: client}
 
-			require.NoError(t, service.sendToRecipient(t.Context(), &tt.config, testTo, encodeMessageForm(&tt.config, "Test")))
+			require.NoError(t, service.sendToRecipient(t.Context(), new(newMessageRequest(&tt.config, "Test")), testTo))
 
 			require.Len(t, *captured, 1)
 			request := (*captured)[0]
@@ -145,7 +145,7 @@ func TestSendToRecipientRedactsUnparsableURL(t *testing.T) {
 	service := &Service{HTTPClient: mocks.NewMockHTTPClient(t)}
 	config := &Config{AccountSID: "ACSECRETsid%zz", AuthToken: "token", FromNumber: testFrom, ToNumbers: []string{testTo}}
 
-	err := service.sendToRecipient(t.Context(), config, testTo, "message")
+	err := service.sendToRecipient(t.Context(), new(newMessageRequest(config, "message")), testTo)
 
 	_, isURLErr := errors.AsType[*url.Error](err)
 	require.True(t, isURLErr, "error %v is not a *url.Error", err)
@@ -187,6 +187,39 @@ func TestParseAPIError(t *testing.T) {
 			for _, want := range tt.want {
 				assert.Contains(t, err.Error(), want)
 			}
+		})
+	}
+}
+
+// TestBasicAuthorization verifies that the Authorization value is the one
+// [http.Request.SetBasicAuth] writes. The cases include empty and non-ASCII
+// credentials. One case encodes to + and /. Standard base64 differs from the
+// URL-safe form in those two characters.
+func TestBasicAuthorization(t *testing.T) {
+	t.Parallel()
+
+	// tests lists usernames and passwords.
+	tests := []struct {
+		name     string
+		user     string
+		password string
+	}{
+		{name: "account SID and token", user: testAccountSID, password: "authToken"},
+		{name: "empty password", user: testAccountSID, password: ""},
+		{name: "empty username", user: "", password: "authToken"},
+		{name: "colon and non-ASCII password", user: "SKuser", password: "pa:ss wörd"},
+		{name: "credentials that encode to + and /", user: "u", password: "~~~???"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.com/", http.NoBody)
+			require.NoError(t, err)
+			req.SetBasicAuth(tt.user, tt.password)
+
+			assert.Equal(t, req.Header.Get("Authorization"), basicAuthorization(tt.user, tt.password))
 		})
 	}
 }
