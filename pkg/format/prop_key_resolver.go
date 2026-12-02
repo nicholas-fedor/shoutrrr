@@ -27,9 +27,9 @@ type PropKeyResolver struct {
 	// tables holds the keys and defaults of the config's type. It is nil in a
 	// resolver not made by NewPropKeyResolver.
 	tables *keyTables
-	// usedDeprecatedKeys holds the deprecated keys that Set has received. It
-	// is nil until Set or Bind makes it.
-	usedDeprecatedKeys map[string]bool
+	// usedDeprecatedKeys maps each deprecated key that Set has received to the
+	// primary key that replaces it. It is nil until Set or Bind makes it.
+	usedDeprecatedKeys map[string]string
 	// primarySetFields holds the names of the fields that Set has set through
 	// a key that is not deprecated. A deprecated key does not override these
 	// fields. It is nil until Set or Bind makes it.
@@ -133,7 +133,7 @@ func (pkr *PropKeyResolver) DeprecatedKeys() []Deprecation {
 	used := make([]Deprecation, 0, len(pkr.usedDeprecatedKeys))
 
 	for _, key := range slices.Sorted(maps.Keys(pkr.usedDeprecatedKeys)) {
-		used = append(used, Deprecation{Name: key, Replacement: pkr.tablesFor(nil).deprecatedKeys[key]})
+		used = append(used, Deprecation{Name: key, Replacement: pkr.usedDeprecatedKeys[key]})
 	}
 
 	return used
@@ -286,7 +286,7 @@ func (pkr *PropKeyResolver) Set(key, value string) error {
 	key = strings.ToLower(key)
 	tables := pkr.tablesFor(nil)
 	field := tables.keyFields[key]
-	_, deprecated := tables.deprecatedKeys[key]
+	replacement, deprecated := tables.deprecatedKeys[key]
 
 	target := pkr.confValue
 	if deprecated && pkr.primarySetFields[field.Name] {
@@ -301,7 +301,7 @@ func (pkr *PropKeyResolver) Set(key, value string) error {
 	pkr.makeRecords()
 
 	if deprecated {
-		pkr.usedDeprecatedKeys[key] = true
+		pkr.usedDeprecatedKeys[key] = replacement
 	} else {
 		pkr.primarySetFields[field.Name] = true
 	}
@@ -447,7 +447,7 @@ func (pkr *PropKeyResolver) configValueOrInternal(config types.ServiceConfig) re
 // makeRecords makes the record maps of a resolver that has none.
 func (pkr *PropKeyResolver) makeRecords() {
 	if pkr.usedDeprecatedKeys == nil {
-		pkr.usedDeprecatedKeys = map[string]bool{}
+		pkr.usedDeprecatedKeys = map[string]string{}
 		pkr.primarySetFields = map[string]bool{}
 	}
 }

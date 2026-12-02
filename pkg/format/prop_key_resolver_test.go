@@ -161,7 +161,16 @@ func TestPropKeyResolverBind(t *testing.T) {
 	boundDeprecated := deprecated.Bind(&deprecatedConfig{})
 
 	require.NoError(t, boundDeprecated.Set("insecure", "yes"))
-	assert.Equal(t, []Deprecation{{Name: "insecure", Replacement: "skipverify"}}, deprecated.DeprecatedKeys())
+
+	want := []Deprecation{{Name: "insecure", Replacement: "skipverify"}}
+	assert.Equal(t, want, deprecated.DeprecatedKeys())
+
+	// A copy bound to a nil pointer knows no keys, but it still reports the
+	// shared record with each key's replacement.
+	var nilConfig *deprecatedConfig
+
+	boundNil := deprecated.Bind(nilConfig)
+	assert.Equal(t, want, boundNil.DeprecatedKeys())
 }
 
 // TestPropKeyResolverGet verifies that a value is read by its key in any case
