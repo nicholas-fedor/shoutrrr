@@ -4,13 +4,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-// TestBuildURL verifies that the message endpoint uses HTTPS unless TLS is
-// disabled, keeps the port and subpath, and carries the token in the query
-// unless the token goes in a header.
-func TestBuildURL(t *testing.T) {
+// TestConfigMessageURL verifies that the message endpoint uses HTTPS unless
+// TLS is disabled. The endpoint keeps the port and subpath. It carries the
+// token in the query unless the token goes in a header.
+func TestConfigMessageURL(t *testing.T) {
 	t.Parallel()
 
 	// tests lists configs with the endpoint each should produce.
@@ -30,16 +29,14 @@ func TestBuildURL(t *testing.T) {
 		},
 		{name: "token in a header", config: Config{Host: testHost, Token: testToken, UseHeader: true}, want: "https://" + testHost + "/message"},
 		{name: "Gotify 3 token", config: Config{Host: testHost, Token: enhancedToken}, want: "https://" + testHost + "/message?token=" + enhancedToken},
+		{name: "token that needs escaping", config: Config{Host: testHost, Token: "gtfya.a&b c"}, want: "https://" + testHost + "/message?token=gtfya.a%26b+c"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			apiURL, err := (&DefaultURLBuilder{}).BuildURL(&tt.config)
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, apiURL)
+			assert.Equal(t, tt.want, tt.config.messageURL())
 		})
 	}
 }

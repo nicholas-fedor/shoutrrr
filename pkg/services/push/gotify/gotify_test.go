@@ -164,7 +164,7 @@ func TestServiceTimeout(t *testing.T) {
 }
 
 // TestInitialize verifies that Initialize parses the service URL over the
-// default title and sets up the default helpers and client.
+// default title and sets up the default client.
 func TestInitialize(t *testing.T) {
 	t.Parallel()
 
@@ -172,7 +172,6 @@ func TestInitialize(t *testing.T) {
 
 	assert.Equal(t, Config{Host: testHost, Token: testToken, Title: "Shoutrrr notification", Priority: 3, UseHeader: true, prioritySet: true},
 		withoutURLKeys(service.Config))
-	assert.IsType(t, &DefaultValidator{}, service.validator)
 	assert.IsType(t, &http.Client{}, service.client.Client())
 
 	err := (&Service{}).Initialize(parseTestURL(t, testServiceURL+"?extras=%7Binvalid"), log.New(t.Output(), "", 0))
@@ -222,6 +221,15 @@ func TestSend(t *testing.T) {
 			wantURL:  testEndpoint,
 			wantKey:  testToken,
 			wantBody: `{"message":"Hello","title":"Shoutrrr notification","priority":-2}`,
+		},
+		{
+			name:     "highest priority param",
+			rawURL:   testServiceURL,
+			params:   &types.Params{"priority": "10"},
+			message:  "Hello",
+			wantURL:  testEndpoint,
+			wantKey:  testToken,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","priority":10}`,
 		},
 		{
 			name:     "zero priority param",
@@ -467,22 +475,9 @@ func TestSendChecksConfig(t *testing.T) {
 	}
 }
 
-// TestSendWithoutConfig verifies that a send on a service whose config was
-// cleared fails before any request.
-func TestSendWithoutConfig(t *testing.T) {
-	t.Parallel()
-
-	service := newTestService(t, testServiceURL)
-	// The mock has no expectations, so a request fails the test.
-	service.SetHTTPClient(mockTypes.NewMockHTTPClient(t))
-	service.Config = nil
-
-	require.ErrorIs(t, service.Send("Hello", nil), types.ErrServiceNotInitialized)
-}
-
 // TestUninitializedSend verifies that a send on a service that was never
-// initialized, or whose Initialize failed, returns
-// [types.ErrServiceNotInitialized].
+// initialized, or whose last Initialize failed, returns
+// [types.ErrServiceNotInitialized] before any request.
 func TestUninitializedSend(t *testing.T) {
 	t.Parallel()
 
@@ -491,6 +486,13 @@ func TestUninitializedSend(t *testing.T) {
 	service := &Service{}
 	require.Error(t, service.Initialize(parseTestURL(t, testServiceURL+"?extras=%7Binvalid"), log.New(t.Output(), "", 0)))
 	require.ErrorIs(t, service.Send("Hello", nil), types.ErrServiceNotInitialized)
+
+	// A failed Initialize after a successful one leaves no config to send with.
+	// The mock has no expectations, so a request fails the test.
+	reinitialized := newTestService(t, testServiceURL)
+	reinitialized.SetHTTPClient(mockTypes.NewMockHTTPClient(t))
+	require.Error(t, reinitialized.Initialize(parseTestURL(t, testServiceURL+"?extras=%7Binvalid"), log.New(t.Output(), "", 0)))
+	require.ErrorIs(t, reinitialized.Send("Hello", nil), types.ErrServiceNotInitialized)
 }
 
 // TestSendErrors verifies that a failed request fails the send with

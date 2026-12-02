@@ -282,7 +282,7 @@ func (c *Config) validate() error {
 	}
 
 	switch {
-	case (&DefaultValidator{}).ValidateToken(c.Token):
+	case hasTokenForm(c.Token, applicationTokenPrefix, legacyApplicationPrefix):
 		return nil
 	case hasTokenForm(c.Token, clientTokenPrefix, legacyClientPrefix):
 		return fmt.Errorf("%w: client tokens need an application ID, so use an application token", ErrInvalidToken)
