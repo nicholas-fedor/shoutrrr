@@ -29,16 +29,16 @@ type Service struct {
 	// functionality.
 	standard.Standard
 
-	// client holds the injected HTTP client and the default client.
-	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
 	// Config holds the webhook URL, the custom headers and extra data, and
 	// the payload options.
 	Config *Config
+
+	// client holds the injected HTTP client and the default client.
+	client httpclient.Holder
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // Payload template names and send settings.

@@ -36,10 +36,10 @@ type Service struct {
 	// client holds the client from [Service.SetHTTPClient] and the default
 	// client.
 	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // Send params that override URL fields. The config resolver skips them, and

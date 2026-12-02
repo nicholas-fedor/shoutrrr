@@ -56,10 +56,10 @@ type Service struct {
 	// client holds the client from [Service.SetHTTPClient] and the default
 	// client.
 	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // defaultHTTPTimeout is the send budget, and the timeout of
@@ -380,7 +380,7 @@ func (s *Service) sendConfig(ctx context.Context, params *types.Params) (Config,
 		return config, err
 	}
 
-	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
+	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(s.Config, params))
 
 	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return config, fmt.Errorf("%w: %w", ErrUpdateParamsFailed, err)

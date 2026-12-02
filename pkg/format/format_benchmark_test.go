@@ -21,13 +21,31 @@ const benchConfigURL = "ntfy://user:pass@ntfy.example.com/alerts?title=Backup&pr
 	"&tags=warning,skull&markdown=yes&cache=no&click=https://example.com" +
 	"&actions=view,Open,https://example.com;http,Ping,https://example.com/ping"
 
-// BenchmarkNewPropKeyResolver measures building a resolver, which reflects over
-// the config's fields. Every service URL that is read or written builds one.
+// BenchmarkNewPropKeyResolver measures building a resolver for a config type
+// whose key tables are already read, as every resolver after the first is.
+// Every service URL that is read or written builds one.
 func BenchmarkNewPropKeyResolver(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
 		_ = format.NewPropKeyResolver(&ntfy.Config{})
+	}
+}
+
+// BenchmarkInitialize measures initializing a service from its URL, which
+// builds a resolver for its config and reads the URL with it.
+func BenchmarkInitialize(b *testing.B) {
+	serviceURL, err := url.Parse(benchConfigURL)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		if err := (&ntfy.Service{}).Initialize(serviceURL, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -75,43 +93,51 @@ func BenchmarkPropKeyResolverSet(b *testing.B) {
 
 // BenchmarkApplyParams measures applying send params to a send's config, as
 // every send that has params does. The known case also carries params that
-// are not config keys, as a webhook's payload fields are.
+// are not config keys, as a webhook's payload fields are. Each case runs with
+// a resolver from NewPropKeyResolver and with the zero value that a service
+// built without Initialize holds.
 func BenchmarkApplyParams(b *testing.B) {
-	resolver := format.NewPropKeyResolver(&ntfy.Config{})
+	resolvers := []struct {
+		resolver *format.PropKeyResolver
+		name     string
+	}{
+		{resolver: new(format.NewPropKeyResolver(&ntfy.Config{})), name: "initialized"},
+		{resolver: &format.PropKeyResolver{}, name: "without Initialize"},
+	}
 
 	// cases lists the apply functions with the params each applies.
 	cases := []struct {
-		apply  func(*ntfy.Config, *types.Params) error
+		apply  func(*format.PropKeyResolver, *ntfy.Config, *types.Params) error
 		params types.Params
 		name   string
 	}{
 		{
 			name:   "params",
 			params: types.Params{"title": "Backup", "Priority": "high"},
-			apply: func(config *ntfy.Config, params *types.Params) error {
-				return format.ApplyParams(&resolver, config, params)
+			apply: func(resolver *format.PropKeyResolver, config *ntfy.Config, params *types.Params) error {
+				return format.ApplyParams(resolver, config, params)
 			},
 		},
 		{
 			name:   "known params",
 			params: types.Params{"title": "Backup", "Priority": "high", "source": "backup", "host": "db1"},
-			apply: func(config *ntfy.Config, params *types.Params) error {
-				return format.ApplyKnownParams(&resolver, config, params)
-			},
+			apply:  format.ApplyKnownParams[ntfy.Config],
 		},
 	}
 
-	for _, tc := range cases {
-		b.Run(tc.name, func(b *testing.B) {
-			b.ReportAllocs()
+	for _, rc := range resolvers {
+		for _, tc := range cases {
+			b.Run(rc.name+"/"+tc.name, func(b *testing.B) {
+				b.ReportAllocs()
 
-			for b.Loop() {
-				config := ntfy.Config{}
-				if err := tc.apply(&config, &tc.params); err != nil {
-					b.Fatal(err)
+				for b.Loop() {
+					config := ntfy.Config{}
+					if err := tc.apply(rc.resolver, &config, &tc.params); err != nil {
+						b.Fatal(err)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -119,7 +145,8 @@ func BenchmarkApplyParams(b *testing.B) {
 // params, as services with deprecated keys do on each send. The usual send
 // holds none.
 func BenchmarkDeprecatedParams(b *testing.B) {
-	resolver := format.NewPropKeyResolver(&ntfy.Config{})
+	config := &ntfy.Config{}
+	resolver := format.NewPropKeyResolver(config)
 
 	// cases lists params without and with a deprecated key.
 	cases := []struct {
@@ -135,7 +162,7 @@ func BenchmarkDeprecatedParams(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = resolver.DeprecatedParams(&tc.params)
+				_ = resolver.DeprecatedParams(config, &tc.params)
 			}
 		})
 	}
@@ -199,7 +226,9 @@ func BenchmarkSyncDeprecatedFields(b *testing.B) {
 //
 // Discord's color and ntfy's priority have default tags that differ in text
 // from the printed value, so the check compares against the parsed default.
-// Gotify's priority default matches its printed value.
+// Gotify's priority default matches its printed value. Each config is checked
+// with a resolver from NewPropKeyResolver and with the zero value that a
+// service built without Initialize holds.
 func BenchmarkKeepsDefault(b *testing.B) {
 	// configs lists the service configs and the key each send checks.
 	configs := []struct {
@@ -217,22 +246,32 @@ func BenchmarkKeepsDefault(b *testing.B) {
 	params := types.Params{types.LevelKey: "warn", types.TitleKey: "Backup"}
 
 	for _, tc := range configs {
-		b.Run(tc.name, func(b *testing.B) {
-			resolver := format.NewPropKeyResolver(tc.config)
-			if err := resolver.SetDefaultProps(tc.config); err != nil {
-				b.Fatal(err)
-			}
+		made := format.NewPropKeyResolver(tc.config)
+		if err := made.SetDefaultProps(tc.config); err != nil {
+			b.Fatal(err)
+		}
 
-			if !resolver.KeepsDefault(tc.config, &params, tc.key) {
-				b.Fatalf("%s: the default config does not keep its default", tc.name)
-			}
+		resolvers := []struct {
+			resolver *format.PropKeyResolver
+			name     string
+		}{
+			{resolver: &made, name: "initialized"},
+			{resolver: &format.PropKeyResolver{}, name: "without Initialize"},
+		}
 
-			b.ReportAllocs()
+		for _, rc := range resolvers {
+			b.Run(tc.name+"/"+rc.name, func(b *testing.B) {
+				if !rc.resolver.KeepsDefault(tc.config, &params, tc.key) {
+					b.Fatalf("%s: the default config does not keep its default", tc.name)
+				}
 
-			for b.Loop() {
-				_ = resolver.KeepsDefault(tc.config, &params, tc.key)
-			}
-		})
+				b.ReportAllocs()
+
+				for b.Loop() {
+					_ = rc.resolver.KeepsDefault(tc.config, &params, tc.key)
+				}
+			})
+		}
 	}
 }
 

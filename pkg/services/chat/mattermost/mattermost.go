@@ -21,16 +21,16 @@ type Service struct {
 	// Standard provides logging and the other shared service functionality.
 	standard.Standard
 
+	// Config holds the host, the webhook token, and the message options.
+	Config *Config
+
 	// client holds the injected HTTP client and the default client for webhook
 	// requests.
 	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
-	// Config holds the host, the webhook token, and the message options.
-	Config *Config
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // Send params that override URL fields. The config resolver skips them, and

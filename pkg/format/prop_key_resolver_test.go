@@ -80,6 +80,33 @@ func TestNewPropKeyResolver(t *testing.T) {
 	}())
 }
 
+// TestPropKeyResolverWithoutConfig verifies that a resolver bound to a nil
+// config, or a nil pointer, knows no keys. Its Set reports an unknown key
+// instead of writing to a config that is not there, and a nil pointer given to
+// SetDefaultProps has no fields to set.
+func TestPropKeyResolverWithoutConfig(t *testing.T) {
+	t.Parallel()
+
+	var nilConfig *deprecatedConfig
+
+	made := NewPropKeyResolver(&deprecatedConfig{})
+	require.NoError(t, made.Set("skipverify", "yes"))
+
+	resolvers := map[string]PropKeyResolver{
+		"nil":                  NewPropKeyResolver(nil),
+		"nil pointer":          NewPropKeyResolver(nilConfig),
+		"bound to nil pointer": made.Bind(nilConfig),
+	}
+
+	for name, resolver := range resolvers {
+		assert.Empty(t, resolver.QueryFields(), name)
+		require.ErrorIs(t, resolver.Set("insecure", "yes"), ErrInvalidConfigKey, name)
+		require.NoError(t, resolver.SetDefaultProps(nil), name)
+	}
+
+	require.NoError(t, made.SetDefaultProps(nilConfig))
+}
+
 // TestGetConfigQueryResolver verifies that a config that resolves its own
 // keys is used as its resolver, and that any other config gets a
 // [PropKeyResolver].
@@ -94,8 +121,24 @@ func TestGetConfigQueryResolver(t *testing.T) {
 	assert.Equal(t, []string{"duration", "signed", "str", "testenum"}, resolver.QueryFields())
 }
 
+// TestPropKeyResolverQueryFieldsCopy verifies that QueryFields returns a new
+// slice each time. Every resolver for a config type shares its keys, so a
+// caller that changes the slice must not change them.
+func TestPropKeyResolverQueryFieldsCopy(t *testing.T) {
+	t.Parallel()
+
+	resolver := NewPropKeyResolver(&testStruct{})
+	other := NewPropKeyResolver(&testStruct{})
+
+	fields := resolver.QueryFields()
+	fields[0] = "changed"
+
+	assert.Equal(t, []string{"duration", "signed", "str", "testenum"}, other.QueryFields())
+}
+
 // TestPropKeyResolverBind verifies that a bound resolver reads and writes the
-// new config and leaves the original resolver's config alone.
+// new config, leaves the original resolver's config alone, and shares the
+// record of deprecated keys with the original.
 func TestPropKeyResolverBind(t *testing.T) {
 	t.Parallel()
 
@@ -112,6 +155,13 @@ func TestPropKeyResolverBind(t *testing.T) {
 	require.NoError(t, bound.Set("str", "changed"))
 	assert.Equal(t, "changed", second.Str)
 	assert.Equal(t, "first", first.Str)
+
+	// The copy shares the record of deprecated keys with the original.
+	deprecated := NewPropKeyResolver(&deprecatedConfig{})
+	boundDeprecated := deprecated.Bind(&deprecatedConfig{})
+
+	require.NoError(t, boundDeprecated.Set("insecure", "yes"))
+	assert.Equal(t, []Deprecation{{Name: "insecure", Replacement: "skipverify"}}, deprecated.DeprecatedKeys())
 }
 
 // TestPropKeyResolverGet verifies that a value is read by its key in any case
@@ -152,78 +202,6 @@ func TestPropKeyResolverSet(t *testing.T) {
 	err := resolver.Set("unknown", "x")
 	require.ErrorIs(t, err, ErrInvalidConfigKey)
 	require.ErrorContains(t, err, "valid keys: [duration signed str testenum]")
-}
-
-// TestPropKeyResolverFieldIsDefault verifies that a value is compared with
-// the default as the formatter prints it.
-func TestPropKeyResolverFieldIsDefault(t *testing.T) {
-	t.Parallel()
-
-	resolver := NewPropKeyResolver(&spelledDefaultsConfig{})
-
-	// tests lists keys and values with whether each value is the default.
-	tests := []struct {
-		name  string
-		key   string
-		value string
-		want  bool
-	}{
-		{name: "bool default in lowercase", key: "enabled", value: "Yes", want: true},
-		{name: "bool other value", key: "enabled", value: "No", want: false},
-		{name: "bool default spelled as false", key: "quiet", value: "No", want: true},
-		{name: "enum default in lowercase", key: "level", value: "High", want: true},
-		{name: "enum other value", key: "level", value: "Low", want: false},
-		{name: "int default with a sign", key: "retries", value: "3", want: true},
-		{name: "string default as written", key: "name", value: "Shoutrrr", want: true},
-		{name: "string default in another case", key: "name", value: "shoutrrr", want: false},
-		{name: "default that does not parse, as written", key: "broken", value: "NaN", want: true},
-		{name: "default that does not parse, other value", key: "broken", value: "0", want: false},
-		{name: "no default, zero value", key: "plain", value: "No", want: true},
-		{name: "no default, other value", key: "plain", value: "Yes", want: false},
-		{name: "no default, empty value", key: "plain", value: "", want: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, resolver.fieldIsDefault(resolver.keyFields[tt.key], tt.value))
-		})
-	}
-
-	var unbound PropKeyResolver
-
-	unbound.keyFields = resolver.keyFields
-	assert.False(t, unbound.fieldIsDefault(resolver.keyFields["retries"], "3"))
-}
-
-// TestPropKeyResolverDefaultsShared verifies that a resolver builds its
-// defaults once and shares them with the resolvers that Bind returns.
-func TestPropKeyResolverDefaultsShared(t *testing.T) {
-	t.Parallel()
-
-	resolver := NewPropKeyResolver(&spelledDefaultsConfig{})
-	bound := resolver.Bind(&spelledDefaultsConfig{})
-
-	require.True(t, bound.fieldIsDefault(bound.keyFields["level"], "High"))
-
-	assert.Same(t, resolver.defaults, bound.defaults)
-	assert.True(t, resolver.defaults.value.IsValid(), "the bound copy's check built the shared defaults")
-	assert.Equal(t, map[string]bool{"Broken": true}, resolver.defaults.invalid)
-}
-
-// TestPropKeyResolverDefaultsWithoutCache verifies that a resolver without
-// shared defaults, such as one built as a struct literal with a bound config,
-// still compares values with the parsed defaults.
-func TestPropKeyResolverDefaultsWithoutCache(t *testing.T) {
-	t.Parallel()
-
-	resolver := NewPropKeyResolver(&spelledDefaultsConfig{})
-	resolver.defaults = nil
-
-	assert.True(t, resolver.fieldIsDefault(resolver.keyFields["level"], "High"))
-	assert.False(t, resolver.fieldIsDefault(resolver.keyFields["broken"], "0"))
-	assert.Nil(t, resolver.defaults)
 }
 
 // TestPropKeyResolverKeepsDefault verifies that a property keeps its default
@@ -318,17 +296,18 @@ func TestPropKeyResolverSetDefaultProps(t *testing.T) {
 }
 
 // TestPropKeyResolverSetDefaultPropsZeroResolver verifies that a resolver
-// that was never bound to a config has no fields to set, so it changes
-// nothing and reports no error.
+// that NewPropKeyResolver did not make sets the defaults of the config it is
+// given, and that without a config it has no fields to set.
 func TestPropKeyResolverSetDefaultPropsZeroResolver(t *testing.T) {
 	t.Parallel()
 
 	var resolver PropKeyResolver
 
-	config := &testStruct{Str: "kept"}
+	config := &testStruct{Str: "changed"}
 
 	require.NoError(t, resolver.SetDefaultProps(config))
-	assert.Equal(t, "kept", config.Str)
+	assert.Equal(t, "notempty", config.Str)
+	require.NoError(t, resolver.SetDefaultProps(nil))
 }
 
 // TestPropKeyResolverSetDefaultPropsFirstError verifies that the error of the
@@ -612,12 +591,22 @@ func TestPropKeyResolverZeroValueParams(t *testing.T) {
 	assert.Equal(t, 5, known.Signed)
 
 	// Without a config whose fields can be set, there are no keys to apply, so
-	// every key is unknown and empty params change nothing.
+	// every key is unknown and empty params change nothing. Each config is
+	// given a key its type declares.
 	var nilConfig *testStruct
 
-	for _, config := range []types.ServiceConfig{nil, nilConfig, valueKeyedConfig{}} {
-		require.ErrorIs(t, resolver.UpdateConfigFromParams(config, &types.Params{"name": "val"}), ErrInvalidConfigKey)
-		require.NoError(t, resolver.UpdateConfigFromParams(config, &types.Params{}))
+	unsettable := []struct {
+		config types.ServiceConfig
+		key    string
+	}{
+		{config: nil, key: "str"},
+		{config: nilConfig, key: "str"},
+		{config: valueKeyedConfig{}, key: "name"},
+	}
+
+	for _, tc := range unsettable {
+		require.ErrorIs(t, resolver.UpdateConfigFromParams(tc.config, &types.Params{tc.key: "val"}), ErrInvalidConfigKey)
+		require.NoError(t, resolver.UpdateConfigFromParams(tc.config, &types.Params{}))
 	}
 }
 
@@ -720,13 +709,23 @@ func TestPropKeyResolverDeprecatedParams(t *testing.T) {
 
 	resolver := NewPropKeyResolver(&deprecatedConfig{})
 
-	assert.Empty(t, resolver.DeprecatedParams(nil))
-	assert.Equal(t, []Deprecation{
-		{Name: "insecure", Replacement: "skipverify"},
-		{Name: "noverify", Replacement: "skipverify"},
-	}, resolver.DeprecatedParams(&types.Params{"Insecure": "yes", "noverify": "yes", "skipverify": "no", "token": "x"}))
-	assert.Equal(t, []Deprecation{{Name: "insecure", Replacement: "skipverify"}},
-		resolver.DeprecatedParams(&types.Params{"Insecure": "yes", "insecure": "no"}), "one key in two spellings is reported once")
+	// A resolver that NewPropKeyResolver did not make reads the keys from the
+	// config's type.
+	for name, reporter := range map[string]*PropKeyResolver{"made": &resolver, "zero value": {}} {
+		assert.Empty(t, reporter.DeprecatedParams(&deprecatedConfig{}, nil), name)
+		assert.Equal(t, []Deprecation{
+			{Name: "insecure", Replacement: "skipverify"},
+			{Name: "noverify", Replacement: "skipverify"},
+		}, reporter.DeprecatedParams(&deprecatedConfig{}, &types.Params{"Insecure": "yes", "noverify": "yes", "skipverify": "no", "token": "x"}), name)
+		assert.Equal(t, []Deprecation{{Name: "insecure", Replacement: "skipverify"}},
+			reporter.DeprecatedParams(&deprecatedConfig{}, &types.Params{"Insecure": "yes", "insecure": "no"}),
+			"%s: one key in two spellings is reported once", name)
+	}
+
+	var zero PropKeyResolver
+
+	assert.Empty(t, zero.DeprecatedParams(&testStruct{}, &types.Params{"str": "x"}), "a config type without deprecated keys")
+
 	assert.Empty(t, resolver.DeprecatedKeys(), "params should not be recorded as set")
 
 	deprecatedOnly := &deprecatedConfig{}
@@ -838,7 +837,7 @@ func TestPropKeyResolverReplacedParams(t *testing.T) {
 	resolver := NewPropKeyResolver(&replacedConfig{})
 	params := &types.Params{"Scheme": "https"}
 
-	assert.Equal(t, []Deprecation{{Name: "scheme", Replacement: "disabletls"}}, resolver.DeprecatedParams(params))
+	assert.Equal(t, []Deprecation{{Name: "scheme", Replacement: "disabletls"}}, resolver.DeprecatedParams(&replacedConfig{}, params))
 
 	enabled := &replacedConfig{DisableTLS: true}
 	require.NoError(t, resolver.UpdateConfigFromParams(enabled, params))
@@ -1000,7 +999,7 @@ func TestPropKeyResolverDeprecatedParamsConcurrent(t *testing.T) {
 	for i := range sends {
 		wg.Go(func() {
 			configs[i] = &deprecatedConfig{}
-			reported[i] = resolver.DeprecatedParams(params)
+			reported[i] = resolver.DeprecatedParams(configs[i], params)
 			errs[i] = resolver.UpdateConfigFromParams(configs[i], params)
 		})
 	}

@@ -23,17 +23,17 @@ type Service struct {
 	// Standard provides logging and the other shared service functionality.
 	standard.Standard
 
-	// client holds the injected HTTP client and the default clients. A send
-	// that skips certificate verification uses the insecure default client.
-	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
 	// Config holds the server, the topic, the credentials, and the message
 	// options.
 	Config *Config
+
+	// client holds the injected HTTP client and the default clients. A send
+	// that skips certificate verification uses the insecure default client.
+	client httpclient.Holder
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // HTTPTimeout is a request timeout in seconds.
@@ -303,7 +303,7 @@ func (s *Service) sendConfig(ctx context.Context, params *types.Params) (Config,
 		return config, err
 	}
 
-	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
+	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(s.Config, params))
 
 	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {
 		return config, fmt.Errorf("updating config from params: %w", err)

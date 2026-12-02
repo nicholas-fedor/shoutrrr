@@ -33,10 +33,10 @@ type Service struct {
 	// newSession constructs the XMPP session after the TCP dial succeeds. Nil
 	// uses the mellium session.
 	newSession SessionFactory
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
 	// pkr applies URL query keys and Send params onto Config.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // Time limits of an XMPP send.

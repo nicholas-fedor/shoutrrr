@@ -21,12 +21,6 @@ type Service struct {
 	// Standard provides logging and the other shared service functionality.
 	standard.Standard
 
-	// httpClient holds the injected HTTP client and the default clients. Each
-	// send picks one for its login and room requests.
-	httpClient httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
 	// Config holds the homeserver, the credentials, and the rooms.
 	Config *Config
 	// loginGate holds one token while a send runs the password login, so only one
@@ -36,8 +30,15 @@ type Service struct {
 	// was made for, or nil before a login succeeds. Sends read it without the
 	// login gate, and only a send holding the gate replaces it.
 	session atomic.Pointer[loginSession]
+
+	// httpClient holds the injected HTTP client and the default clients. Each
+	// send picks one for its login and room requests.
+	httpClient httpclient.Holder
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
+
 	// ready reports whether the last Initialize succeeded, so a homeserver is
 	// configured to send to.
 	ready bool

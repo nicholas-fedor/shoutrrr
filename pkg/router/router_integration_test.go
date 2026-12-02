@@ -4600,7 +4600,7 @@ func reportedDeprecatedKeys(config types.ServiceConfig) []string {
 		params[key] = ""
 	}
 
-	deprecations := resolver.DeprecatedParams(&params)
+	deprecations := resolver.DeprecatedParams(config, &params)
 	keys := make([]string, 0, len(deprecations))
 
 	for _, deprecation := range deprecations {

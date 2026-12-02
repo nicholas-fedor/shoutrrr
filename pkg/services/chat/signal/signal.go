@@ -18,17 +18,17 @@ type Service struct {
 	// Standard provides logging and the other shared service functionality.
 	standard.Standard
 
-	// client holds the injected HTTP client and the default clients. A send
-	// that skips certificate verification uses the insecure default client.
-	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
 	// Config holds the server, the credentials, the source and recipients,
 	// and the message options.
 	Config *Config
+
+	// client holds the injected HTTP client and the default clients. A send
+	// that skips certificate verification uses the insecure default client.
+	client httpclient.Holder
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // batchBudget gives each recipient batch of a send its own 30 seconds.

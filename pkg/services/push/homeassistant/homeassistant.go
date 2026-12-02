@@ -25,16 +25,16 @@ type Service struct {
 	// Standard provides base service functionality including logging.
 	standard.Standard
 
+	// Config holds Home Assistant credentials and notification options.
+	Config *Config
+
 	// client holds the injected HTTP client and the default clients. A send
 	// that skips certificate verification uses the insecure default client.
 	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
-	// Config holds Home Assistant credentials and notification options.
-	Config *Config
 	// pkr resolves property keys for configuration updates from URL parameters.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // requestPayload is the JSON body posted to /api/services/{domain}/{service}.

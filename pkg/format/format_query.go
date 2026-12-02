@@ -59,7 +59,7 @@ const (
 func ApplyQuery(cqr types.ConfigQueryResolver, query url.Values) error {
 	read := newURLQueryRead(cqr)
 
-	err := applyKeys(slices.Sorted(maps.Keys(query)), cqr.QueryFields(), queryKeySource, nil, func(key, lower string) error {
+	err := applyKeys(slices.Sorted(maps.Keys(query)), queryKeys(cqr), queryKeySource, nil, func(key, lower string) error {
 		// A key built in code may hold no values, which reads as empty.
 		return read.set(key, lower, query.Get(key))
 	})
@@ -102,7 +102,7 @@ func BuildQuery(cqr types.ConfigQueryResolver) string {
 //   - url.Values: the query with the escaped custom fields and the config
 //     props.
 func BuildQueryWithCustomFields(cqr types.ConfigQueryResolver, query url.Values) url.Values {
-	fields := cqr.QueryFields()
+	fields := queryKeys(cqr)
 
 	// The keys are collected first, because the loop adds escaped keys.
 	for _, key := range slices.Collect(maps.Keys(query)) {
@@ -157,7 +157,7 @@ func SetConfigPropsFromQuery(cqr types.ConfigQueryResolver, query url.Values) (u
 	}
 
 	keys := slices.Sorted(maps.Keys(query))
-	fields := cqr.QueryFields()
+	fields := queryKeys(cqr)
 
 	err := applyKeys(keys, fields, queryKeySource, nil, func(key, lower string) error {
 		if !slices.Contains(fields, lower) {
@@ -313,6 +313,25 @@ func isConfigKey(key string, configKeys []string) bool {
 	return slices.Contains(configKeys, strings.ToLower(key))
 }
 
+// queryKeys returns the keys of a resolver, for reading only.
+//
+// A [PropKeyResolver] gives the keys its config type shares, without the copy
+// that [PropKeyResolver.QueryFields] makes for other callers.
+//
+// Parameters:
+//   - cqr: the resolver.
+//
+// Returns:
+//   - []string: every key and deprecated key in lower case, sorted. The
+//     caller must not change the slice.
+func queryKeys(cqr types.ConfigQueryResolver) []string {
+	if pkr, isPkr := cqr.(*PropKeyResolver); isPkr {
+		return pkr.tablesFor(nil).keys
+	}
+
+	return cqr.QueryFields()
+}
+
 // newURLQueryRead starts reading a URL query into the config that cqr is
 // bound to.
 //
@@ -363,7 +382,7 @@ func (r *urlQueryRead) set(key, lower, value string) error {
 	r.clearRecord()
 
 	if r.pkr != nil {
-		if field, found := r.pkr.keyFields[lower]; found {
+		if field, found := r.pkr.tablesFor(nil).keyFields[lower]; found {
 			r.record.add(field.Name)
 		}
 	}

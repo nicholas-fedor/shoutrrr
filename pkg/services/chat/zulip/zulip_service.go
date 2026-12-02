@@ -67,20 +67,21 @@ type Service struct {
 	// Deprecated: Use [Service.SetHTTPClient].
 	HTTPClient types.HTTPClient
 
-	// client holds the client from [Service.SetHTTPClient] and the default
-	// clients.
-	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
 	// Config holds the settings read from the service URL. Each send works on
 	// a copy with its params applied.
 	Config *Config
 	// limitsDone is closed when the limits request in flight ends, and is nil
 	// when no request is in flight.
 	limitsDone chan struct{}
+
+	// client holds the client from [Service.SetHTTPClient] and the default
+	// clients.
+	client httpclient.Holder
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
+
 	// contentMaxSize is the server's maximum message length in characters, or
 	// zero until the server reports one.
 	contentMaxSize int
