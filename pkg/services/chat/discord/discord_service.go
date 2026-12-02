@@ -29,8 +29,7 @@ type Service struct {
 	//
 	// Deprecated: Use [Service.SetHTTPClient].
 	HTTPClient types.HTTPClient
-	// Sleeper waits between retries. Initialize sets it to [RealSleeper] when
-	// it is nil.
+	// Sleeper waits between retries. Nil waits as [RealSleeper] does.
 	Sleeper Sleeper
 
 	// client holds the client from [Service.SetHTTPClient] and the default
@@ -109,7 +108,7 @@ func (s *Service) GetID() string {
 }
 
 // Initialize configures the service with a URL and logger.
-// It keeps an HTTP client and a sleeper that are already set.
+// It keeps an HTTP client that is already set.
 //
 // Parameters:
 //   - serviceURL: the service URL.
@@ -123,10 +122,6 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.Config = &Config{}
 
 	s.pkr = format.NewPropKeyResolver(s.Config)
-
-	if s.Sleeper == nil {
-		s.Sleeper = RealSleeper{}
-	}
 
 	if err := s.pkr.SetDefaultProps(s.Config); err != nil {
 		return fmt.Errorf("setting default properties: %w", err)

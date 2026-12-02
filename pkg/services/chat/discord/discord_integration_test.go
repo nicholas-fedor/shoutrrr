@@ -1767,6 +1767,29 @@ func TestIntegrationSendRetries(t *testing.T) {
 	}
 }
 
+// TestIntegrationSendWithoutInitializeWaitsForRateLimit verifies that a
+// service built with only a config and no sleeper waits out a rate limit and
+// sends again. An initialized service does the same.
+func TestIntegrationSendWithoutInitializeWaitsForRateLimit(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		client, hook := newWebhook(t,
+			reply{status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"2"}}},
+			noContent,
+		)
+		service := &discord.Service{Config: newService(t, testServiceURL, nil).Config}
+		service.SetHTTPClient(client)
+
+		start := time.Now()
+
+		require.NoError(t, service.SendContext(t.Context(), testMessage, nil))
+
+		assert.Equal(t, 2*time.Second, time.Since(start))
+		assert.Len(t, hook.sent(), 2)
+	})
+}
+
 // TestIntegrationSendRetriesFiles verifies that every attempt of a multipart
 // send carries the whole request. The send fails once on a refused dial and
 // once on a rate limit, and each of its three requests holds the payload_json

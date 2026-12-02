@@ -318,15 +318,11 @@ func (pkr *PropKeyResolver) Get(key string) (string, error) {
 // KeepsDefault reports whether a send keeps the default value of the property
 // tagged with key.
 //
-// That holds when neither the URL query that config was read from nor params
-// set the property under any of its keys, and config holds the property's
-// default value. A config records what its URL set only when it embeds
-// [URLKeys], so a property set to its default value by such a URL is not kept
-// as a default.
-//
-// A service uses it to fill a property from another source, such as mapping
-// the message level to a priority, only when neither the service URL nor the
-// send asked for a value of its own.
+// That holds when config holds the default value and neither params nor the
+// URL query that config was read from set the property under any of its keys.
+// Only a config that embeds [URLKeys] records what its URL set. A resolver
+// that [NewPropKeyResolver] did not make, such as the zero value in a service
+// built without Initialize, reads the keys and defaults from config's type.
 //
 // Parameters:
 //   - config: the config for this send, or the stored config it is copied
@@ -338,14 +334,16 @@ func (pkr *PropKeyResolver) Get(key string) (string, error) {
 // Returns:
 //   - bool: whether the property keeps its default, or false for an unknown key.
 func (pkr *PropKeyResolver) KeepsDefault(config types.ServiceConfig, params *types.Params, key string) bool {
-	field, found := pkr.keyFields[strings.ToLower(key)]
+	resolver := pkr.forConfig(config)
+
+	field, found := resolver.keyFields[strings.ToLower(key)]
 	if !found || urlKeysOf(config).has(field.Name) {
 		return false
 	}
 
 	if params != nil {
 		for paramKey := range *params {
-			if paramField, isField := pkr.keyFields[strings.ToLower(paramKey)]; isField && paramField.Name == field.Name {
+			if paramField, isField := resolver.keyFields[strings.ToLower(paramKey)]; isField && paramField.Name == field.Name {
 				return false
 			}
 		}
@@ -353,7 +351,7 @@ func (pkr *PropKeyResolver) KeepsDefault(config types.ServiceConfig, params *typ
 
 	value, err := GetConfigFieldString(configValue(config), field)
 
-	return err == nil && pkr.fieldIsDefault(field, value)
+	return err == nil && resolver.fieldIsDefault(field, value)
 }
 
 // KeyIsPrimary returns whether the key is the primary (and not an alias or a
@@ -641,7 +639,7 @@ func (pkr *PropKeyResolver) fieldIsDefault(field *FieldInfo, value string) bool 
 	return err == nil && formatted == value
 }
 
-// forConfig returns the resolver that applies params to config.
+// forConfig returns the resolver that knows the keys of config.
 //
 // It is the resolver itself when [NewPropKeyResolver] made it. Otherwise the
 // resolver knows no keys, so a new resolver for config's type is returned. A
@@ -649,11 +647,11 @@ func (pkr *PropKeyResolver) fieldIsDefault(field *FieldInfo, value string) bool 
 // passed by value, gets the resolver itself, so every key stays unknown.
 //
 // Parameters:
-//   - config: the config the params update, or nil for the resolver's own
+//   - config: the config to read or update, or nil for the resolver's own
 //     config.
 //
 // Returns:
-//   - *PropKeyResolver: the resolver to apply the params with.
+//   - *PropKeyResolver: the resolver to read or update config with.
 func (pkr *PropKeyResolver) forConfig(config types.ServiceConfig) *PropKeyResolver {
 	if pkr.keyFields != nil || !configValue(config).CanSet() {
 		return pkr

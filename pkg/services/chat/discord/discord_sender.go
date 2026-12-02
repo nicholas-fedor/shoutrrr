@@ -730,11 +730,12 @@ func waitWithTimeout(
 // sleepContext waits for duration with sleeper.
 //
 // A sleeper that implements SleepContext, such as [RealSleeper], stops waiting
-// when ctx is done. Other sleepers wait the full duration.
+// when ctx is done. Other sleepers wait the full duration. A nil sleeper waits
+// as [RealSleeper] does.
 //
 // Parameters:
 //   - ctx: the send's context.
-//   - sleeper: performs the wait.
+//   - sleeper: performs the wait, or nil.
 //   - duration: how long to wait.
 //
 // Returns:
@@ -743,6 +744,10 @@ func waitWithTimeout(
 func sleepContext(ctx context.Context, sleeper Sleeper, duration time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("context canceled before wait: %w", err)
+	}
+
+	if sleeper == nil {
+		sleeper = RealSleeper{}
 	}
 
 	if contextSleeper, ok := sleeper.(interface {
