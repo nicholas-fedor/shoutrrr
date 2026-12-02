@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Read each config type's keys once for every resolver by @nicholas-fedor in [#2403](https://github.com/nicholas-fedor/shoutrrr/pull/2403)
 - Let services built without Initialize send as initialized ones by @nicholas-fedor in [#2401](https://github.com/nicholas-fedor/shoutrrr/pull/2401)
 - Stop sending with a half-read config after a failed Initialize by @nicholas-fedor in [#2399](https://github.com/nicholas-fedor/shoutrrr/pull/2399)
 - Report the version from build information by @nicholas-fedor in [#2391](https://github.com/nicholas-fedor/shoutrrr/pull/2391)
