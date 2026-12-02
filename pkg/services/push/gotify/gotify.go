@@ -26,15 +26,8 @@ type Service struct {
 	// warnings logs each warning about the service's settings once.
 	warnings logging.Once
 
-	// urlBuilder builds the message endpoint URL.
-	urlBuilder DefaultURLBuilder
-	// payloadBuilder builds the request body and parses the extras. A
-	// concrete builder lets a send keep its config off the heap.
-	payloadBuilder DefaultPayloadBuilder
-	// validator checks the message, priority, and date. Initialize sets it.
-	validator Validator
-
-	// Config holds the server, the token, and the message options.
+	// Config holds the server, the token, and the message options. It is nil
+	// unless the last Initialize read its URL without error.
 	Config *Config
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
@@ -49,6 +42,14 @@ const (
 	prioritySound = 5
 	// prioritySoundAndVibration adds a sound and vibration to the icon.
 	prioritySoundAndVibration = 8
+)
+
+// The range of priorities a send accepts.
+const (
+	// minPriority is the lowest priority a send accepts.
+	minPriority = -2
+	// maxPriority is the highest priority a send accepts.
+	maxPriority = 10
 )
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -77,36 +78,38 @@ func (s *Service) GetID() string {
 }
 
 // Initialize configures the service with a URL and logger.
-// It parses the URL and warns once about each deprecated key the URL uses.
-// It performs no network I/O.
+//
+// It warns once about each deprecated key the URL uses and performs no network
+// I/O. A URL that fails to read leaves the service without a config, so its
+// sends fail with [types.ErrServiceNotInitialized].
 //
 // Parameters:
-//   - serviceURL: The URL containing Gotify server configuration (host, token, path, etc.)
-//   - logger: Logger instance for recording service operations and warnings
+//   - serviceURL: the service URL with the server, the token, and the options.
+//   - logger: the logger for the service's output.
 //
-// Returns: error if configuration parsing or setup fails, nil on success.
+// Returns:
+//   - error: the error from reading the URL, such as [ErrInvalidToken] or
+//     [ErrHostMissing].
 func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error {
-	// Set the logger for this service instance to enable logging throughout the service lifecycle
 	s.SetLogger(logger)
 
-	// Reading the URL sets the defaults of the options it leaves out.
-	s.Config = &Config{}
-
-	// The resolver parses the URL and applies the params of each send. It
-	// records the deprecated keys the URL uses.
-	s.pkr = format.NewPropKeyResolver(s.Config)
 	s.warnings.Reset()
 
-	// Parse the configuration URL to extract host, token, path, and other settings
-	if err := s.Config.setURL(&s.pkr, serviceURL); err != nil {
+	s.Config = nil
+
+	// Reading the URL sets the defaults of the options it leaves out.
+	config := &Config{}
+	pkr := format.NewPropKeyResolver(config)
+
+	if err := config.setURL(&pkr, serviceURL); err != nil {
 		return fmt.Errorf("failed to set URL: %w", err)
 	}
 
+	s.Config, s.pkr = config, pkr
+
 	s.warnings.DeprecatedKeys(context.Background(), s, s.pkr.DeprecatedKeys())
 
-	s.validator = &DefaultValidator{}
-
-	return nil // Return success
+	return nil
 }
 
 // Send delivers a notification message to Gotify.
@@ -118,8 +121,8 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 //   - params: optional parameters that override configuration settings or provide extras.
 //
 // Returns:
-//   - error: [types.ErrServiceNotInitialized] before Initialize, the
-//     validation, config, or send error.
+//   - error: [types.ErrServiceNotInitialized] before Initialize succeeds,
+//     [ErrEmptyMessage] for an empty message, or the config or send error.
 func (s *Service) Send(message string, params *types.Params) error {
 	return s.SendContext(context.Background(), message, params)
 }
@@ -135,22 +138,21 @@ func (s *Service) Send(message string, params *types.Params) error {
 //   - params: optional parameters that override configuration settings or provide extras.
 //
 // Returns:
-//   - error: [types.ErrServiceNotInitialized] before Initialize, the
-//     validation, config, or send error. A request error matches ctx's error
-//     when ctx ends the request.
+//   - error: [types.ErrServiceNotInitialized] before Initialize succeeds,
+//     [ErrEmptyMessage] for an empty message, or the config or send error. A
+//     request error matches ctx's error when ctx ends the request.
 func (s *Service) SendContext(ctx context.Context, message string, params *types.Params) error {
-	if err := s.validateInputs(message, params); err != nil {
-		return fmt.Errorf("input validation failed: %w", err)
+	if s.Config == nil {
+		return types.ErrServiceNotInitialized
+	}
+
+	if message == "" {
+		return ErrEmptyMessage
 	}
 
 	config, extras, err := s.processConfig(ctx, params)
 	if err != nil {
 		return fmt.Errorf("failed to process config: %w", err)
-	}
-
-	postURL, request, err := s.buildRequest(message, &config, extras)
-	if err != nil {
-		return fmt.Errorf("failed to build request: %w", err)
 	}
 
 	// Plain HTTP applies to an injected client too, because the URL decides it.
@@ -161,7 +163,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
 	defer cancel()
 
-	return s.sendRequest(ctx, s.sendClient(ctx, &config), &config, postURL, request)
+	return s.sendRequest(ctx, s.sendClient(ctx, &config), &config, newMessageRequest(message, &config, extras))
 }
 
 // SetHTTPClient allows external injection of a custom HTTP client (for router propagation).
@@ -197,40 +199,13 @@ func applyLevel(config *Config, params *types.Params) {
 	}
 }
 
-// buildRequest constructs the URL and payload for the HTTP request.
-//
-// Parameters:
-//   - message: the message.
-//   - config: the configuration for this send.
-//   - extras: the extras to send.
-//
-// Returns:
-//   - string: the message endpoint URL.
-//   - *MessageRequest: the request body.
-//   - error: the error from building the URL.
-func (s *Service) buildRequest(
-	message string,
-	config *Config,
-	extras map[string]any,
-) (string, *MessageRequest, error) {
-	// Construct the complete API endpoint URL
-	postURL, err := s.urlBuilder.BuildURL(config)
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to build URL: %w", err)
-	}
-
-	// Prepare the JSON request payload
-	request := s.payloadBuilder.PrepareRequest(message, config, extras, config.Date)
-
-	return postURL, request, nil
-}
-
-// processConfig handles configuration processing including parameter updates, validation, and extras parsing.
-// A priority the params set is sent even when it is 0. A date is ignored, because Gotify sets it.
+// processConfig returns the config and extras of a send, with its params
+// applied and checked.
 //
 // Deprecated config fields move into their replacements before the params
-// apply, so a param can still turn an option off. Each deprecated field, param
-// key, and the date is warned about once.
+// apply, so a param can still turn an option off. A priority the params set is
+// sent even when it is 0. A date is ignored, because Gotify sets it. Each
+// deprecated field, param key, and the date is warned about once.
 //
 // Parameters:
 //   - ctx: the context of the send, passed to its warnings.
@@ -240,7 +215,8 @@ func (s *Service) buildRequest(
 //   - Config: the config for this send.
 //   - map[string]any: the extras for this send.
 //   - error: a params error or the error from the config's checks, such as
-//     [ErrHostMissing]. Otherwise a priority error.
+//     [ErrHostMissing]. Otherwise [ErrInvalidPriority] for a priority outside
+//     -2 to 10.
 func (s *Service) processConfig(ctx context.Context, params *types.Params) (Config, map[string]any, error) {
 	config := *s.Config
 
@@ -250,7 +226,7 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 
 	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
 
-	// The extras param fills the payload, which ParseExtras reads.
+	// The extras param fills the payload instead of the config.
 	if err := format.ApplyParams(&s.pkr, &config, params, extrasKey); err != nil {
 		return config, nil, fmt.Errorf("failed to update config from params: %w", err)
 	}
@@ -266,9 +242,8 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 		applyLevel(&config, params)
 	}
 
-	// Validate priority is within valid range (-2 to 10)
-	if err := s.validator.ValidatePriority(config.Priority); err != nil {
-		return config, nil, fmt.Errorf("priority validation failed: %w", err)
+	if config.Priority < minPriority || config.Priority > maxPriority {
+		return config, nil, ErrInvalidPriority
 	}
 
 	if config.Date != "" {
@@ -277,8 +252,7 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 		})
 	}
 
-	// Parse extras from parameters or fall back to config extras
-	extras, err := s.payloadBuilder.ParseExtras(params, &config)
+	extras, err := parseExtras(params, &config)
 	if err != nil {
 		s.LogAttrs(ctx, slog.LevelWarn, "extras param not parsed, using the configured extras",
 			slog.Any(logging.KeyError, err))
@@ -306,28 +280,4 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 	}
 
 	return s.client.Client()
-}
-
-// validateInputs performs initial validation checks for the Send method.
-//
-// Parameters:
-//   - message: the message to send.
-//
-// Returns:
-//   - error: [types.ErrServiceNotInitialized] when Initialize has not
-//     succeeded, or a message validation error.
-func (s *Service) validateInputs(message string, _ *types.Params) error {
-	if s.validator == nil {
-		return types.ErrServiceNotInitialized
-	}
-
-	if err := s.validator.ValidateMessage(message); err != nil {
-		return fmt.Errorf("message validation failed: %w", err)
-	}
-
-	if err := s.validator.ValidateServiceInitialized(s.Config); err != nil {
-		return fmt.Errorf("service initialization validation failed: %w", err)
-	}
-
-	return nil
 }

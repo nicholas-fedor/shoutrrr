@@ -43,7 +43,7 @@ func TestParseExtras(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			extras, err := (&DefaultPayloadBuilder{}).ParseExtras(tt.params, &Config{Extras: configExtras})
+			extras, err := parseExtras(tt.params, &Config{Extras: configExtras})
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, extras)
@@ -54,35 +54,9 @@ func TestParseExtras(t *testing.T) {
 		t.Run(invalid, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := (&DefaultPayloadBuilder{}).ParseExtras(&types.Params{"extras": invalid}, &Config{Extras: configExtras})
+			_, err := parseExtras(&types.Params{"extras": invalid}, &Config{Extras: configExtras})
 
 			require.ErrorIs(t, err, ErrExtrasUnmarshalFailed)
 		})
 	}
-}
-
-// TestPrepareRequest verifies that the request carries the message, the
-// config's title and priority, the extras, and the date only when one is set,
-// and leaves the priority out when the config has none of its own.
-func TestPrepareRequest(t *testing.T) {
-	t.Parallel()
-
-	builder := &DefaultPayloadBuilder{}
-	extras := map[string]any{"client::notification": map[string]any{"click": map[string]any{"url": "https://example.com"}}}
-	date := "2023-12-25T10:00:00Z"
-
-	assert.Equal(t,
-		&MessageRequest{Message: "Hello", Title: "Backup", Priority: new(5), Date: &date, Extras: extras},
-		builder.PrepareRequest("Hello", &Config{Title: "Backup", Priority: 5}, extras, date))
-	assert.Equal(t,
-		&MessageRequest{Message: "Hello", Title: "Backup"},
-		builder.PrepareRequest("Hello", &Config{Title: "Backup"}, nil, ""))
-	assert.Equal(t,
-		&MessageRequest{Message: "Hello", Title: "Backup", Priority: new(0)},
-		builder.PrepareRequest("Hello", &Config{Title: "Backup", prioritySet: true}, nil, ""))
-
-	// A zero priority from a URL read by Config.SetURL is sent.
-	config := &Config{}
-	require.NoError(t, config.SetURL(parseTestURL(t, testServiceURL+"?priority=0")))
-	assert.Equal(t, new(0), builder.PrepareRequest("Hello", config, nil, "").Priority)
 }

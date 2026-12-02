@@ -21,26 +21,30 @@ import (
 // testRequest is the message request the send tests post.
 var testRequest = &MessageRequest{Message: "Hello", Title: "Backup", Priority: new(5)}
 
-// TestSendRequest verifies the request a send makes: a JSON POST to the URL,
-// with the token in the X-Gotify-Key header only under header
-// authentication, and that a created message is a success.
+// TestSendRequest verifies that a send posts JSON to the config's message URL.
+// Header authentication puts the token in the X-Gotify-Key header. Otherwise
+// the token goes in the query. A created message is a success.
 func TestSendRequest(t *testing.T) {
 	t.Parallel()
 
-	// tests lists service URLs with the headers each request should carry.
+	// tests lists service URLs with the URL and headers each request should
+	// carry.
 	tests := []struct {
 		wantHeader http.Header
 		name       string
 		serviceURL string
+		wantURL    string
 	}{
 		{
 			name:       "token in a header",
 			serviceURL: testServiceURL,
+			wantURL:    testEndpoint,
 			wantHeader: http.Header{"Content-Type": {"application/json"}, "X-Gotify-Key": {testToken}},
 		},
 		{
 			name:       "token in the query",
 			serviceURL: testServiceURL + "?useheader=no",
+			wantURL:    testEndpoint + "?token=" + testToken,
 			wantHeader: http.Header{"Content-Type": {"application/json"}},
 		},
 	}
@@ -60,12 +64,12 @@ func TestSendRequest(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(sentBody))}, nil
 			}).Once()
 
-			require.NoError(t, service.sendRequest(t.Context(), client, service.Config, testEndpoint, testRequest))
+			require.NoError(t, service.sendRequest(t.Context(), client, service.Config, testRequest))
 
 			body, err := io.ReadAll(got.Body)
 			require.NoError(t, err)
 			assert.Equal(t, http.MethodPost, got.Method)
-			assert.Equal(t, testEndpoint, got.URL.String())
+			assert.Equal(t, tt.wantURL, got.URL.String())
 			assert.Equal(t, tt.wantHeader, got.Header)
 			assert.JSONEq(t, `{"message":"Hello","title":"Backup","priority":5}`, string(body))
 		})
@@ -162,7 +166,7 @@ func TestSendRequestErrorResponses(t *testing.T) {
 			service := newTestService(t, testServiceURL)
 			client, _ := newRecordingClient(t, tt.response)
 
-			err := service.sendRequest(t.Context(), client, service.Config, testEndpoint, testRequest)
+			err := service.sendRequest(t.Context(), client, service.Config, testRequest)
 
 			require.ErrorIs(t, err, ErrSendFailed)
 
@@ -195,7 +199,7 @@ func TestSendRequestFailures(t *testing.T) {
 		service := newTestService(t, testServiceURL)
 		client, _ := newRecordingClient(t, cannedResponse{err: errTransport})
 
-		err := service.sendRequest(t.Context(), client, service.Config, testEndpoint, testRequest)
+		err := service.sendRequest(t.Context(), client, service.Config, testRequest)
 
 		require.ErrorIs(t, err, ErrSendFailed)
 		require.ErrorIs(t, err, errTransport)
@@ -206,10 +210,11 @@ func TestSendRequestFailures(t *testing.T) {
 		t.Parallel()
 
 		service := newTestService(t, testServiceURL+"?useheader=no")
+		service.Config.Host = "bad host"
 		// The mock has no expectations, so a request fails the test.
 		client := typesmocks.NewMockHTTPClient(t)
 
-		err := service.sendRequest(t.Context(), client, service.Config, "https://bad host/message?token="+testToken, testRequest)
+		err := service.sendRequest(t.Context(), client, service.Config, testRequest)
 
 		require.ErrorIs(t, err, ErrSendFailed)
 
@@ -226,7 +231,7 @@ func TestSendRequestFailures(t *testing.T) {
 		client := typesmocks.NewMockHTTPClient(t)
 		request := &MessageRequest{Message: "Hello", Extras: map[string]any{"channel": make(chan int)}}
 
-		require.ErrorIs(t, service.sendRequest(t.Context(), client, service.Config, testEndpoint, request), ErrSendFailed)
+		require.ErrorIs(t, service.sendRequest(t.Context(), client, service.Config, request), ErrSendFailed)
 	})
 
 	t.Run("body read error", func(t *testing.T) {
@@ -241,7 +246,7 @@ func TestSendRequestFailures(t *testing.T) {
 			Body:       io.NopCloser(iotest.ErrReader(errRead)),
 		}, nil).Once()
 
-		err := service.sendRequest(t.Context(), client, service.Config, testEndpoint, testRequest)
+		err := service.sendRequest(t.Context(), client, service.Config, testRequest)
 
 		require.ErrorIs(t, err, ErrSendFailed)
 		require.ErrorIs(t, err, errRead)

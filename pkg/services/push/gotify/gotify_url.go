@@ -5,43 +5,28 @@ import (
 	"strings"
 )
 
-// URLBuilder handles URL construction for Gotify API endpoints.
-type URLBuilder interface {
-	// BuildURL returns the message endpoint URL for config.
-	BuildURL(config *Config) (string, error)
-}
-
-// DefaultURLBuilder provides the default implementation of URLBuilder.
-type DefaultURLBuilder struct{}
-
-// BuildURL constructs the Gotify API URL with scheme, host, path, and token.
-// This function builds the complete endpoint URL for the Gotify message API, handling
-// different authentication methods (header vs query parameter) and TLS settings.
-// The URL format depends on whether header authentication is enabled.
-// Parameters:
-//   - config: Configuration containing host, path, token, and authentication settings
+// messageURL returns the message endpoint of the config's Gotify server.
 //
-// Returns: complete API URL string.
-func (b *DefaultURLBuilder) BuildURL(config *Config) (string, error) {
-	// Determine URL scheme based on TLS settings
+// The endpoint uses HTTPS unless TLS is disabled. It carries the token in its
+// query unless the token goes in a header.
+//
+// Returns:
+//   - string: the message endpoint URL.
+func (c *Config) messageURL() string {
 	scheme := "https"
-	if config.DisableTLS {
-		scheme = "http" // Use HTTP scheme when TLS is disabled
+	if c.DisableTLS {
+		scheme = "http"
 	}
 
-	// Construct URL using url.URL for proper encoding
 	apiURL := &url.URL{
 		Scheme: scheme,
-		Host:   config.Host,
-		Path:   strings.TrimSuffix(config.Path, "/") + "/message",
+		Host:   c.Host,
+		Path:   strings.TrimSuffix(c.Path, "/") + "/message",
 	}
 
-	if !config.UseHeader {
-		// Query parameter authentication: include token in URL query string
-		q := apiURL.Query()
-		q.Set("token", config.Token)
-		apiURL.RawQuery = q.Encode()
+	if !c.UseHeader {
+		apiURL.RawQuery = "token=" + url.QueryEscape(c.Token)
 	}
 
-	return apiURL.String(), nil
+	return apiURL.String()
 }

@@ -12,13 +12,12 @@ import (
 
 // sendRequest posts the message to the Gotify API and checks the response.
 // With header authentication, the token travels in the X-Gotify-Key header.
-// Otherwise postURL carries it in its query.
+// Otherwise the message URL carries it in its query.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
 //   - client: the HTTP client to send through.
 //   - config: the configuration for this send.
-//   - postURL: the complete API endpoint URL to send the request to.
 //   - request: the JSON payload to send in the request body.
 //
 // Returns:
@@ -30,10 +29,9 @@ func (s *Service) sendRequest(
 	ctx context.Context,
 	client types.HTTPClient,
 	config *Config,
-	postURL string,
 	request *MessageRequest,
 ) error {
-	req, err := jsonclient.NewRequest(ctx, http.MethodPost, postURL, request)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.messageURL(), request)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSendFailed, err)
 	}
