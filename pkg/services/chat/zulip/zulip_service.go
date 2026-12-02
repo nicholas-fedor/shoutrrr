@@ -1,6 +1,7 @@
 package zulip
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -80,11 +81,11 @@ type Service struct {
 	limitsDone chan struct{}
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
-	// contentMaxSize is the maximum message length in characters. It starts at
-	// the package default and takes the server's limit once reported.
+	// contentMaxSize is the server's maximum message length in characters, or
+	// zero until the server reports one.
 	contentMaxSize int
-	// topicMaxLength is the maximum topic length in characters. It starts at
-	// the package default and takes the server's limit once reported.
+	// topicMaxLength is the server's maximum topic length in characters, or
+	// zero until the server reports one.
 	topicMaxLength int
 
 	// limitsMu guards limitsFetched, limitsDone, and the limits.
@@ -191,8 +192,8 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
 	s.limitsMu.Lock()
-	s.contentMaxSize = contentMaxSize
-	s.topicMaxLength = topicMaxLength
+	s.contentMaxSize = 0
+	s.topicMaxLength = 0
 	s.limitsFetched = false
 	s.limitsMu.Unlock()
 
@@ -357,7 +358,7 @@ func (s *Service) currentLimits() (contentMax, topicMax int) { //nolint:nonamedr
 	s.limitsMu.Lock()
 	defer s.limitsMu.Unlock()
 
-	return s.contentMaxSize, s.topicMaxLength
+	return s.knownLimits()
 }
 
 // deleteQueue deletes an event queue, which Zulip would otherwise keep for 10
@@ -487,6 +488,17 @@ func (s *Service) fetchLimits(ctx context.Context, httpClient types.HTTPClient, 
 	return reg, true
 }
 
+// knownLimits returns the limits the server reported, and the defaults of
+// 10000 message characters and 60 topic characters for any it did not. The
+// caller holds the limits lock.
+//
+// Returns:
+//   - contentMax: the maximum message length in characters.
+//   - topicMax: the maximum topic length in characters.
+func (s *Service) knownLimits() (contentMax, topicMax int) { //nolint:nonamedreturns // Same-type returns need names.
+	return cmp.Or(s.contentMaxSize, contentMaxSize), cmp.Or(s.topicMaxLength, topicMaxLength)
+}
+
 // limits returns the message and topic limits, asking the server on the first
 // send and again on later sends until the server answers. One send makes the
 // request while concurrent sends wait for it, or stop waiting when their own
@@ -515,7 +527,9 @@ func (s *Service) limits(
 	if s.limitsFetched {
 		defer s.limitsMu.Unlock()
 
-		return s.contentMaxSize, s.topicMaxLength, ""
+		contentMax, topicMax = s.knownLimits()
+
+		return contentMax, topicMax, ""
 	}
 
 	if done := s.limitsDone; done != nil {
@@ -553,7 +567,9 @@ func (s *Service) limits(
 
 	close(done)
 
-	return s.contentMaxSize, s.topicMaxLength, reg.QueueID
+	contentMax, topicMax = s.knownLimits()
+
+	return contentMax, topicMax, reg.QueueID
 }
 
 // newRequest builds a form-encoded request to a Zulip API endpoint. The bot

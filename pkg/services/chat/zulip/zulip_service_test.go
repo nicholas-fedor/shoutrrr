@@ -237,18 +237,21 @@ func TestServiceTimeout(t *testing.T) {
 	assert.Equal(t, 40*time.Second, (&Service{}).ServiceTimeout(nil))
 }
 
-// TestInitialize verifies that Initialize parses the service URL, starts with
-// the default limits, leaves the deprecated client field unset, and keeps a
-// client that was set.
+// TestInitialize verifies that Initialize parses the service URL and drops the
+// limits an earlier server reported for the default limits. It also verifies
+// that Initialize leaves the deprecated client field unset and keeps a client
+// that was set.
 func TestInitialize(t *testing.T) {
 	t.Parallel()
 
-	service := &Service{}
+	service := &Service{contentMaxSize: 500, topicMaxLength: 20, limitsFetched: true}
 	require.NoError(t, service.Initialize(parseTestURL(t, testServiceURL), log.New(t.Output(), "", 0)))
 
 	assert.Equal(t, &Config{BotMail: testBotMail, BotKey: testBotKey, Host: testHost, Stream: "general", Topic: "alerts"}, service.Config)
-	assert.Equal(t, 10000, service.contentMaxSize)
-	assert.Equal(t, 60, service.topicMaxLength)
+	contentMax, topicMax := service.currentLimits()
+	assert.Equal(t, 10000, contentMax)
+	assert.Equal(t, 60, topicMax)
+	assert.False(t, service.limitsFetched, "the next send looks the limits up again")
 
 	assert.Nil(t, service.HTTPClient, "Initialize leaves the deprecated client field unset")
 

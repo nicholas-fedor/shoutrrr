@@ -293,6 +293,10 @@ const (
 	// the URL still counts as set after its config's URL is read back, so the
 	// level param leaves it alone.
 	checkExplicitDefaults = "explicit_defaults"
+	// checkConfigOnlyService verifies that a service built with only its
+	// config, without Initialize, sends at every level as the service that
+	// Initialize built from the same URL.
+	checkConfigOnlyService = "config_only_service"
 )
 
 // Checks that run against the services that let users skip TLS certificate
@@ -355,6 +359,7 @@ const (
 	failBodyUnsized                             // a request body did not declare its length
 	failBodyNotReplayable                       // a request body could not be read again through GetBody
 	failExplicitDefaultLost                     // a key set to its default sent differently once its config's URL was read back
+	failConfigOnlyDiffers                       // a service built with only its config sent differently than the initialized service
 )
 
 // cancelAfter is when the context check cancels the caller's context.
@@ -402,6 +407,10 @@ var subpathFields = map[string][]string{
 // host name cannot hold a space. Each is invalid whether the field holds the
 // port or the config keeps it apart.
 var invalidHosts = []string{"[srv.example]", "srv.example:99999", "srv example"}
+
+// contractLevels are the message levels that the explicit_defaults and
+// config_only_service checks send at.
+var contractLevels = []types.MessageLevel{types.Debug, types.Info, types.Warning, types.Error}
 
 // undefinedEnumValues are values that no enum of a service defines, which the
 // checked_config check gives each enum field in turn.
@@ -678,6 +687,9 @@ var allowlist = map[string]map[string]knownFailure{
 		"generic": {"Generic sends params that are not config keys in the webhook body by design", failUnknownParamAccepted},
 		"logger":  {"The logger uses its params as data for its message template by design", failUnknownParamAccepted},
 	},
+	checkConfigOnlyService: {
+		"matrix": {"Matrix refuses to send until Initialize succeeds, by design", failConfigOnlyDiffers},
+	},
 }
 
 var (
@@ -779,6 +791,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkRedirectFails, runRedirectFails},
 		{checkRequestBodyReplayable, runRequestBodyReplayable},
 		{checkExplicitDefaults, runExplicitDefaults},
+		{checkConfigOnlyService, runConfigOnlyService},
 	}
 
 	for _, check := range checks {
@@ -2120,8 +2133,8 @@ func runExplicitDefaults(t *testing.T, fx *fixture) failure {
 
 		readBackURL := explicit.GetURL().String()
 
-		for _, level := range []types.MessageLevel{types.Debug, types.Info, types.Warning, types.Error} {
-			want, result := sendLevel(t, fx, explicitURL, level)
+		for _, level := range contractLevels {
+			want, result := sendLevel(t, fx, explicitURL, level, (*env).locate)
 			if result.kind != failNone {
 				return result
 			}
@@ -2130,14 +2143,16 @@ func runExplicitDefaults(t *testing.T, fx *fixture) failure {
 
 			got, sent := readBackSends[sendKey]
 			if !sent {
-				if got, result = sendLevel(t, fx, readBackURL, level); result.kind != failNone {
+				if got, result = sendLevel(t, fx, readBackURL, level, (*env).locate); result.kind != failNone {
 					return result
 				}
 
 				readBackSends[sendKey] = got
 			}
 
-			same, result := sameSends(t, &got, &want, func() (variantSend, failure) { return sendLevel(t, fx, explicitURL, level) })
+			same, result := sameSends(t, &got, &want, func() (variantSend, failure) {
+				return sendLevel(t, fx, explicitURL, level, (*env).locate)
+			})
 			if result.kind != failNone {
 				return result
 			}
@@ -2163,12 +2178,20 @@ func runExplicitDefaults(t *testing.T, fx *fixture) failure {
 //   - fx: the fixture whose injected client and dialer answer the send.
 //   - rawURL: the service URL.
 //   - level: the message level to send at.
+//   - locate: builds the service from the URL, initialized or with only its
+//     config.
 //
 // Returns:
 //   - variantSend: what the send did, with the addresses it dialed but not
 //     how often.
 //   - failure: a failInit or failPanic failure, or none.
-func sendLevel(t *testing.T, fx *fixture, rawURL string, level types.MessageLevel) (variantSend, failure) {
+func sendLevel(
+	t *testing.T,
+	fx *fixture,
+	rawURL string,
+	level types.MessageLevel,
+	locate func(*env, *testing.T) (types.Service, error),
+) (variantSend, failure) {
 	t.Helper()
 
 	var (
@@ -2183,7 +2206,7 @@ func sendLevel(t *testing.T, fx *fixture, rawURL string, level types.MessageLeve
 		env := newEnv(t, &located, false)
 		env.recordSent = true
 
-		service, err := env.locate(t)
+		service, err := locate(env, t)
 		if err != nil {
 			result = fail(failInit, "initialization failed: %v", err)
 
@@ -2202,6 +2225,56 @@ func sendLevel(t *testing.T, fx *fixture, rawURL string, level types.MessageLeve
 	})
 
 	return send, result
+}
+
+// runConfigOnlyService verifies that a service built with only its config
+// sends as the service Initialize built from the same URL.
+//
+// A caller can build a service as a zero value with its Config field set and
+// never call Initialize. Its send then has no state that Initialize sets up,
+// such as the resolver that maps the level param onto a key. Both services
+// send a titled message at every level. They must make the same requests to
+// the same endpoints and return the same error. How often they dial may
+// differ.
+//
+// Parameters:
+//   - t: the test.
+//   - fx: the fixture.
+//
+// Returns:
+//   - failure: a failConfigOnlyDiffers failure, a failInit or failPanic
+//     failure from a send, or none.
+func runConfigOnlyService(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	for _, level := range contractLevels {
+		want, result := sendLevel(t, fx, fx.url, level, (*env).locate)
+		if result.kind != failNone {
+			return result
+		}
+
+		got, result := sendLevel(t, fx, fx.url, level, (*env).locateConfigOnly)
+		if result.kind != failNone {
+			return result
+		}
+
+		same, result := sameSends(t, &got, &want, func() (variantSend, failure) {
+			return sendLevel(t, fx, fx.url, level, (*env).locate)
+		})
+		if result.kind != failNone {
+			return result
+		}
+
+		if !same {
+			return fail(failConfigOnlyDiffers,
+				"at the %s level, the service built with only its config made %q to %q (%d requests) and returned %v, "+
+					"but the initialized service made %q to %q (%d requests) and %v",
+				level, got.sent, got.endpoints, got.requests, got.err,
+				want.sent, want.endpoints, want.requests, want.err)
+		}
+	}
+
+	return failure{}
 }
 
 // runCheckedConfig verifies that a service checks the config of each send as
@@ -4770,6 +4843,49 @@ func (e *env) locate(t *testing.T) (types.Service, error) {
 	t.Helper()
 
 	return e.locateWith(t, types.SenderOptions{HTTPClient: e.client, DialContext: e.dial})
+}
+
+// locateConfigOnly builds the service as a zero value with only the config
+// Initialize read from the fixture URL, without calling Initialize on it. The
+// service gets the injected client and dialer where it takes them, as a caller
+// building it in code would set them.
+//
+// Parameters:
+//   - t: the test.
+//
+// Returns:
+//   - types.Service: the service built with only its config.
+//   - error: the error from building the initialized service, or nil.
+func (e *env) locateConfigOnly(t *testing.T) (types.Service, error) {
+	t.Helper()
+
+	located, err := e.locate(t)
+	if err != nil {
+		return nil, err
+	}
+
+	service, ok := reflect.TypeAssert[types.Service](reflect.New(reflect.TypeOf(located).Elem()))
+	require.True(t, ok, "%T is not a service", located)
+
+	locatedField, hasConfig := configField(located)
+	require.True(t, hasConfig, "%T has no Config pointer field", located)
+
+	field, _ := configField(service)
+	field.Set(locatedField)
+
+	if setter, takesClient := service.(types.HTTPClientSetter); takesClient {
+		setter.SetHTTPClient(e.client)
+	}
+
+	if setter, takesDialer := service.(types.DialContextSetter); takesDialer {
+		setter.SetDialContext(e.dial)
+	}
+
+	if closer, ok := service.(io.Closer); ok {
+		t.Cleanup(func() { _ = closer.Close() })
+	}
+
+	return service, nil
 }
 
 // locateWith builds the service through the router with the given options. A

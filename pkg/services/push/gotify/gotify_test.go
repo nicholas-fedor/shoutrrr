@@ -997,6 +997,8 @@ func TestSendTimeout(t *testing.T) {
 // to 2, warning to 5, and error to 8, that info leaves the priority out so the
 // application's default applies, and that a priority from the service URL or
 // the send params, even 0, or an unknown level, leaves the priority as it is.
+// A service built with only its config maps the level as an initialized one
+// does.
 func TestSendLevelPriority(t *testing.T) {
 	t.Parallel()
 
@@ -1005,11 +1007,18 @@ func TestSendLevelPriority(t *testing.T) {
 		params       *types.Params
 		setURL       string
 		wantPriority any
+		configOnly   bool
 	}{
-		"debug":               {rawURL: testServiceURL, params: &types.Params{"level": "Debug"}, wantPriority: float64(2)},
-		"info":                {rawURL: testServiceURL, params: &types.Params{"level": "Info"}, wantPriority: nil},
-		"warning":             {rawURL: testServiceURL, params: &types.Params{"level": "Warning"}, wantPriority: float64(5)},
-		"error":               {rawURL: testServiceURL, params: &types.Params{"level": "Error"}, wantPriority: float64(8)},
+		"debug":   {rawURL: testServiceURL, params: &types.Params{"level": "Debug"}, wantPriority: float64(2)},
+		"info":    {rawURL: testServiceURL, params: &types.Params{"level": "Info"}, wantPriority: nil},
+		"warning": {rawURL: testServiceURL, params: &types.Params{"level": "Warning"}, wantPriority: float64(5)},
+		"error":   {rawURL: testServiceURL, params: &types.Params{"level": "Error"}, wantPriority: float64(8)},
+		"error without Initialize": {
+			rawURL: testServiceURL, params: &types.Params{"level": "Error"}, wantPriority: float64(8), configOnly: true,
+		},
+		"info without Initialize": {
+			rawURL: testServiceURL, params: &types.Params{"level": "Info"}, wantPriority: nil, configOnly: true,
+		},
 		"priority in the URL": {rawURL: testServiceURL + "?priority=0", params: &types.Params{"level": "Error"}, wantPriority: float64(0)},
 		"priority param":      {rawURL: testServiceURL, params: &types.Params{"level": "Error", "priority": "3"}, wantPriority: float64(3)},
 		"zero priority param": {rawURL: testServiceURL, params: &types.Params{"level": "Error", "PRIORITY": "0"}, wantPriority: float64(0)},
@@ -1028,6 +1037,10 @@ func TestSendLevelPriority(t *testing.T) {
 			service := newTestService(t, tc.rawURL)
 			if tc.setURL != "" {
 				require.NoError(t, service.Config.SetURL(parseTestURL(t, tc.setURL)))
+			}
+
+			if tc.configOnly {
+				service = &Service{Config: service.Config}
 			}
 
 			client, captured := newRecordingClient(t, sent)

@@ -30,7 +30,8 @@ type Service struct {
 	// resolver looks up SRV records through dialContext when one is set. Nil
 	// uses the system resolver. Concurrent sends share its lookups.
 	resolver *net.Resolver
-	// newSession constructs the XMPP session after the TCP dial succeeds.
+	// newSession constructs the XMPP session after the TCP dial succeeds. Nil
+	// uses the mellium session.
 	newSession SessionFactory
 	// warnings logs each warning about the service's settings once.
 	warnings logging.Once
@@ -87,10 +88,6 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 
 	if err := s.Config.setURL(&s.pkr, serviceURL); err != nil {
 		return err
-	}
-
-	if s.newSession == nil {
-		s.newSession = newMelliumSession
 	}
 
 	return nil
@@ -160,7 +157,12 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	session, err := s.newSession(ctx, &config, conn)
+	newSession := s.newSession
+	if newSession == nil {
+		newSession = newMelliumSession
+	}
+
+	session, err := newSession(ctx, &config, conn)
 	if err != nil {
 		_ = conn.Close()
 
@@ -245,12 +247,6 @@ func (s *Service) SetDialContext(dial types.DialContextFunc) {
 // Parameters:
 //   - factory: The session factory. Must be safe for concurrent use when non-nil.
 func (s *Service) SetSessionFactory(factory SessionFactory) {
-	if factory == nil {
-		s.newSession = newMelliumSession
-
-		return
-	}
-
 	s.newSession = factory
 }
 

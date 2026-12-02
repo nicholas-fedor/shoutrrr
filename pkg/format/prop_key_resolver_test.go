@@ -229,10 +229,16 @@ func TestPropKeyResolverDefaultsWithoutCache(t *testing.T) {
 // TestPropKeyResolverKeepsDefault verifies that a property keeps its default
 // only when the config holds the default value and the params do not set the
 // property under any of its keys, in any case, even to the default value.
+// Each row runs with a resolver from NewPropKeyResolver and with the zero
+// value that a service built without Initialize holds. The zero value reads
+// the keys and defaults from the config's type.
 func TestPropKeyResolverKeepsDefault(t *testing.T) {
 	t.Parallel()
 
-	resolver := NewPropKeyResolver(&spelledDefaultsConfig{})
+	resolvers := map[string]*PropKeyResolver{
+		"NewPropKeyResolver": new(NewPropKeyResolver(&spelledDefaultsConfig{})),
+		"zero value":         {},
+	}
 
 	tests := map[string]struct {
 		config *spelledDefaultsConfig
@@ -263,12 +269,14 @@ func TestPropKeyResolverKeepsDefault(t *testing.T) {
 		},
 	}
 
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	for resolverName, resolver := range resolvers {
+		for name, tc := range tests {
+			t.Run(resolverName+"/"+name, func(t *testing.T) {
+				t.Parallel()
 
-			assert.Equal(t, tc.want, resolver.KeepsDefault(tc.config, tc.params, tc.key))
-		})
+				assert.Equal(t, tc.want, resolver.KeepsDefault(tc.config, tc.params, tc.key))
+			})
+		}
 	}
 }
 

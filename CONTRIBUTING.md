@@ -254,6 +254,8 @@ Every service follows the same rules, so services behave alike for users and for
 - Check a send's config after applying its params, with the same checks that reading a service URL runs.
   A config built in code then fails before any request or dial, as a bad URL does.
   Check each enum field with `format.CheckEnumValue`, because reading a URL rejects a value outside the enum.
+- A service built with only its `Config`, without `Initialize`, sends as the service that `Initialize` builds from the same URL.
+  Give state that `Initialize` sets up a zero value that works, such as a limit of zero that means the default.
 - Some services let the level param set a key only while the URL leaves that key at its default.
   A URL that names the default turns the mapping off.
   Such a service checks the key with `KeepsDefault` on the stored config.
@@ -387,6 +389,10 @@ Every service follows the same rules, so services behave alike for users and for
   Each body must declare its length, and its `GetBody` must give the same bytes again.
 - The `explicit_defaults` contract check sets each config key to its default in the URL, or to an empty value when it has none.
   A service built from that URL and one built from the URL its config writes must send a titled message alike at every level.
+- The `config_only_service` contract check builds each service as a zero value with only the fixture's config, without `Initialize`.
+  It must send a titled message at every level as the service that `Initialize` built from the fixture URL does.
+  Its sends get the fixture's answers and refused dials, so state that only a retry or a connected dial uses needs the service's own tests.
+  Matrix is listed as an exception, because it refuses to send until `Initialize` succeeds.
 - A service that fails a check is listed in that file's allowlist with the reason.
 - When a listed service starts to pass, its check fails until the entry is removed.
 

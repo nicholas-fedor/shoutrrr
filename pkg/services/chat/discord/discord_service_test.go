@@ -712,7 +712,6 @@ func TestInitialize(t *testing.T) {
 		assert.Equal(t, "TestBot", service.Config.Username)
 		assert.Equal(t, uint(0x50d9ff), service.Config.Color, "the default color applies")
 		assert.True(t, service.Config.SplitLines, "lines split by default")
-		assert.Equal(t, RealSleeper{}, service.Sleeper)
 		assert.Nil(t, service.HTTPClient, "Initialize leaves the deprecated client field unset")
 	})
 

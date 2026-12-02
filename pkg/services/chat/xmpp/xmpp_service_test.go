@@ -196,8 +196,8 @@ func TestServiceTimeout(t *testing.T) {
 	assert.Equal(t, defaultTimeout, (&Service{}).ServiceTimeout(nil))
 }
 
-// TestInitialize verifies that Initialize parses the service URL and selects
-// the mellium session factory, and rejects a URL without targets.
+// TestInitialize verifies that Initialize parses the service URL and rejects
+// a URL without targets.
 func TestInitialize(t *testing.T) {
 	t.Parallel()
 
@@ -209,7 +209,6 @@ func TestInitialize(t *testing.T) {
 
 		assert.Equal(t, "xmpp.example.com", service.Config.Host)
 		assert.Equal(t, []string{"bob@example.com"}, service.Config.To)
-		assert.NotNil(t, service.newSession)
 	})
 
 	t.Run("missing targets", func(t *testing.T) {
@@ -584,30 +583,49 @@ func TestSendWarnings(t *testing.T) {
 }
 
 // TestSendThroughDefaultSession verifies a send end to end with the default
-// session factory restored by a nil factory: the service negotiates a session
-// with an in-process server and delivers the chat message to it.
+// session factory. The service negotiates a session with an in-process server
+// and delivers the chat message to it. A service gets the default factory when
+// a nil factory restores it, and when it is built with only its config.
 func TestSendThroughDefaultSession(t *testing.T) {
 	t.Parallel()
 
-	client, server := net.Pipe()
-	srv := newFakeServer(t, server)
+	tests := map[string]func(initialized *Service) *Service{
+		"factory restored by nil": func(initialized *Service) *Service {
+			initialized.SetSessionFactory(func(context.Context, *Config, net.Conn) (Session, error) {
+				return &recordingSession{}, nil
+			})
+			initialized.SetSessionFactory(nil)
 
-	rawURL := "xmpp://alice:" + testPassword + "@localhost/?to=bob@localhost&disabletls=yes&title=Alert"
-	service := &Service{}
-	require.NoError(t, service.Initialize(parseTestURL(t, rawURL), log.New(t.Output(), "", 0)))
-	service.SetSessionFactory(func(context.Context, *Config, net.Conn) (Session, error) {
-		return &recordingSession{}, nil
-	})
-	service.SetSessionFactory(nil)
-	service.SetDialContext(withoutDNS(func(context.Context, string, string) (net.Conn, error) {
-		return client, nil
-	}))
+			return initialized
+		},
+		"built with only its config": func(initialized *Service) *Service {
+			return &Service{Config: initialized.Config}
+		},
+	}
 
-	require.NoError(t, service.Send("hello", nil))
+	for name, build := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	<-srv.done
+			client, server := net.Pipe()
+			srv := newFakeServer(t, server)
 
-	messages, _ := srv.received()
-	require.Len(t, messages, 1)
-	assert.Equal(t, messageBody{XMLName: messages[0].XMLName, To: "bob@localhost", Type: "chat", Body: "Alert\nhello"}, messages[0])
+			rawURL := "xmpp://alice:" + testPassword + "@localhost/?to=bob@localhost&disabletls=yes&title=Alert"
+			initialized := &Service{}
+			require.NoError(t, initialized.Initialize(parseTestURL(t, rawURL), log.New(t.Output(), "", 0)))
+
+			service := build(initialized)
+			service.SetDialContext(withoutDNS(func(context.Context, string, string) (net.Conn, error) {
+				return client, nil
+			}))
+
+			require.NoError(t, service.Send("hello", nil))
+
+			<-srv.done
+
+			messages, _ := srv.received()
+			require.Len(t, messages, 1)
+			assert.Equal(t, messageBody{XMLName: messages[0].XMLName, To: "bob@localhost", Type: "chat", Body: "Alert\nhello"}, messages[0])
+		})
+	}
 }
