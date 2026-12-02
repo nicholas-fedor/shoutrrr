@@ -6,6 +6,9 @@ import "net/url"
 type Enummer interface {
 	// Enums returns the formatters of the config's enum fields.
 	//
+	// The formatters must depend only on the config's type, as the format
+	// package reads them once for each config type.
+	//
 	// Returns:
 	//   - map[string]EnumFormatter: the formatters, keyed by Go struct field
 	//     name.

@@ -20,17 +20,17 @@ type Service struct {
 	// Standard provides logging and the other shared service functionality.
 	standard.Standard
 
-	// client holds the injected HTTP client and the default clients. A send
-	// that skips certificate verification uses the insecure default client.
-	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
-
 	// Config holds the server, the token, and the message options. It is nil
 	// unless the last Initialize read its URL without error.
 	Config *Config
+
+	// client holds the injected HTTP client and the default clients. A send
+	// that skips certificate verification uses the insecure default client.
+	client httpclient.Holder
 	// pkr reads and writes the config props by their query keys.
 	pkr format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 }
 
 // Gotify priorities that message levels map to, one from each band of the
@@ -224,7 +224,7 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 		return config, nil, err
 	}
 
-	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
+	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(s.Config, params))
 
 	// The extras param fills the payload instead of the config.
 	if err := format.ApplyParams(&s.pkr, &config, params, extrasKey); err != nil {

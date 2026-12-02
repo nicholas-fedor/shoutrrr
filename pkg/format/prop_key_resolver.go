@@ -1,16 +1,13 @@
 package format
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
-	"sync"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -23,58 +20,22 @@ type configPointer[T any] interface {
 }
 
 // PropKeyResolver implements the ConfigQueryResolver interface for services that uses key tags for query props.
+//
+// The zero value knows no keys. Its methods that take a config read the keys
+// from the config's type.
 type PropKeyResolver struct {
-	// keyFields maps each key and deprecated key, in lower case, to the field
-	// it sets. A key that another key replaces maps to the replacement's field.
-	keyFields map[string]*FieldInfo
-	// replacedKeys maps each key that another key replaces, in lower case, to
-	// its own field, whose mapping turns the key's values into the
-	// replacement's. It is nil for a config without replaced keys.
-	replacedKeys map[string]*FieldInfo
-	// replacedFields maps the name of each field whose key replaces other
-	// keys to the fields whose keys it replaces. It is nil for a config
-	// without replaced keys.
-	replacedFields map[string][]*FieldInfo
-	// deprecatedKeys maps each deprecated key to the primary key of its field.
-	deprecatedKeys map[string]string
-	// usedDeprecatedKeys holds the deprecated keys that Set has received.
-	usedDeprecatedKeys map[string]bool
+	// tables holds the keys and defaults of the config's type. It is nil in a
+	// resolver not made by NewPropKeyResolver.
+	tables *keyTables
+	// usedDeprecatedKeys maps each deprecated key that Set has received to the
+	// primary key that replaces it. It is nil until Set or Bind makes it.
+	usedDeprecatedKeys map[string]string
 	// primarySetFields holds the names of the fields that Set has set through
-	// a key that is not deprecated, so a deprecated key no longer overrides them.
+	// a key that is not deprecated. A deprecated key does not override these
+	// fields. It is nil until Set or Bind makes it.
 	primarySetFields map[string]bool
-	// defaults holds the config's default values, built on first use and
-	// shared with the resolvers that Bind returns. It is nil in a resolver not
-	// made by NewPropKeyResolver, which builds the defaults on each use instead.
-	defaults *configDefaults
 	// confValue is the config the resolver reads and sets.
 	confValue reflect.Value
-	// keys lists every key and deprecated key in lower case, sorted.
-	keys []string
-	// fields lists each keyed field once, sorted by field name.
-	fields []*FieldInfo
-}
-
-// configDefaults is a config holding the default value of each keyed field.
-//
-// It is built once and only read afterwards, so concurrent sends can share it.
-type configDefaults struct {
-	// err is the parse error of the first field, by field name, whose default
-	// tag does not parse.
-	err error
-	// invalid holds the names of the fields whose default tag does not parse.
-	// Such a field never holds its default, as its default cannot be compared.
-	invalid map[string]bool
-	// value is the config struct, with each keyed field set to its default and
-	// a field without a default tag left at its zero value.
-	value reflect.Value
-	// copied lists the fields whose default is copied from value.
-	copied []*FieldInfo
-	// parsed lists the fields whose default holds a list, map, or other
-	// reference. Their default is parsed again for each config, so no config
-	// shares memory with value.
-	parsed []*FieldInfo
-	// once builds the defaults on first use.
-	once sync.Once
 }
 
 // Errors returned when config props are read or set.
@@ -95,7 +56,8 @@ var (
 // matches in any case. The key that a field's `replacedby` tag names replaces
 // the field's keys and deprecated keys, which count as its deprecated keys and
 // set its field. Keys whose `replacedby` tag names no usable replacement are
-// left out, and [SyncDeprecatedFields] reports the tag.
+// left out, and [SyncDeprecatedFields] reports the tag. A resolver for a nil
+// config, or a nil pointer, knows no keys.
 //
 // Parameters:
 //   - config: the config to resolve keys for, which the resolver is bound to.
@@ -103,103 +65,13 @@ var (
 // Returns:
 //   - PropKeyResolver: the resolver.
 func NewPropKeyResolver(config types.ServiceConfig) PropKeyResolver {
-	configNode := GetConfigFormat(config)
-	items := configNode.Items
-
-	keyFields := make(map[string]*FieldInfo, len(items))
-	deprecatedKeys := map[string]string{}
-	keys := make([]string, 0, len(items))
-	fields := make([]*FieldInfo, 0, len(items))
-
-	var replaced []*FieldInfo
-
-	for _, item := range items {
-		field := *item.Field()
-		if len(field.Keys) == 0 {
-			continue // Skip fields without explicit 'key' tags
-		}
-
-		// A replaced field is listed for its default. Its keys set the field of
-		// the key that replaces them, so they are added once every field is read.
-		if field.replacedBy != "" {
-			replaced = append(replaced, &field)
-			fields = append(fields, &field)
-
-			continue
-		}
-
-		keyCount := len(keys)
-
-		for _, key := range field.Keys {
-			key = strings.ToLower(key)
-			if key != "" {
-				keys = append(keys, key)
-				keyFields[key] = &field
-			}
-		}
-
-		for _, key := range field.DeprecatedKeys {
-			if key != "" {
-				keys = append(keys, key)
-				keyFields[key] = &field
-				deprecatedKeys[key] = field.Keys[0]
-			}
-		}
-
-		// A field whose keys are all empty, as from key:"", has no key to set.
-		if len(keys) > keyCount {
-			fields = append(fields, &field)
-		}
-	}
-
-	var (
-		replacedKeys   map[string]*FieldInfo
-		replacedFields map[string][]*FieldInfo
-	)
-
-	for _, field := range replaced {
-		replacement := keyFields[field.replacedBy]
-		if replacement == nil || !replacement.replaces(field) {
-			continue
-		}
-
-		if replacedKeys == nil {
-			replacedKeys = map[string]*FieldInfo{}
-			replacedFields = map[string][]*FieldInfo{}
-		}
-
-		replacedFields[replacement.Name] = append(replacedFields[replacement.Name], field)
-
-		for _, fieldKeys := range [][]string{field.Keys, field.DeprecatedKeys} {
-			for _, key := range fieldKeys {
-				if key != "" {
-					keys = append(keys, key)
-					keyFields[key] = replacement
-					replacedKeys[key] = field
-					deprecatedKeys[key] = replacement.Keys[0]
-				}
-			}
-		}
-	}
-
-	sort.Strings(keys)
-
-	confValue := reflect.ValueOf(config)
-	if confValue.Kind() == reflect.Pointer {
-		confValue = confValue.Elem()
-	}
+	confValue := configValue(config)
 
 	return PropKeyResolver{
-		keyFields:          keyFields,
-		replacedKeys:       replacedKeys,
-		replacedFields:     replacedFields,
+		tables:             boundKeyTables(confValue),
+		usedDeprecatedKeys: nil,
+		primarySetFields:   nil,
 		confValue:          confValue,
-		deprecatedKeys:     deprecatedKeys,
-		usedDeprecatedKeys: map[string]bool{},
-		primarySetFields:   map[string]bool{},
-		keys:               keys,
-		fields:             fields,
-		defaults:           &configDefaults{err: nil, invalid: nil, value: reflect.Value{}, copied: nil, parsed: nil, once: sync.Once{}},
 	}
 }
 
@@ -229,7 +101,9 @@ func GetConfigQueryResolver(config types.ServiceConfig) types.ConfigQueryResolve
 //
 // The config must have the same type as the one the resolver was made for. The
 // copy shares the record of deprecated keys and of the fields set through
-// other keys with the original, and the config's defaults.
+// other keys with the original, so Bind, like [PropKeyResolver.Set], must not
+// run concurrently with another call that changes the resolver. A copy bound
+// to a nil config, or a nil pointer, knows no keys.
 //
 // Parameters:
 //   - config: the config to bind.
@@ -237,8 +111,12 @@ func GetConfigQueryResolver(config types.ServiceConfig) types.ConfigQueryResolve
 // Returns:
 //   - PropKeyResolver: the bound copy.
 func (pkr *PropKeyResolver) Bind(config types.ServiceConfig) PropKeyResolver {
+	// The records are made here, so the copy and the original share them.
+	pkr.makeRecords()
+
 	bound := *pkr
 	bound.confValue = configValue(config)
+	bound.tables = boundKeyTables(bound.confValue)
 
 	return bound
 }
@@ -255,7 +133,7 @@ func (pkr *PropKeyResolver) DeprecatedKeys() []Deprecation {
 	used := make([]Deprecation, 0, len(pkr.usedDeprecatedKeys))
 
 	for _, key := range slices.Sorted(maps.Keys(pkr.usedDeprecatedKeys)) {
-		used = append(used, Deprecation{Name: key, Replacement: pkr.deprecatedKeys[key]})
+		used = append(used, Deprecation{Name: key, Replacement: pkr.usedDeprecatedKeys[key]})
 	}
 
 	return used
@@ -266,14 +144,21 @@ func (pkr *PropKeyResolver) DeprecatedKeys() []Deprecation {
 // It only reads the resolver, so concurrent sends can call it.
 //
 // Parameters:
+//   - config: the config for this send, or the stored config it is copied
+//     from.
 //   - params: the send params, or nil.
 //
 // Returns:
 //   - []Deprecation: the deprecated keys in lower case with their primary
 //     keys, sorted by key.
-func (pkr *PropKeyResolver) DeprecatedParams(params *types.Params) []Deprecation {
+func (pkr *PropKeyResolver) DeprecatedParams(config types.ServiceConfig, params *types.Params) []Deprecation {
 	deprecations := []Deprecation{}
-	if params == nil || len(pkr.deprecatedKeys) == 0 {
+	if params == nil || len(*params) == 0 {
+		return deprecations
+	}
+
+	deprecatedKeys := pkr.tablesFor(config).deprecatedKeys
+	if len(deprecatedKeys) == 0 {
 		return deprecations
 	}
 
@@ -282,7 +167,7 @@ func (pkr *PropKeyResolver) DeprecatedParams(params *types.Params) []Deprecation
 	for key := range *params {
 		name := strings.ToLower(key)
 
-		replacement, deprecated := pkr.deprecatedKeys[name]
+		replacement, deprecated := deprecatedKeys[name]
 		if !deprecated || slices.ContainsFunc(deprecations, func(d Deprecation) bool { return d.Name == name }) {
 			continue
 		}
@@ -308,7 +193,7 @@ func (pkr *PropKeyResolver) DeprecatedParams(params *types.Params) []Deprecation
 //   - error: [ErrInvalidConfigKey] for an unknown key, or the formatting
 //     error, or nil.
 func (pkr *PropKeyResolver) Get(key string) (string, error) {
-	if field, found := pkr.keyFields[strings.ToLower(key)]; found {
+	if field, found := pkr.tablesFor(nil).keyFields[strings.ToLower(key)]; found {
 		return GetConfigFieldString(syncedCopy(pkr.confValue), field)
 	}
 
@@ -334,16 +219,16 @@ func (pkr *PropKeyResolver) Get(key string) (string, error) {
 // Returns:
 //   - bool: whether the property keeps its default, or false for an unknown key.
 func (pkr *PropKeyResolver) KeepsDefault(config types.ServiceConfig, params *types.Params, key string) bool {
-	resolver := pkr.forConfig(config)
+	tables := pkr.tablesFor(config)
 
-	field, found := resolver.keyFields[strings.ToLower(key)]
+	field, found := tables.keyFields[strings.ToLower(key)]
 	if !found || urlKeysOf(config).has(field.Name) {
 		return false
 	}
 
 	if params != nil {
 		for paramKey := range *params {
-			if paramField, isField := resolver.keyFields[strings.ToLower(paramKey)]; isField && paramField.Name == field.Name {
+			if paramField, isField := tables.keyFields[strings.ToLower(paramKey)]; isField && paramField.Name == field.Name {
 				return false
 			}
 		}
@@ -351,7 +236,7 @@ func (pkr *PropKeyResolver) KeepsDefault(config types.ServiceConfig, params *typ
 
 	value, err := GetConfigFieldString(configValue(config), field)
 
-	return err == nil && resolver.fieldIsDefault(field, value)
+	return err == nil && tables.fieldIsDefault(field, value)
 }
 
 // KeyIsPrimary returns whether the key is the primary (and not an alias or a
@@ -365,7 +250,7 @@ func (pkr *PropKeyResolver) KeepsDefault(config types.ServiceConfig, params *typ
 func (pkr *PropKeyResolver) KeyIsPrimary(key string) bool {
 	key = strings.ToLower(key)
 
-	field, found := pkr.keyFields[key]
+	field, found := pkr.tablesFor(nil).keyFields[key]
 
 	return found && field.Keys[0] == key
 }
@@ -373,10 +258,10 @@ func (pkr *PropKeyResolver) KeyIsPrimary(key string) bool {
 // QueryFields returns a list of tagged keys.
 //
 // Returns:
-//   - []string: every key and deprecated key in lower case, sorted. The
-//     slice is the resolver's own, so callers must not change it.
+//   - []string: every key and deprecated key in lower case, sorted, in a new
+//     slice.
 func (pkr *PropKeyResolver) QueryFields() []string {
-	return pkr.keys
+	return slices.Clone(pkr.tablesFor(nil).keys)
 }
 
 // Set sets the value of its bound struct's property, tagged with the corresponding key.
@@ -399,21 +284,26 @@ func (pkr *PropKeyResolver) QueryFields() []string {
 //     not list, or the value's parse error.
 func (pkr *PropKeyResolver) Set(key, value string) error {
 	key = strings.ToLower(key)
-	field, found := pkr.keyFields[key]
-	_, deprecated := pkr.deprecatedKeys[key]
+	tables := pkr.tablesFor(nil)
+	field := tables.keyFields[key]
+	replacement, deprecated := tables.deprecatedKeys[key]
 
 	target := pkr.confValue
-	if found && deprecated && pkr.primarySetFields[field.Name] {
+	if deprecated && pkr.primarySetFields[field.Name] {
 		// The value is still parsed, into a scratch config, to report errors.
 		target = reflect.New(pkr.confValue.Type()).Elem()
 	}
 
-	if err := pkr.set(target, key, value); err != nil {
+	if err := tables.set(target, key, value); err != nil {
 		return err
 	}
 
-	if found {
-		pkr.recordSet(key, field.Name, deprecated)
+	pkr.makeRecords()
+
+	if deprecated {
+		pkr.usedDeprecatedKeys[key] = replacement
+	} else {
+		pkr.primarySetFields[field.Name] = true
 	}
 
 	return nil
@@ -434,20 +324,25 @@ func (pkr *PropKeyResolver) Set(key, value string) error {
 //     error from parsing a list, map, or other reference default again, or
 //     nil.
 func (pkr *PropKeyResolver) SetDefaultProps(config types.ServiceConfig) error {
-	// A resolver without a bound config has no keyed fields.
-	if !pkr.confValue.IsValid() {
+	tables := pkr.tablesFor(config)
+	if len(tables.fields) == 0 {
 		return nil
 	}
 
-	defaults := pkr.defaultConfig()
+	// A nil pointer has no fields to set.
 	confValue := pkr.configValueOrInternal(config)
+	if !confValue.IsValid() {
+		return nil
+	}
+
+	defaults := &tables.defaults
 	copied, parsed := defaults.copied, defaults.parsed
 
 	// The cached defaults copy only into a config of their own type. A config
 	// of another type can give a field of the same name another type, so each
 	// of its defaults is set by name from the tag instead.
 	if confValue.Type() != defaults.value.Type() {
-		copied, parsed = nil, pkr.fields
+		copied, parsed = nil, tables.fields
 	}
 
 	for _, field := range copied {
@@ -518,43 +413,7 @@ func (pkr *PropKeyResolver) UpdateConfigFromParams(
 		keys = append(keys, key)
 	}
 
-	return pkr.forConfig(config).applyParams(config, *params, keys, payloadKeys)
-}
-
-// applyParams updates a config from the send params under keys, as
-// [PropKeyResolver.UpdateConfigFromParams] describes.
-//
-// Parameters:
-//   - config: the config to update, or nil for the resolver's own config.
-//   - params: the send params.
-//   - keys: the keys of params to apply. The function reorders them.
-//   - payloadKeys: the param keys that fill the payload instead of the config.
-//
-// Returns:
-//   - error: an error wrapping [ErrConflictingKeys] for one key in two
-//     spellings, or the first unknown key or value error. The error names
-//     its key.
-func (pkr *PropKeyResolver) applyParams(
-	config types.ServiceConfig,
-	params types.Params,
-	keys, payloadKeys []string,
-) error {
-	confValue := pkr.configValueOrInternal(config)
-
-	slices.Sort(keys)
-
-	var first func(string) bool
-	if len(pkr.deprecatedKeys) > 0 {
-		first = pkr.isDeprecated
-	}
-
-	return applyKeys(keys, pkr.keys, paramKeySource, first, func(key, lower string) error {
-		if pkr.isUndeclaredReserved(lower) || slices.Contains(payloadKeys, key) {
-			return nil
-		}
-
-		return pkr.set(confValue, lower, params[key])
-	})
+	return pkr.tablesFor(config).applyParams(pkr.configValueOrInternal(config), *params, keys, payloadKeys)
 }
 
 // boundURLKeys returns the record of the bound config.
@@ -585,193 +444,35 @@ func (pkr *PropKeyResolver) configValueOrInternal(config types.ServiceConfig) re
 	return pkr.confValue
 }
 
-// defaultConfig returns the config's defaults, building them on first use.
-//
-// A resolver not made by [NewPropKeyResolver] has no shared defaults, so it
-// builds them on each call.
-//
-// Returns:
-//   - *configDefaults: the defaults of the resolver's config type.
-func (pkr *PropKeyResolver) defaultConfig() *configDefaults {
-	if pkr.defaults == nil {
-		defaults := &configDefaults{err: nil, invalid: nil, value: reflect.Value{}, copied: nil, parsed: nil, once: sync.Once{}}
-		defaults.build(pkr.confValue.Type(), pkr.fields)
-
-		return defaults
+// makeRecords makes the record maps of a resolver that has none.
+func (pkr *PropKeyResolver) makeRecords() {
+	if pkr.usedDeprecatedKeys == nil {
+		pkr.usedDeprecatedKeys = map[string]string{}
+		pkr.primarySetFields = map[string]bool{}
 	}
-
-	pkr.defaults.once.Do(func() { pkr.defaults.build(pkr.confValue.Type(), pkr.fields) })
-
-	return pkr.defaults
 }
 
-// fieldIsDefault reports whether a formatted value is the default of a field.
+// tablesFor returns the key tables to read or update config with.
 //
-// The value matches the default as written in its tag, or as the formatter
-// prints it, so a bool default of "yes" matches "Yes" and an enum default of
-// "high" matches "High". A field without a default tag, or with an empty one,
-// defaults to its zero value, as [PropKeyResolver.SetDefaultProps] sets it, so
-// "0" and "No" match it.
-//
-// Parameters:
-//   - field: the field to check.
-//   - value: the formatted value.
-//
-// Returns:
-//   - bool: whether value is the field's default.
-func (pkr *PropKeyResolver) fieldIsDefault(field *FieldInfo, value string) bool {
-	if field.DefaultValue == value {
-		return true
-	}
-
-	// A resolver without a bound config has no type to format the default with.
-	if !pkr.confValue.IsValid() {
-		return false
-	}
-
-	defaults := pkr.defaultConfig()
-	if defaults.invalid[field.Name] {
-		return false
-	}
-
-	formatted, err := GetConfigFieldString(defaults.value, field)
-
-	return err == nil && formatted == value
-}
-
-// forConfig returns the resolver that knows the keys of config.
-//
-// It is the resolver itself when [NewPropKeyResolver] made it. Otherwise the
-// resolver knows no keys, so a new resolver for config's type is returned. A
-// config whose fields cannot be set, such as nil, a nil pointer, or a struct
-// passed by value, gets the resolver itself, so every key stays unknown.
+// They are the resolver's own when [NewPropKeyResolver] made it. Otherwise
+// they are the tables of config's type. A config whose fields cannot be set,
+// such as nil, a nil pointer, or a struct passed by value, gets tables that
+// know no keys.
 //
 // Parameters:
 //   - config: the config to read or update, or nil for the resolver's own
 //     config.
 //
 // Returns:
-//   - *PropKeyResolver: the resolver to read or update config with.
-func (pkr *PropKeyResolver) forConfig(config types.ServiceConfig) *PropKeyResolver {
-	if pkr.keyFields != nil || !configValue(config).CanSet() {
-		return pkr
+//   - *keyTables: the tables.
+func (pkr *PropKeyResolver) tablesFor(config types.ServiceConfig) *keyTables {
+	// Kept small so it inlines, since every send of an initialized service
+	// takes this branch.
+	if pkr.tables != nil {
+		return pkr.tables
 	}
 
-	resolver := NewPropKeyResolver(config)
-
-	return &resolver
-}
-
-// isDeprecated reports whether a key is a deprecated key.
-//
-// Parameters:
-//   - lower: the key in lower case.
-//
-// Returns:
-//   - bool: true for a deprecated key.
-func (pkr *PropKeyResolver) isDeprecated(lower string) bool {
-	_, found := pkr.deprecatedKeys[lower]
-
-	return found
-}
-
-// isUndeclaredReserved reports whether key is a reserved param that the config does
-// not declare.
-//
-// Parameters:
-//   - key: the param key in lower case.
-//
-// Returns:
-//   - bool: true when the param should be skipped.
-func (pkr *PropKeyResolver) isUndeclaredReserved(key string) bool {
-	if _, declared := pkr.keyFields[key]; declared {
-		return false
-	}
-
-	switch key {
-	case types.TitleKey, types.MessageKey, types.LevelKey:
-		return true
-	default:
-		return false
-	}
-}
-
-// recordSet records a property set by [PropKeyResolver.Set], allocating the
-// maps of a zero-value resolver.
-//
-// Parameters:
-//   - key: the property key in lower case.
-//   - fieldName: the name of the field the key sets.
-//   - deprecated: whether key is a deprecated key.
-func (pkr *PropKeyResolver) recordSet(key, fieldName string, deprecated bool) {
-	if !deprecated {
-		if pkr.primarySetFields == nil {
-			pkr.primarySetFields = map[string]bool{}
-		}
-
-		pkr.primarySetFields[fieldName] = true
-
-		return
-	}
-
-	if pkr.usedDeprecatedKeys == nil {
-		pkr.usedDeprecatedKeys = map[string]bool{}
-	}
-
-	pkr.usedDeprecatedKeys[key] = true
-}
-
-// set sets the value of a target struct tagged with the corresponding key.
-//
-// A key that another key replaces sets the replacement's field to its mapped
-// value. The fields whose keys the set field's key replaces are reset to their
-// defaults.
-//
-// Parameters:
-//   - target: the config struct value to set.
-//   - key: the property key in lower case.
-//   - value: the formatted property value.
-//
-// Returns:
-//   - error: an error wrapping [ErrInvalidConfigKey] that lists the valid
-//     keys, an error wrapping [ErrInvalidValueForType], or the value's parse
-//     error, or nil.
-func (pkr *PropKeyResolver) set(target reflect.Value, key, value string) error {
-	field, found := pkr.keyFields[key]
-	if !found {
-		return fmt.Errorf("%w: %v (valid keys: %v)", ErrInvalidConfigKey, key, pkr.keys)
-	}
-
-	if replaced, isReplaced := pkr.replacedKeys[key]; isReplaced {
-		mapped, err := replaced.replacedValue(value)
-		if err != nil {
-			return err
-		}
-
-		value = mapped
-	}
-
-	valid, err := SetConfigField(target, field, value)
-	if !valid && err == nil {
-		return ErrInvalidValueForType
-	}
-
-	if err != nil {
-		return err
-	}
-
-	for _, replaced := range pkr.replacedFields[field.Name] {
-		if replaced.DefaultValue == "" {
-			replaced.value(target).SetZero()
-
-			continue
-		}
-
-		// A default that does not parse is reported by SetDefaultProps.
-		_, _ = SetConfigField(target, replaced, replaced.DefaultValue) //nolint:errcheck // SetDefaultProps reports it.
-	}
-
-	return nil
+	return settableKeyTables(config)
 }
 
 // writeQuery writes the props of the bound config into a query, each under
@@ -786,7 +487,9 @@ func (pkr *PropKeyResolver) writeQuery(query url.Values) {
 	record := pkr.boundURLKeys()
 	confValue := syncedCopy(pkr.confValue)
 
-	for _, field := range pkr.fields {
+	tables := pkr.tablesFor(nil)
+
+	for _, field := range tables.fields {
 		// A field with only deprecated keys has no key to write, and the keys
 		// of a replaced field are deprecated.
 		key := field.Keys[0]
@@ -801,49 +504,11 @@ func (pkr *PropKeyResolver) writeQuery(query url.Values) {
 
 		// The level param fills a level-mapped key only while the URL leaves it
 		// out, so a default the URL named stays in the URL.
-		if pkr.fieldIsDefault(field, value) && (!field.levelMapped || !record.has(field.Name)) {
+		if tables.fieldIsDefault(field, value) && (!field.levelMapped || !record.has(field.Name)) {
 			continue
 		}
 
 		query.Set(key, value)
-	}
-}
-
-// build sets each keyed field of a new config of configType to its default.
-//
-// A field without a default tag, or with an empty one, keeps its zero value. A
-// field whose default tag does not parse is recorded as invalid, and the first
-// one's parse error is kept. Each valid field is listed as copied or parsed by
-// whether its default can be copied without sharing memory.
-//
-// Parameters:
-//   - configType: the config struct type.
-//   - fields: the keyed fields of the config, each once, sorted by field name.
-func (d *configDefaults) build(configType reflect.Type, fields []*FieldInfo) {
-	d.value = reflect.New(configType).Elem()
-	d.invalid = map[string]bool{}
-
-	for _, field := range fields {
-		if field.DefaultValue == "" {
-			d.copied = append(d.copied, field)
-
-			continue
-		}
-
-		valid, err := SetConfigField(d.value, field, field.DefaultValue)
-		if err == nil && !valid {
-			err = ErrInvalidValueForType
-		}
-
-		switch {
-		case err != nil:
-			d.invalid[field.Name] = true
-			d.err = cmp.Or(d.err, err)
-		case isScalarKind(field.Type.Kind()):
-			d.copied = append(d.copied, field)
-		default:
-			d.parsed = append(d.parsed, field)
-		}
 	}
 }
 
@@ -869,7 +534,7 @@ func ApplyKnownParams[T any, Ptr configPointer[T]](pkr *PropKeyResolver, config 
 	}
 
 	return applyToCopy(config, func(target Ptr) error {
-		resolver := pkr.forConfig(target)
+		tables := pkr.tablesFor(target)
 
 		// Keys that are not config keys cannot hold one key in two spellings,
 		// so leaving them out first changes nothing but the work done. Up to
@@ -879,12 +544,12 @@ func ApplyKnownParams[T any, Ptr configPointer[T]](pkr *PropKeyResolver, config 
 		keys := buf[:0]
 
 		for key := range *params {
-			if _, found := resolver.keyFields[strings.ToLower(key)]; found {
+			if _, found := tables.keyFields[strings.ToLower(key)]; found {
 				keys = append(keys, key)
 			}
 		}
 
-		return resolver.applyParams(target, *params, keys, nil)
+		return tables.applyParams(configValue(target), *params, keys, nil)
 	})
 }
 

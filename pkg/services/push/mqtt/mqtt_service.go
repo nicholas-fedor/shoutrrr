@@ -52,14 +52,14 @@ type Service struct {
 	connectionSends *sync.WaitGroup
 	// idleTimer tears down a connection the service created once it is idle.
 	idleTimer *time.Timer
+	// pkr resolves property keys for configuration updates from URL parameters.
+	pkr format.PropKeyResolver
 	// clientID is the client ID of the connections whose config names none.
 	// It is chosen when the first such connection opens, and Initialize
 	// clears it. clientMutex guards it.
 	clientID string
 	// warnings logs each warning about the service's settings once.
 	warnings logging.Once
-	// pkr resolves property keys for configuration updates from URL parameters.
-	pkr format.PropKeyResolver
 	// activeSends counts the sends in progress, which keeps the idle timer stopped.
 	activeSends int
 	// idleGeneration identifies the current idle period, so a timer that fires
@@ -253,7 +253,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(params))
+	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(s.Config, params))
 
 	// Apply any runtime parameter overrides to this send's configuration
 	if err := format.ApplyParams(&s.pkr, &config, params); err != nil {

@@ -41,10 +41,10 @@ type Service struct {
 	// client holds the injected HTTP client and the default client for OAuth2
 	// token requests.
 	client httpclient.Holder
-	// warnings logs each warning about the service's settings once.
-	warnings logging.Once
 	// propKeyResolver applies URL and send-parameter overrides to [Config].
 	propKeyResolver format.PropKeyResolver
+	// warnings logs each warning about the service's settings once.
+	warnings logging.Once
 	// tokenMu guards tokens and refreshes. It is not held during token
 	// requests.
 	tokenMu sync.Mutex
