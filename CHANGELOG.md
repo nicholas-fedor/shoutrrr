@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Remove the unused ErrorBody function by @nicholas-fedor in [#2422](https://github.com/nicholas-fedor/shoutrrr/pull/2422)
 - Unexport the generator's polling settings by @nicholas-fedor in [#2417](https://github.com/nicholas-fedor/shoutrrr/pull/2417)
 - Set Basic auth with SetBasicAuth by @nicholas-fedor in [#2413](https://github.com/nicholas-fedor/shoutrrr/pull/2413)
 - Derive each send's budget from its item budget by @nicholas-fedor in [#2383](https://github.com/nicholas-fedor/shoutrrr/pull/2383)
@@ -49,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update github.com/gorilla/websocket digest to e064f32 by @renovate[bot] in [#2420](https://github.com/nicholas-fedor/shoutrrr/pull/2420)
 - Require the gorilla/websocket commit that fixes GO-2026-6278 by @nicholas-fedor in [#2419](https://github.com/nicholas-fedor/shoutrrr/pull/2419)
 - Update step-security/harden-runner action to v2.24.0 by @renovate[bot] in [#2405](https://github.com/nicholas-fedor/shoutrrr/pull/2405)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to c9919da by @renovate[bot] in [#2404](https://github.com/nicholas-fedor/shoutrrr/pull/2404)
