@@ -55,8 +55,8 @@ var (
 // The resolver knows the fields with a `key` tag. Each key and deprecated key
 // matches in any case. The key that a field's `replacedby` tag names replaces
 // the field's keys and deprecated keys, which count as its deprecated keys and
-// set its field. Keys whose `replacedby` tag names no usable replacement are
-// left out, and [SyncDeprecatedFields] reports the tag. A resolver for a nil
+// set its field. When [SyncDeprecatedFields] rejects a deprecated tag of the
+// config's type, the resolver knows no replaced keys. A resolver for a nil
 // config, or a nil pointer, knows no keys.
 //
 // Parameters:
@@ -193,8 +193,9 @@ func (pkr *PropKeyResolver) DeprecatedParams(config types.ServiceConfig, params 
 //   - error: [ErrInvalidConfigKey] for an unknown key, or the formatting
 //     error, or nil.
 func (pkr *PropKeyResolver) Get(key string) (string, error) {
-	if field, found := pkr.tablesFor(nil).keyFields[strings.ToLower(key)]; found {
-		return GetConfigFieldString(syncedCopy(pkr.confValue), field)
+	tables := pkr.tablesFor(nil)
+	if field, found := tables.keyFields[strings.ToLower(key)]; found {
+		return GetConfigFieldString(tables.pairs.syncedCopy(pkr.confValue), field)
 	}
 
 	return "", fmt.Errorf("%w: %v", ErrInvalidConfigKey, key)
@@ -485,9 +486,8 @@ func (pkr *PropKeyResolver) tablesFor(config types.ServiceConfig) *keyTables {
 //   - query: the query to write into.
 func (pkr *PropKeyResolver) writeQuery(query url.Values) {
 	record := pkr.boundURLKeys()
-	confValue := syncedCopy(pkr.confValue)
-
 	tables := pkr.tablesFor(nil)
+	confValue := tables.pairs.syncedCopy(pkr.confValue)
 
 	for _, field := range tables.fields {
 		// A field with only deprecated keys has no key to write, and the keys

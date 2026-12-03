@@ -111,48 +111,24 @@ func TestGetStructFieldInfoDeprecated(t *testing.T) {
 	assert.Nil(t, fields[1].DeprecatedKeys)
 }
 
-// TestGetStructFieldInfoReplaced verifies that a field's replacement key and
-// value mapping are read from its tags. A malformed mapping accepts no value,
-// so a key with one never sets its replacement.
+// TestGetStructFieldInfoReplaced verifies that a field's replacement key is
+// read from its tag, and that any `replacedby` tag, even an empty one, marks
+// the field as replaced.
 func TestGetStructFieldInfoReplaced(t *testing.T) {
 	t.Parallel()
 
 	fields := getStructFieldInfo(reflect.TypeFor[replacedConfig](), nil)
 	require.Len(t, fields, 4)
 
-	scheme, label := fields[0], fields[2]
-	assert.Equal(t, "disabletls", scheme.replacedBy)
-	assert.Equal(t, []valueReplacement{{from: "http", to: "yes"}, {from: "https", to: "no"}}, scheme.replacedValues)
-	assert.Equal(t, "name", label.replacedBy)
-	assert.Nil(t, label.replacedValues)
+	assert.Equal(t, "disabletls", fields[0].replacedBy)
+	assert.Equal(t, "name", fields[2].replacedBy)
 	assert.Empty(t, fields[1].replacedBy)
+	assert.Equal(t, []bool{true, false, true, false}, []bool{fields[0].replaced, fields[1].replaced, fields[2].replaced, fields[3].replaced})
 
-	malformed := getStructFieldInfo(reflect.TypeFor[malformedReplacedValuesConfig](), nil)
-	_, err := malformed[0].replacedValue("on")
-	require.ErrorIs(t, err, ErrInvalidValueForType)
-}
-
-// TestFieldInfoReplacedValue verifies that a value maps in any case onto its
-// replacement, that a value the mapping does not list fails naming the
-// accepted values, and that a field without a mapping passes values as
-// written.
-func TestFieldInfoReplacedValue(t *testing.T) {
-	t.Parallel()
-
-	fields := getStructFieldInfo(reflect.TypeFor[replacedConfig](), nil)
-	scheme, label := fields[0], fields[2]
-
-	mapped, err := scheme.replacedValue("HTTP")
-	require.NoError(t, err)
-	assert.Equal(t, "yes", mapped)
-
-	_, err = scheme.replacedValue("httpſ")
-	require.ErrorIs(t, err, ErrInvalidValueForType)
-	require.ErrorContains(t, err, "(accepted: http, https)")
-
-	mapped, err = label.replacedValue("As Written")
-	require.NoError(t, err)
-	assert.Equal(t, "As Written", mapped)
+	empty := getStructFieldInfo(reflect.TypeFor[emptyReplacedByConfig](), nil)
+	require.Len(t, empty, 2)
+	assert.True(t, empty[0].replaced, "an empty replacedby tag still marks the field as replaced")
+	assert.False(t, empty[1].replaced)
 }
 
 // TestGetStructFieldInfoSensitive verifies that only a `sensitive:"true"` tag

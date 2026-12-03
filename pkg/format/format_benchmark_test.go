@@ -168,12 +168,13 @@ func BenchmarkDeprecatedParams(b *testing.B) {
 	}
 }
 
-// BenchmarkSyncDeprecatedFields measures copying the deprecated fields of a
-// config into their replacements, as Gotify, MQTT, and ntfy do on each send
-// and each GetURL. Each sync runs on a fresh copy of the config, as a send
-// does, so a set deprecated field is copied into its replacement every time.
-// The usual config sets no deprecated field.
-func BenchmarkSyncDeprecatedFields(b *testing.B) {
+// BenchmarkDeprecatedFieldSync measures copying the deprecated fields of a
+// config into their replacements, through SyncDeprecatedFields and through
+// ApplyDeprecatedFields as Bark, Gotify, MQTT, and ntfy do on each send. Each
+// run starts from a fresh copy of the config, as a send does, so a set
+// deprecated field is copied into its replacement every time. The usual config
+// sets no deprecated field.
+func BenchmarkDeprecatedFieldSync(b *testing.B) {
 	// cases lists ntfy configs without and with a deprecated field set, with
 	// the replacement each sync should leave.
 	cases := []struct {
@@ -192,32 +193,43 @@ func BenchmarkSyncDeprecatedFields(b *testing.B) {
 		},
 	}
 
-	for i := range cases {
-		tc := &cases[i]
+	// syncs lists the two ways a config's deprecated fields are synced.
+	syncs := []struct {
+		sync func(config *ntfy.Config) ([]format.Deprecation, error)
+		name string
+	}{
+		{name: "sync", sync: func(config *ntfy.Config) ([]format.Deprecation, error) { return format.SyncDeprecatedFields(config) }},
+		{name: "apply", sync: format.ApplyDeprecatedFields[ntfy.Config]},
+	}
 
-		b.Run(tc.name, func(b *testing.B) {
-			config := new(tc.config)
+	for _, sync := range syncs {
+		for i := range cases {
+			tc := &cases[i]
 
-			used, err := format.SyncDeprecatedFields(config)
-			if err != nil {
-				b.Fatal(err)
-			}
+			b.Run(sync.name+"/"+tc.name, func(b *testing.B) {
+				config := new(tc.config)
 
-			if len(used) != tc.used {
-				b.Fatalf("%d deprecated fields reported, want %d", len(used), tc.used)
-			}
+				used, err := sync.sync(config)
+				if err != nil {
+					b.Fatal(err)
+				}
 
-			if config.SkipTLSVerify != tc.skipVerify {
-				b.Fatalf("SkipTLSVerify is %t after the sync, want %t", config.SkipTLSVerify, tc.skipVerify)
-			}
+				if len(used) != tc.used {
+					b.Fatalf("%d deprecated fields reported, want %d", len(used), tc.used)
+				}
 
-			b.ReportAllocs()
+				if config.SkipTLSVerify != tc.skipVerify {
+					b.Fatalf("SkipTLSVerify is %t after the sync, want %t", config.SkipTLSVerify, tc.skipVerify)
+				}
 
-			for b.Loop() {
-				*config = tc.config
-				_, _ = format.SyncDeprecatedFields(config)
-			}
-		})
+				b.ReportAllocs()
+
+				for b.Loop() {
+					*config = tc.config
+					_, _ = sync.sync(config)
+				}
+			})
+		}
 	}
 }
 
