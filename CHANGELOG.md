@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Require the gorilla/websocket commit that fixes GO-2026-6278 by @nicholas-fedor in [#2419](https://github.com/nicholas-fedor/shoutrrr/pull/2419)
 - Update step-security/harden-runner action to v2.24.0 by @renovate[bot] in [#2405](https://github.com/nicholas-fedor/shoutrrr/pull/2405)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to c9919da by @renovate[bot] in [#2404](https://github.com/nicholas-fedor/shoutrrr/pull/2404)
 - Remove import bans forbidigo cannot match by @nicholas-fedor in [#2393](https://github.com/nicholas-fedor/shoutrrr/pull/2393)
