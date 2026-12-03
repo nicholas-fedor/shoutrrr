@@ -83,9 +83,16 @@ func (c *Config) getURL(_ types.ConfigQueryResolver) *url.URL {
 	query.Set("key", c.Key)
 	query.Set("token", c.Token)
 
+	// In a URL without a host, a path without a leading slash would read back
+	// as the host.
+	path := c.Path
+	if path != "" && !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+
 	return &url.URL{
 		Host:     c.Host,
-		Path:     c.Path,
+		Path:     path,
 		RawQuery: query.Encode(),
 		Scheme:   Scheme,
 	}

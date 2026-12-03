@@ -129,3 +129,55 @@ func TestConfigGetURLOmittedHost(t *testing.T) {
 	require.NoError(t, restored.SetURL(got))
 	assert.Equal(t, *config, *restored)
 }
+
+// TestConfigGetURLUnrootedPath verifies that GetURL writes a path without a
+// leading slash, as a config built in code may hold, with one. The URL's text
+// then reads back with the same host, or the default host for a config
+// without one. An empty path stays empty.
+//
+// Without the slash, a URL without a host would read back with the path's
+// first segment as its host.
+func TestConfigGetURLUnrootedPath(t *testing.T) {
+	t.Parallel()
+
+	// tests lists hosts and paths with the path GetURL should write and the
+	// host or error reading its text back should give.
+	tests := []struct {
+		wantErr  error
+		name     string
+		host     string
+		path     string
+		wantPath string
+		wantHost string
+	}{
+		{name: "with a host", host: DefaultHost, path: "v1/spaces/FOO/messages", wantPath: "/v1/spaces/FOO/messages", wantHost: DefaultHost},
+		{name: "without a host", path: "v1/spaces/FOO/messages", wantPath: "/v1/spaces/FOO/messages", wantHost: DefaultHost},
+		{name: "without a path", host: DefaultHost, wantErr: ErrMissingPath},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := &Config{Host: tt.host, Path: tt.path, Key: "bar", Token: "baz"}
+			written := config.GetURL()
+			assert.Equal(t, tt.wantPath, written.Path)
+
+			serviceURL, err := url.Parse(written.String())
+			require.NoError(t, err)
+
+			restored := &Config{}
+			err = restored.SetURL(serviceURL)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHost, restored.Host)
+			assert.Equal(t, tt.wantPath, restored.Path)
+		})
+	}
+}

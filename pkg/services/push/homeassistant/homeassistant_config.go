@@ -157,11 +157,13 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 
 	host := util.JoinURLHostPort(c.Host, port)
 
+	// In a URL without a host, a path prefix without a leading slash would
+	// read back as the host.
 	return &url.URL{
 		Scheme:   Scheme,
 		User:     url.User(c.Token),
 		Host:     host,
-		Path:     c.Path,
+		Path:     normalizePath(c.Path),
 		RawQuery: format.BuildQuery(resolver),
 	}
 }
@@ -281,7 +283,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // normalizePath returns a leading-slash path without a trailing slash.
 //
 // Parameters:
-//   - raw: The URL path from the service URL.
+//   - raw: The path prefix, from a service URL or the config.
 //
 // Returns:
 //   - The normalized path, or empty when the path is missing or only slashes.

@@ -272,6 +272,8 @@ Every service follows the same rules, so services behave alike for users and for
   Escaping keeps `?` and `#` in the segment, but `.` and `..` pass through it unchanged and would walk the path.
   `url.URL` also keeps a slash as a separator, so the check rejects a slash too.
 - Check a value that fills several segments by design, such as a server's base path, with `util.ValidatePathSegments`, which rejects a `.` or `..` segment.
+- Write a config's path into its service URL with a leading slash, even when the config holds it without one.
+  `url.URL` writes a path without one directly after an empty host, so the URL's text would read back with the path's first segment as its host.
 - Read values that a service URL's path holds one per segment, such as recipients, with `util.SplitEscapedPath` on the escaped path.
   Write them back with `util.JoinEscapedPath`, so a value with a slash reads back whole.
 - Read the server's host and port from a service URL with `util.SplitURLHost`, or with `util.SplitURLHostPort` to get the port as a number.
@@ -368,6 +370,8 @@ Every service follows the same rules, so services behave alike for users and for
   When reading such a config's own URL fails, a service passes only if the send returns an error before any request or dial.
 - The `send_like_read_back` contract check sends with the same configs when their URLs read back.
   A service passes when the send reaches the same endpoints as a send with the config read back from its URL.
+  The check reads each URL back from its text, as a user stores it.
+  The configs also include the fixture's config with each server subpath field set to a path without a leading slash, both with its host and without one.
   The configs also include the fixture's config with each deprecated field set in code and its replacement cleared.
   Reading such a config's URL back moves the value into the replacement, so the send must do the same.
 - The `path_segments` contract check sets each string config field to values with slashes, dot segments, `?`, and `#`.
