@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update step-security/harden-runner action to v2.24.0 by @renovate[bot] in [#2405](https://github.com/nicholas-fedor/shoutrrr/pull/2405)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to c9919da by @renovate[bot] in [#2404](https://github.com/nicholas-fedor/shoutrrr/pull/2404)
 - Remove import bans forbidigo cannot match by @nicholas-fedor in [#2393](https://github.com/nicholas-fedor/shoutrrr/pull/2393)
 - Update axllent/mailpit docker tag to v1.34.1 by @renovate[bot] in [#2376](https://github.com/nicholas-fedor/shoutrrr/pull/2376)
