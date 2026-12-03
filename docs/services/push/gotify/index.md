@@ -91,7 +91,7 @@ Shoutrrr logs a warning the first time it sends without verifying the certificat
 
 ### Priority Levels
 
-The priority can be any integer, because Gotify sets no range.
+Shoutrrr imposes no priority range and sends the priority as given.
 A higher priority means a more important message.
 Gotify's clients decide how intrusive each priority is, as [Gotify's priority docs](https://gotify.net/docs/priority) describe for the Android app:
 
