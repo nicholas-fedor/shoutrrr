@@ -41,16 +41,16 @@ type Generator struct {
 
 // Polling settings for the generator's getUpdates requests.
 const (
-	// UpdatesLimit is the most updates to retrieve per call.
-	UpdatesLimit = 10
-	// UpdatesTimeout is how many seconds each call long polls for updates.
-	UpdatesTimeout = 120
+	// updatesLimit is the most updates to retrieve per call.
+	updatesLimit = 10
+	// updatesTimeout is how many seconds each call long polls for updates.
+	updatesTimeout = 120
 	// pollTimeoutMargin is how long the generator's HTTP client waits beyond the
 	// long poll for Telegram to answer.
 	pollTimeoutMargin = 10 * time.Second
 	// generatorHTTPTimeout outlasts the long poll, so an idle poll ends with an
 	// empty response from Telegram instead of a client timeout.
-	generatorHTTPTimeout = UpdatesTimeout*time.Second + pollTimeoutMargin
+	generatorHTTPTimeout = updatesTimeout*time.Second + pollTimeoutMargin
 )
 
 // Errors returned by the generator.
@@ -171,8 +171,8 @@ func (g *Generator) Generate(
 
 		updates, err := g.client.getUpdates(
 			lastUpdate,
-			UpdatesLimit,
-			UpdatesTimeout,
+			updatesLimit,
+			updatesTimeout,
 			nil,
 		)
 		if err != nil {
