@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Send any integer priority by @nicholas-fedor in [#2411](https://github.com/nicholas-fedor/shoutrrr/pull/2411)
 - Read deprecated field pairs with each config type's keys by @nicholas-fedor in [#2408](https://github.com/nicholas-fedor/shoutrrr/pull/2408)
 - Read each config type's keys once for every resolver by @nicholas-fedor in [#2403](https://github.com/nicholas-fedor/shoutrrr/pull/2403)
 - Let services built without Initialize send as initialized ones by @nicholas-fedor in [#2401](https://github.com/nicholas-fedor/shoutrrr/pull/2401)
