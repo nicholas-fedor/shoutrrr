@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Write config URL paths with a leading slash by @nicholas-fedor in [#2424](https://github.com/nicholas-fedor/shoutrrr/pull/2424)
 - Unexport the Bot API client by @nicholas-fedor in [#2415](https://github.com/nicholas-fedor/shoutrrr/pull/2415)
 - Send any integer priority by @nicholas-fedor in [#2411](https://github.com/nicholas-fedor/shoutrrr/pull/2411)
 - Read deprecated field pairs with each config type's keys by @nicholas-fedor in [#2408](https://github.com/nicholas-fedor/shoutrrr/pull/2408)
