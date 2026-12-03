@@ -71,9 +71,9 @@ func BenchmarkPrepare(b *testing.B) {
 	}
 }
 
-// BenchmarkSend measures a send without options and a send with an access
-// token and a title. The client accepts every message, and the logger
-// discards records.
+// BenchmarkSend measures a send without options, a send with a username and
+// password, and a send with an access token and a title. The client accepts
+// every message, and the logger discards records.
 func BenchmarkSend(b *testing.B) {
 	// sends lists the service URL of each case.
 	sends := []struct {
@@ -81,6 +81,7 @@ func BenchmarkSend(b *testing.B) {
 		rawURL string
 	}{
 		{name: "plain", rawURL: testServiceURL},
+		{name: "username and password", rawURL: "ntfy://user:pass@ntfy.sh/" + testTopic},
 		{name: "token and title", rawURL: "ntfy://:" + testToken + "@ntfy.sh/" + testTopic + "?title=Alert"},
 	}
 

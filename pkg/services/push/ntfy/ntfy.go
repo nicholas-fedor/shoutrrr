@@ -2,7 +2,6 @@ package ntfy
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -238,10 +237,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 	if config.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+config.Token)
 	} else if config.Username != "" || config.Password != "" {
-		req.Header.Set(
-			"Authorization",
-			"Basic "+base64.StdEncoding.EncodeToString([]byte(config.Username+":"+config.Password)),
-		)
+		req.SetBasicAuth(config.Username, config.Password)
 	}
 
 	// The reply is the published message. It is decoded only to reject a reply
