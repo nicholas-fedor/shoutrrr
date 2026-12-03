@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Unexport the generator's polling settings by @nicholas-fedor in [#2417](https://github.com/nicholas-fedor/shoutrrr/pull/2417)
 - Set Basic auth with SetBasicAuth by @nicholas-fedor in [#2413](https://github.com/nicholas-fedor/shoutrrr/pull/2413)
 - Derive each send's budget from its item budget by @nicholas-fedor in [#2383](https://github.com/nicholas-fedor/shoutrrr/pull/2383)
 - Move the send loop into httpclient by @nicholas-fedor in [#2381](https://github.com/nicholas-fedor/shoutrrr/pull/2381)
