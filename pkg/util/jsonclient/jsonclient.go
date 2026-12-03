@@ -167,22 +167,6 @@ func (je Error) Unwrap() error {
 	return je.err
 }
 
-// ErrorBody extracts the response body from an error if it is an [Error].
-//
-// Parameters:
-//   - e: the error of a request.
-//
-// Returns:
-//   - string: the body the [Error] holds, or an empty string for any other
-//     error.
-func ErrorBody(e error) string {
-	if jsonError, ok := errors.AsType[Error](e); ok {
-		return jsonError.Body
-	}
-
-	return ""
-}
-
 // NewClient creates a new JSON client using the default http.Client.
 //
 // Returns:

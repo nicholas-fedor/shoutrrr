@@ -93,8 +93,7 @@ func FuzzParseResponse(f *testing.F) {
 	})
 }
 
-// requireJSONError requires err to be an [Error] with the given status and body,
-// readable through [ErrorBody].
+// requireJSONError requires err to be an [Error] with the given status and body.
 //
 // Parameters:
 //   - t: the test.
@@ -108,5 +107,4 @@ func requireJSONError(t *testing.T, err error, status int, body string) {
 	require.True(t, ok, "error %v is not a jsonclient.Error", err)
 	assert.Equal(t, status, jsonErr.StatusCode)
 	assert.Equal(t, body, jsonErr.Body)
-	assert.Equal(t, body, ErrorBody(err))
 }
