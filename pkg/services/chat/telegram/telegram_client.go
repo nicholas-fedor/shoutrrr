@@ -3,20 +3,17 @@ package telegram
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
-// Client for Telegram API.
-type Client struct {
-	// httpClient sends the requests, or is nil for a default client without a
-	// timeout of its own.
+// apiClient calls the methods of a Bot API server with one bot token.
+type apiClient struct {
+	// httpClient sends the requests.
 	httpClient types.HTTPClient
 	// token is the bot token, which is part of every request URL.
 	token string
@@ -25,12 +22,26 @@ type Client struct {
 	apiURL string
 }
 
-// GetBotInfo returns the bot User info.
+// endpointURL returns the URL of a Bot API method, which is the server's base
+// URL followed by /bot<token>/<method>.
+//
+// Parameters:
+//   - endpoint: the Bot API method, such as sendMessage.
 //
 // Returns:
-//   - *User: the bot's user, from getMe.
+//   - string: the method's URL.
+func (c *apiClient) endpointURL(endpoint string) string {
+	base := strings.TrimSuffix(cmp.Or(c.apiURL, defaultAPIURL), "/")
+
+	return base + "/bot" + c.token + "/" + endpoint
+}
+
+// getMe returns the bot's user.
+//
+// Returns:
+//   - *User: the bot's user.
 //   - error: the Telegram API error or the request error.
-func (c *Client) GetBotInfo() (*User, error) {
+func (c *apiClient) getMe() (*User, error) {
 	reply := &apiReply[User]{}
 	if err := call(context.Background(), c, http.MethodGet, c.endpointURL("getMe"), nil, reply); err != nil {
 		return nil, fmt.Errorf("getting bot info: %w", err)
@@ -39,7 +50,7 @@ func (c *Client) GetBotInfo() (*User, error) {
 	return &reply.Result, nil
 }
 
-// GetUpdates retrieves the latest updates.
+// getUpdates returns the latest updates.
 //
 // Parameters:
 //   - offset: the identifier of the first update to return. Earlier updates
@@ -52,7 +63,7 @@ func (c *Client) GetBotInfo() (*User, error) {
 // Returns:
 //   - []Update: the updates.
 //   - error: the Telegram API error or the request error.
-func (c *Client) GetUpdates(
+func (c *apiClient) getUpdates(
 	offset int,
 	limit int,
 	timeout int,
@@ -73,71 +84,9 @@ func (c *Client) GetUpdates(
 	return reply.Result, nil
 }
 
-// SendMessage sends the specified Message.
-//
-// It delegates to [Client.SendMessageContext] with [context.Background].
-//
-// Parameters:
-//   - message: the message to send.
-//
-// Returns:
-//   - *Message: the message Telegram created.
-//   - error: the Telegram API error or the request error.
-func (c *Client) SendMessage(message *SendMessagePayload) (*Message, error) {
-	return c.SendMessageContext(context.Background(), message)
-}
-
-// SendMessageContext sends the specified Message.
-//
-// Parameters:
-//   - ctx: cancellation and deadline for the request.
-//   - message: the message to send.
-//
-// Returns:
-//   - *Message: the message Telegram created.
-//   - error: the Telegram API error or the request error, which matches ctx's
-//     error when ctx ends the request.
-func (c *Client) SendMessageContext(ctx context.Context, message *SendMessagePayload) (*Message, error) {
-	reply := &apiReply[*Message]{}
-	if err := call(ctx, c, http.MethodPost, c.endpointURL("sendMessage"), message, reply); err != nil {
-		return nil, fmt.Errorf("sending message: %w", err)
-	}
-
-	return reply.Result, nil
-}
-
-// endpointURL returns the URL of a Bot API method, which is the server's base
-// URL followed by /bot<token>/<method>.
-//
-// Parameters:
-//   - endpoint: the Bot API method, such as sendMessage.
-//
-// Returns:
-//   - string: the method's URL.
-func (c *Client) endpointURL(endpoint string) string {
-	base := strings.TrimSuffix(cmp.Or(c.apiURL, defaultAPIURL), "/")
-
-	return base + "/bot" + c.token + "/" + endpoint
-}
-
-// GetErrorResponse retrieves the error message from a failed request.
-//
-// Parameters:
-//   - body: the response body of the failed request.
-//
-// Returns:
-//   - error: the Telegram API error, or nil when body is not a Telegram error response.
-func GetErrorResponse(body string) error {
-	response := &responseError{}
-	if json.Unmarshal([]byte(body), response, jsonopts.Default) == nil &&
-		(response.ErrorCode != 0 || response.Description != "") {
-		return response
-	}
-
-	return nil
-}
-
-// responseErr returns the error for a failed API call.
+// responseErr returns the error for a failed API call. The Telegram error
+// comes from the body of an error status, or else from the fields of a reply
+// that reported a failure.
 //
 // Parameters:
 //   - err: the error from the JSON client, which may be nil.
@@ -145,19 +94,20 @@ func GetErrorResponse(body string) error {
 //   - description: the error description decoded from a successful HTTP response.
 //
 // Returns:
-//   - error: the Telegram API error from the error body or the decoded fields,
-//     wrapped with err when there is one, otherwise err, or [ErrUnexpectedResponse]
-//     when the call reported no error.
+//   - error: err wrapped with the Telegram error when there are both. Otherwise
+//     the one there is, or [ErrUnexpectedResponse] when there is neither.
 func responseErr(err error, errorCode int, description string) error {
-	apiErr := GetErrorResponse(jsonclient.ErrorBody(err))
-	if apiErr == nil && (errorCode != 0 || description != "") {
-		apiErr = &responseError{OK: false, ErrorCode: errorCode, Description: description}
+	apiErr := &responseError{}
+	if !jsonclient.ErrorResponse(err, apiErr) {
+		apiErr = &responseError{ErrorCode: errorCode, Description: description}
 	}
 
+	hasAPIErr := apiErr.ErrorCode != 0 || apiErr.Description != ""
+
 	switch {
-	case apiErr != nil && err != nil:
+	case hasAPIErr && err != nil:
 		return fmt.Errorf("%w: %w", err, apiErr)
-	case apiErr != nil:
+	case hasAPIErr:
 		return apiErr
 	case err != nil:
 		return err
@@ -179,7 +129,7 @@ func responseErr(err error, errorCode int, description string) error {
 // Returns:
 //   - error: the Telegram API error or the request error, which matches ctx's
 //     error when ctx ends the request.
-func call[T any](ctx context.Context, client *Client, method, url string, request any, reply *apiReply[T]) error {
+func call[T any](ctx context.Context, client *apiClient, method, url string, request any, reply *apiReply[T]) error {
 	req, err := jsonclient.NewRequest(ctx, method, url, request)
 	if err != nil {
 		return err
