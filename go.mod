@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/eclipse/paho.golang v0.24.0
-	github.com/gorilla/websocket v1.5.3
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jarcoal/httpmock v1.4.2
 	github.com/mattn/go-colorable v0.1.16
 	github.com/spf13/cobra v1.10.2
