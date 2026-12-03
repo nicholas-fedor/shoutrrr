@@ -177,8 +177,9 @@ func newKeyTables(configType reflect.Type) *keyTables {
 
 		// A replaced field is listed for its default. Its keys set the field of
 		// the key that replaces them, so they are added from its pair once every
-		// field is read.
-		if field.replacedBy != "" {
+		// field is read. A field whose tag names no usable key has no pair, so
+		// its keys stay unknown.
+		if field.replaced {
 			tables.fields = append(tables.fields, field)
 
 			continue

@@ -112,7 +112,8 @@ func TestGetStructFieldInfoDeprecated(t *testing.T) {
 }
 
 // TestGetStructFieldInfoReplaced verifies that a field's replacement key is
-// read from its tag.
+// read from its tag, and that any `replacedby` tag, even an empty one, marks
+// the field as replaced.
 func TestGetStructFieldInfoReplaced(t *testing.T) {
 	t.Parallel()
 
@@ -122,6 +123,12 @@ func TestGetStructFieldInfoReplaced(t *testing.T) {
 	assert.Equal(t, "disabletls", fields[0].replacedBy)
 	assert.Equal(t, "name", fields[2].replacedBy)
 	assert.Empty(t, fields[1].replacedBy)
+	assert.Equal(t, []bool{true, false, true, false}, []bool{fields[0].replaced, fields[1].replaced, fields[2].replaced, fields[3].replaced})
+
+	empty := getStructFieldInfo(reflect.TypeFor[emptyReplacedByConfig](), nil)
+	require.Len(t, empty, 2)
+	assert.True(t, empty[0].replaced, "an empty replacedby tag still marks the field as replaced")
+	assert.False(t, empty[1].replaced)
 }
 
 // TestGetStructFieldInfoSensitive verifies that only a `sensitive:"true"` tag

@@ -930,6 +930,7 @@ func TestPropKeyResolverReplacementResetsReplaced(t *testing.T) {
 // out when its tags fail [SyncDeprecatedFields], so it fails as an unknown key.
 // The cases cover these tags:
 //   - a replacement key that no field has as its primary key
+//   - an empty replacement key
 //   - a replacement key whose field's keys are replaced too
 //   - a replaced field that is not a string
 //   - a mapped value that the replacement cannot hold
@@ -945,6 +946,7 @@ func TestPropKeyResolverReplacedKeyMissing(t *testing.T) {
 		keys   []string
 	}{
 		{name: "missing replacement", config: &unknownReplacementKeyConfig{}, keys: []string{}},
+		{name: "empty replacement key", config: &emptyReplacedByConfig{}, keys: []string{"new"}},
 		{name: "chained replacement", config: &chainedReplacedConfig{}, keys: []string{"newest"}},
 		{name: "replaced field that is not a string", config: &nonStringReplacedConfig{}, keys: []string{"new"}},
 		{name: "mapped value the replacement cannot hold", config: &unparsableReplacedValueConfig{}, keys: []string{"new"}},

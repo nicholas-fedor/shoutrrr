@@ -211,6 +211,16 @@ type nonStringReplacedConfig struct {
 	New bool `key:"new"`
 }
 
+// emptyReplacedByConfig has a replacedby tag that names no key.
+type emptyReplacedByConfig struct {
+	urlStub
+
+	// Old has an empty replacedby tag.
+	Old string `key:"old" replacedby:""`
+	// New is an ordinary keyed field.
+	New string `key:"new"`
+}
+
 // chainedReplacedConfig names a replacement key whose own field is replaced.
 type chainedReplacedConfig struct {
 	urlStub
@@ -575,6 +585,7 @@ func TestSyncDeprecatedFieldsInvalid(t *testing.T) {
 		{name: "unknown replacement key", config: &unknownReplacementKeyConfig{Old: "x"}},
 		{name: "replaced field that is not a string", config: &nonStringReplacedConfig{Old: true}},
 		{name: "replaced field without keys", config: &unkeyedReplacedConfig{Old: "x"}},
+		{name: "empty replacement key", config: &emptyReplacedByConfig{Old: "x"}},
 		{name: "replaced replacement key", config: &chainedReplacedConfig{Old: "x"}},
 		{name: "mapped value the replacement cannot hold", config: &unparsableReplacedValueConfig{Old: "on"}},
 		{name: "malformed value mapping", config: &malformedReplacedValuesConfig{Old: "on"}},

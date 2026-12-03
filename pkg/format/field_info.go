@@ -48,6 +48,9 @@ type FieldInfo struct {
 	// ItemSeparator separates the items of a list field, from its `sep` tag, or
 	// a comma.
 	ItemSeparator rune
+	// replaced reports whether the field has a `replacedby` tag, even an
+	// empty one. Its keys then never set the field itself.
+	replaced bool
 	// Required reports that the field has neither a `default` nor an
 	// `optional` tag.
 	Required bool
@@ -106,7 +109,7 @@ func (fi *FieldInfo) IsURLPart(part URLPart) bool {
 // Returns:
 //   - bool: true when the field is the replacement of replaced.
 func (fi *FieldInfo) replaces(replaced *FieldInfo) bool {
-	return fi.replacedBy == "" && len(fi.Keys) > 0 && fi.Keys[0] == replaced.replacedBy
+	return !fi.replaced && len(fi.Keys) > 0 && fi.Keys[0] == replaced.replacedBy
 }
 
 // value returns the field in config. A field read from config's own struct
@@ -157,6 +160,7 @@ func newValueFieldInfo(name string, valueType reflect.Type, base int) *FieldInfo
 		Sensitive:      false,
 		levelMapped:    false,
 		replacedBy:     "",
+		replaced:       false,
 	}
 }
 
@@ -233,6 +237,7 @@ func getStructFieldInfo(structType reflect.Type, enums map[string]types.EnumForm
 
 		if tag, ok := fieldDef.Tag.Lookup(replacedByTag); ok {
 			info.replacedBy = strings.ToLower(tag)
+			info.replaced = true
 		}
 
 		if tag, ok := fieldDef.Tag.Lookup("url"); ok {
