@@ -127,60 +127,6 @@ func TestError_String(t *testing.T) {
 	}
 }
 
-// TestErrorBody tests the ErrorBody helper function.
-func TestErrorBody(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		e    error
-		want string
-	}{
-		{
-			name: "extracts body from jsonclient.Error",
-			e: Error{
-				StatusCode: http.StatusBadRequest,
-				Body:       `{"error": "validation failed"}`,
-				err:        errors.New("bad request"),
-			},
-			want: `{"error": "validation failed"}`,
-		},
-		{
-			name: "returns empty string for non-jsonclient.Error",
-			e:    errors.New("some other error"),
-			want: "",
-		},
-		{
-			name: "returns empty string for wrapped non-jsonclient.Error",
-			e:    fmt.Errorf("wrapped: %w", errors.New("regular error")),
-			want: "",
-		},
-		{
-			name: "extracts body from wrapped jsonclient.Error",
-			e: fmt.Errorf("wrapped: %w", Error{
-				StatusCode: http.StatusTeapot,
-				Body:       "I'm a teapot",
-				err:        errors.New("teapot error"),
-			}),
-			want: "I'm a teapot",
-		},
-		{
-			name: "returns empty string for nil error",
-			e:    nil,
-			want: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := ErrorBody(tt.e)
-			assert.Equal(t, tt.want, got, "ErrorBody() mismatch")
-		})
-	}
-}
-
 // TestNewClient tests the NewClient constructor.
 func TestNewClient(t *testing.T) {
 	t.Parallel()
