@@ -1870,17 +1870,6 @@
   
 </li>
         
-          <li class="md-nav__item">
-  <a href="#priority_ranges" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Priority Ranges
-      
-    </span>
-  </a>
-  
-</li>
-        
       </ul>
     </nav>
   
@@ -2021,17 +2010,6 @@
     <span class="md-ellipsis">
       
         Empty Messages
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#invalid_priorities" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Invalid Priorities
       
     </span>
   </a>
@@ -3321,17 +3299,6 @@
   
 </li>
         
-          <li class="md-nav__item">
-  <a href="#priority_ranges" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Priority Ranges
-      
-    </span>
-  </a>
-  
-</li>
-        
       </ul>
     </nav>
   
@@ -3479,17 +3446,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#invalid_priorities" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Invalid Priorities
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#malformed_extras_json" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3610,7 +3566,7 @@
   Default: ❌ <code>No</code></p>
 </li>
 <li>
-<p><strong>priority</strong> - Message priority, from -2 to 10
+<p><strong>priority</strong> - Message priority, higher being more important
   Default: <code>0</code></p>
 </li>
 <li>
@@ -3693,48 +3649,65 @@ For a client token, the error adds <code>client tokens need an application ID, s
 It still works and logs a warning the first time it is used, and <code>skiptlsverify</code> takes precedence when both are set. In Go, the <code>Config.InsecureSkipVerify</code> field is likewise deprecated in favor of <code>Config.SkipTLSVerify</code>.</p>
 </div>
 <h3 id="priority_levels">Priority Levels<a class="headerlink" href="#priority_levels" title="Permanent link">&para;</a></h3>
-<p>Gotify supports priority levels to control how notifications are displayed and handled:</p>
-<ul>
-<li><strong>-2</strong>: Very low priority (may be hidden in some clients)</li>
-<li><strong>-1</strong>: Low priority</li>
-<li><strong>0</strong>: Normal priority</li>
-<li><strong>1</strong>: High priority</li>
-<li><strong>2 to 10</strong>: Very high priority (may trigger special handling like persistent notifications)</li>
-</ul>
-<p>Higher priority notifications typically appear more prominently and may bypass quiet hours or notification filters. The priority can be set to a value between -2 and 10, where -2 is the lowest priority and 10 is the highest. Negative values have special meanings in some clients.</p>
+<p>Shoutrrr imposes no priority range and sends the priority as given.
+A higher priority means a more important message.
+Gotify's clients decide how intrusive each priority is, as <a href="https://gotify.net/docs/priority">Gotify's priority docs</a> describe for the Android app:</p>
+<table>
+<thead>
+<tr>
+<th>Notification</th>
+<th>Priority</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No notification</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Icon in notification bar</td>
+<td>1 - 3</td>
+</tr>
+<tr>
+<td>Icon in notification bar + Sound</td>
+<td>4 - 7</td>
+</tr>
+<tr>
+<td>Icon in notification bar + Sound + Vibration</td>
+<td>8 - 10</td>
+</tr>
+</tbody>
+</table>
+<p>The Android app treats a priority below 0 like 0 and one above 10 like 10.
+The WebUI plays a sound for priority 4 or higher.</p>
 <p>When neither the URL nor the send params set a priority, Shoutrrr leaves it out of the message, and Gotify applies the application's default priority.
 A priority set explicitly is always sent, including 0.</p>
 <h4 id="message_level">Message Level<a class="headerlink" href="#message_level" title="Permanent link">&para;</a></h4>
 <p>A sender can set a message level with the <code>level</code> param, as <code>Params.SetLevel</code> does.
-When neither the URL nor the send params set a priority, the level picks one from the bands of the Gotify Android app:</p>
+When neither the URL nor the send params set a priority, the level picks one from each band of the Android app above:</p>
 <table>
 <thead>
 <tr>
 <th>Level</th>
 <th>Priority</th>
-<th>Android notification</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Debug</td>
 <td>2</td>
-<td>Icon only</td>
 </tr>
 <tr>
 <td>Info</td>
 <td>The application default</td>
-<td></td>
 </tr>
 <tr>
 <td>Warning</td>
 <td>5</td>
-<td>Icon and sound</td>
 </tr>
 <tr>
 <td>Error</td>
 <td>8</td>
-<td>Icon, sound, and vibration</td>
 </tr>
 </tbody>
 </table>
@@ -3775,14 +3748,6 @@ A config that leaves it <code>false</code> sends the token in the query, and its
 </code></pre></div>
 <strong>Error</strong>: <code>message cannot be empty</code></p>
 </div>
-<h3 id="priority_ranges">Priority Ranges<a class="headerlink" href="#priority_ranges" title="Permanent link">&para;</a></h3>
-<p>Priority values must be integers between -2 and 10 inclusive. Values outside this range will be rejected.</p>
-<div class="admonition failure">
-<p class="admonition-title">Validation Failure Example</p>
-<p><div class="highlight"><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"gotify://gotify.example.com/TOKEN?priority=15"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"test"</span>
-</code></pre></div>
-<strong>Error</strong>: <code>priority must be between -2 and 10</code></p>
-</div>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
 <div class="admonition example">
 <p class="admonition-title">Common usage</p>
@@ -3807,7 +3772,7 @@ A config that leaves it <code>false</code> sends the token in the query, and its
 </div>
 <div class="admonition example">
 <p class="admonition-title">With custom title and low priority</p>
-<div class="highlight"><pre><span></span><code>gotify://gotify.example.com/TOKEN?title=Info&amp;priority=-1
+<div class="highlight"><pre><span></span><code>gotify://gotify.example.com/TOKEN?title=Info&amp;priority=1
 </code></pre></div>
 </div>
 <div class="admonition example">
@@ -3892,20 +3857,11 @@ A config that leaves it <code>false</code> sends the token in the query, and its
 <li>Always include a non-empty message in your notification</li>
 <li>Check that your message parameter is properly set</li>
 </ul>
-<h5 id="invalid_priorities">Invalid Priorities<a class="headerlink" href="#invalid_priorities" title="Permanent link">&para;</a></h5>
-<p><strong>Error</strong>: <code>priority must be between -2 and 10</code></p>
-<p><strong>Possible causes:</strong></p>
-<ul>
-<li>Priority value is less than -2 or greater than 10</li>
-<li>Priority parameter contains non-numeric characters</li>
-</ul>
-<p><strong>Solutions:</strong></p>
-<ul>
-<li>Use integer values between -2 and 10</li>
-<li>Verify the priority parameter is a valid number</li>
-</ul>
 <h5 id="malformed_extras_json">Malformed Extras JSON<a class="headerlink" href="#malformed_extras_json" title="Permanent link">&para;</a></h5>
-<p><strong>Error</strong>: <code>failed to unmarshal extras JSON</code> or <code>failed to parse extras JSON from URL query</code></p>
+<p><strong>Error</strong>: <code>failed to parse extras JSON from URL query</code> when the URL is read.
+A malformed extras param does not fail the send.
+It logs the warning <code>extras param not parsed, using the configured extras</code> with a <code>failed to unmarshal extras JSON</code> error.
+The send then uses the configured extras.</p>
 <p><strong>Possible causes:</strong></p>
 <ul>
 <li>Invalid JSON syntax in the extras parameter</li>
@@ -3967,7 +3923,7 @@ A config that leaves it <code>false</code> sends the token in the query, and its
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 13, 2026 08:20:03 UTC"><span class="timeago" datetime="2026-11-13T08:20:03+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 13, 2026 08:20:03 UTC">2026-11-13</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 3, 2026 05:08:38 UTC"><span class="timeago" datetime="2026-12-03T05:08:38+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 3, 2026 05:08:38 UTC">2026-12-03</span>
   </span>
 
     
