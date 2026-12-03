@@ -1,9 +1,7 @@
 package teams
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,11 +10,11 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // HTTPClient defines the interface for HTTP operations.
@@ -245,14 +243,14 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 		},
 	}
 
-	jsonBytes, err := json.Marshal(&payload, jsonopts.Default)
-	if err != nil {
-		return fmt.Errorf("marshaling payload to JSON: %w", err)
-	}
-
-	res, err := s.postJSON(ctx, config.Host, jsonBytes)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.Host, &payload)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSendFailed, err)
+	}
+
+	res, err := s.client.Client().Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: making HTTP POST request: %w", ErrSendFailed, redact.URLError(err))
 	}
 
 	res.Body = httpbody.Limit(res.Body, res.ContentLength)
@@ -263,35 +261,4 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 	}
 
 	return nil
-}
-
-// postJSON performs an HTTP POST with a JSON payload.
-//
-// Parameters:
-//   - ctx: cancellation and deadline for the request.
-//   - serviceURL: the webhook URL.
-//   - payload: the JSON payload.
-//
-// Returns:
-//   - *http.Response: the response, whose body the caller closes.
-//   - error: the request error.
-func (s *Service) postJSON(ctx context.Context, serviceURL string, payload []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		serviceURL,
-		bytes.NewBuffer(payload),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	res, err := s.client.Client().Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("making HTTP POST request: %w", redact.URLError(err))
-	}
-
-	return res, nil
 }

@@ -1,7 +1,6 @@
 package bark
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // HTTPClient defines the interface for HTTP operations.
@@ -287,19 +287,10 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 		request.Badge = &badge
 	}
 
-	requestBody, err := json.Marshal(&request, jsonopts.Default)
+	httpReq, err := jsonclient.NewRequest(ctx, http.MethodPost, config.apiURL("push"), &request)
 	if err != nil {
-		return fmt.Errorf("marshaling request to JSON: %w", err)
+		return err
 	}
-
-	apiURL := config.apiURL("push")
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(requestBody))
-	if err != nil {
-		return fmt.Errorf("creating request: %w", redact.URLError(err))
-	}
-
-	httpReq.Header.Set("Content-Type", "application/json")
 
 	httpResp, err := s.sendClient(ctx, config).Do(httpReq)
 	if err != nil {

@@ -1,9 +1,7 @@
 package googlechat
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,11 +9,11 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service implements a Google Chat notification service.
@@ -117,25 +115,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
 	defer cancel()
 
-	jsonBody, err := json.Marshal(&JSON{Text: message}, jsonopts.Default)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, getAPIURL(&config).String(), &JSON{Text: message})
 	if err != nil {
-		return fmt.Errorf("marshaling message to JSON: %w", err)
+		return err
 	}
-
-	postURL := getAPIURL(&config)
-	jsonBuffer := bytes.NewBuffer(jsonBody)
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		postURL.String(),
-		jsonBuffer,
-	)
-	if err != nil {
-		return fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := s.client.Client().Do(req)
 	if err != nil {

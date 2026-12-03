@@ -244,7 +244,7 @@ func TestSend(t *testing.T) {
 
 			assert.Equal(t, http.MethodPost, captured.method)
 			assert.Equal(t, tt.wantURL, captured.url)
-			assert.Equal(t, contentType, captured.contentType)
+			assert.Equal(t, "application/json", captured.contentType)
 			assert.Equal(t, "Bearer s3cret", captured.authorization)
 			assert.Equal(t, meta.UserAgent(), captured.userAgent)
 			assert.JSONEq(t, tt.wantBody, captured.body)

@@ -1,9 +1,7 @@
 package opsgenie
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,11 +10,11 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service provides OpsGenie as a notification service.
@@ -254,28 +252,15 @@ func newAlertPayload(message string, payloadFields *Config) AlertPayload {
 //   - payload: the alert payload.
 //
 // Returns:
-//   - error: a marshaling or request error, or [ErrUnexpectedStatus] for a
+//   - error: the encoding or request error, or [ErrUnexpectedStatus] for a
 //     non-success status.
 func (s *Service) sendAlert(ctx context.Context, serviceURL, apiKey string, payload *AlertPayload) error {
-	jsonBody, err := json.Marshal(payload, jsonopts.Default)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, serviceURL, payload)
 	if err != nil {
-		return fmt.Errorf("marshaling alert payload to JSON: %w", err)
+		return err
 	}
 
-	jsonBuffer := bytes.NewBuffer(jsonBody)
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		serviceURL,
-		jsonBuffer,
-	)
-	if err != nil {
-		return fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
-	}
-
-	req.Header.Add("Authorization", "GenieKey "+apiKey)
-	req.Header.Add("Content-Type", "application/json")
+	req.Header.Set("Authorization", "GenieKey "+apiKey)
 
 	resp, err := s.client.Client().Do(req)
 	if err != nil {

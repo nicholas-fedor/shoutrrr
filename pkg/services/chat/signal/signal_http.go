@@ -19,12 +19,11 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Settings for requests to the REST API.
 const (
-	// contentType is the JSON encoding the REST API takes.
-	contentType = "application/json"
 	// batchTimeout is the time each recipient batch of a send is budgeted.
 	batchTimeout = 30 * time.Second
 	// maxErrorBodySize caps how much of a plain error body goes into an error.
@@ -57,33 +56,22 @@ func (s *Service) buildAPIURL(config *Config) string {
 //   - ctx: cancellation and deadline for the request.
 //   - apiURL: the URL of the server's send endpoint.
 //   - config: the service configuration.
-//   - payload: the payload to send (passed as pointer for efficiency).
+//   - payload: the payload to send.
 //
 // Returns:
 //   - *http.Request: the constructed HTTP request.
-//   - error: a marshaling or request creation error.
+//   - error: the encoding or request building error.
 func (s *Service) createRequest(
 	ctx context.Context,
 	apiURL string,
 	config *Config,
 	payload *sendMessagePayload,
 ) (*http.Request, error) {
-	jsonData, err := json.Marshal(payload, jsonopts.Default)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, apiURL, payload)
 	if err != nil {
-		return nil, fmt.Errorf("marshaling payload to JSON: %w", err)
+		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		apiURL,
-		bytes.NewReader(jsonData),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", meta.UserAgent())
 	s.setAuthentication(req, config)
 
