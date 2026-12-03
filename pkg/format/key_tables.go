@@ -11,8 +11,8 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// keyTables holds the keys of a config struct type, the fields they set, and
-// the fields' defaults.
+// keyTables holds the keys of a config struct type, the fields they set, the
+// fields' defaults, and the type's deprecated field pairs.
 //
 // They depend only on the type, so they are read once for each type and every
 // resolver for the type shares them. They are only read after they are built,
@@ -22,19 +22,24 @@ type keyTables struct {
 	// it sets. A key that another key replaces maps to the replacement's field.
 	keyFields map[string]*FieldInfo
 	// replacedKeys maps each key that another key replaces, in lower case, to
-	// its own field, whose mapping turns the key's values into the
+	// its field's pair, whose mapping turns the key's values into the
 	// replacement's. It is nil for a config without replaced keys.
-	replacedKeys map[string]*FieldInfo
-	// replacedFields maps the name of each field whose key replaces other
-	// keys to the fields whose keys it replaces. It is nil for a config
-	// without replaced keys.
-	replacedFields map[string][]*FieldInfo
+	replacedKeys map[string]*deprecatedFieldPair
 	// deprecatedKeys maps each deprecated key to the primary key of its field.
 	deprecatedKeys map[string]string
 	// keys lists every key and deprecated key in lower case, sorted.
 	keys []string
 	// fields lists each keyed field once, sorted by field name.
 	fields []*FieldInfo
+	// sensitive lists each field with a `sensitive:"true"` tag, keyed or not,
+	// sorted by field name.
+	sensitive []*FieldInfo
+	// pairs lists a pair for each deprecated or replaced field, in field
+	// order. It is nil when a tag names no usable replacement.
+	pairs deprecatedFieldPairs
+	// pairsErr reports the first deprecated or replaced field, in field order,
+	// whose tag names no usable replacement, or is nil.
+	pairsErr error
 	// defaults holds the config's default values.
 	defaults configDefaults
 }
@@ -112,13 +117,15 @@ func settableKeyTables(config types.ServiceConfig) *keyTables {
 //   - *keyTables: the tables, or tables that know no keys when configType is
 //     nil or not a struct.
 func keyTablesOfType(configType reflect.Type) *keyTables {
-	if configType == nil || configType.Kind() != reflect.Struct {
-		return &noKeyTables
-	}
-
+	// The map holds only struct types, so its lookup comes first and the
+	// type is checked only on a miss.
 	cached, _ := keyTablesByType.Load(configType)
 	if tables, found := cached.(*keyTables); found {
 		return tables
+	}
+
+	if configType == nil || configType.Kind() != reflect.Struct {
+		return &noKeyTables
 	}
 
 	// Concurrent first calls build equal tables, and every caller gets the one
@@ -129,7 +136,8 @@ func keyTablesOfType(configType reflect.Type) *keyTables {
 }
 
 // newKeyTables reads the key tables of a config struct type from its tags, as
-// [NewPropKeyResolver] describes, and builds the fields' defaults.
+// [NewPropKeyResolver] describes, and builds the fields' defaults and the
+// deprecated field pairs that [SyncDeprecatedFields] copies.
 //
 // The enum formatters come from a new config of the type, so a config's Enums
 // must depend only on its type.
@@ -146,25 +154,31 @@ func newKeyTables(configType reflect.Type) *keyTables {
 	tables := &keyTables{
 		keyFields:      make(map[string]*FieldInfo, len(infos)),
 		replacedKeys:   nil,
-		replacedFields: nil,
 		deprecatedKeys: map[string]string{},
 		keys:           make([]string, 0, len(infos)),
 		fields:         make([]*FieldInfo, 0, len(infos)),
+		sensitive:      nil,
+		pairs:          nil,
+		pairsErr:       nil,
 		defaults:       configDefaults{err: nil, printed: nil, value: reflect.Value{}, copied: nil, parsed: nil},
 	}
 
-	var replaced []*FieldInfo
+	tables.pairs, tables.pairsErr = readDeprecatedFieldPairs(configType, infos)
 
 	for i := range infos {
 		field := &infos[i]
+		if field.Sensitive {
+			tables.sensitive = append(tables.sensitive, field)
+		}
+
 		if len(field.Keys) == 0 {
 			continue // Skip fields without explicit 'key' tags
 		}
 
 		// A replaced field is listed for its default. Its keys set the field of
-		// the key that replaces them, so they are added once every field is read.
+		// the key that replaces them, so they are added from its pair once every
+		// field is read.
 		if field.replacedBy != "" {
-			replaced = append(replaced, field)
 			tables.fields = append(tables.fields, field)
 
 			continue
@@ -194,8 +208,10 @@ func newKeyTables(configType reflect.Type) *keyTables {
 		}
 	}
 
-	for _, field := range replaced {
-		tables.addReplacedKeys(field)
+	for i := range tables.pairs {
+		if tables.pairs[i].replaced != nil {
+			tables.addReplacedKeys(&tables.pairs[i])
+		}
 	}
 
 	slices.Sort(tables.keys)
@@ -207,29 +223,21 @@ func newKeyTables(configType reflect.Type) *keyTables {
 // addReplacedKeys adds the keys and deprecated keys of a field that another
 // key replaces, each setting the replacement's field.
 //
-// Keys whose replacement is missing or cannot replace the field are left out.
-//
 // Parameters:
-//   - field: the field whose `replacedby` tag names its replacement key.
-func (t *keyTables) addReplacedKeys(field *FieldInfo) {
-	replacement := t.keyFields[field.replacedBy]
-	if replacement == nil || !replacement.replaces(field) {
-		return
-	}
+//   - pair: the replaced field's pair, whose tags are usable.
+func (t *keyTables) addReplacedKeys(pair *deprecatedFieldPair) {
+	field, replacement := pair.replaced, pair.replacementField
 
 	if t.replacedKeys == nil {
-		t.replacedKeys = map[string]*FieldInfo{}
-		t.replacedFields = map[string][]*FieldInfo{}
+		t.replacedKeys = map[string]*deprecatedFieldPair{}
 	}
-
-	t.replacedFields[replacement.Name] = append(t.replacedFields[replacement.Name], field)
 
 	for _, fieldKeys := range [][]string{field.Keys, field.DeprecatedKeys} {
 		for _, key := range fieldKeys {
 			if key != "" {
 				t.keys = append(t.keys, key)
 				t.keyFields[key] = replacement
-				t.replacedKeys[key] = field
+				t.replacedKeys[key] = pair
 				t.deprecatedKeys[key] = replacement.Keys[0]
 			}
 		}
@@ -345,8 +353,8 @@ func (t *keyTables) set(target reflect.Value, key, value string) error {
 		return fmt.Errorf("%w: %v (valid keys: %v)", ErrInvalidConfigKey, key, t.keys)
 	}
 
-	if replaced, isReplaced := t.replacedKeys[key]; isReplaced {
-		mapped, err := replaced.replacedValue(value)
+	if pair, isReplaced := t.replacedKeys[key]; isReplaced {
+		mapped, err := pair.replacedValue(value)
 		if err != nil {
 			return err
 		}
@@ -363,7 +371,15 @@ func (t *keyTables) set(target reflect.Value, key, value string) error {
 		return err
 	}
 
-	for _, replaced := range t.replacedFields[field.Name] {
+	// A pair with a `deprecated` tag has no replacement field, so only the
+	// pairs of fields whose keys this field's key replaces match.
+	for i := range t.pairs {
+		if t.pairs[i].replacementField != field {
+			continue
+		}
+
+		replaced := t.pairs[i].replaced
+
 		if replaced.DefaultValue == "" {
 			replaced.value(target).SetZero()
 

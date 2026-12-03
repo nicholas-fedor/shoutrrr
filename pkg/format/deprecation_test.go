@@ -3,7 +3,6 @@ package format
 import (
 	"net/url"
 	"reflect"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,9 +154,9 @@ type zeroMappedSharedConfig struct {
 	On bool `key:"on"`
 }
 
-// firstUseConfig has a deprecated field. Only
-// [TestDeprecatedFieldPairsFirstUse] uses it, so its pairs are built there.
-type firstUseConfig struct {
+// oneDeprecatedConfig has one deprecated field, declared after its
+// replacement.
+type oneDeprecatedConfig struct {
 	urlStub
 
 	// New replaces Old.
@@ -508,7 +507,7 @@ func TestSyncReplacedFieldsPassThrough(t *testing.T) {
 	require.ErrorContains(t, err, "Old: ")
 	assert.Zero(t, invalid.Count)
 
-	moveDeprecatedFields(configValue(invalid))
+	moveFields(invalid)
 	assert.Equal(t, &passThroughReplacedConfig{Old: "many"}, invalid, "a value the replacement cannot hold should stay")
 
 	// tests lists values set beside a replacement that already holds a value,
@@ -591,19 +590,18 @@ func TestSyncDeprecatedFieldsInvalid(t *testing.T) {
 		})
 	}
 
-	// The valid pair before the broken tag must not be kept either, so each
-	// sync reads the tags again and fails the same way.
+	// The valid pair before the broken tag is not kept either, so the type's
+	// tables hold no pairs, only the error.
 	config := &partlyInvalidConfig{Old: true}
 
-	for attempt := range 2 {
-		used, err := SyncDeprecatedFields(config)
-		require.ErrorIs(t, err, ErrInvalidDeprecatedField, "attempt %d", attempt)
-		assert.Nil(t, used, "attempt %d", attempt)
-		assert.Equal(t, &partlyInvalidConfig{Old: true}, config, "no field should change when a tag is invalid")
+	used, err := SyncDeprecatedFields(config)
+	require.ErrorIs(t, err, ErrInvalidDeprecatedField)
+	assert.Nil(t, used)
+	assert.Equal(t, &partlyInvalidConfig{Old: true}, config, "no field should change when a tag is invalid")
 
-		_, cached := deprecatedFieldPairsByType.Load(reflect.TypeFor[partlyInvalidConfig]())
-		assert.False(t, cached, "attempt %d: a type with an invalid tag should not be cached", attempt)
-	}
+	tables := keyTablesOfType(reflect.TypeFor[partlyInvalidConfig]())
+	assert.Nil(t, tables.pairs, "no pair of a type with an invalid tag should be kept")
+	require.ErrorIs(t, tables.pairsErr, ErrInvalidDeprecatedField)
 }
 
 // TestSyncDeprecatedFieldsSharedReplacement verifies that when two deprecated
@@ -623,7 +621,7 @@ func TestSyncDeprecatedFieldsSharedReplacement(t *testing.T) {
 	}, used)
 
 	moved := &sharedReplacementConfig{Zeta: "z", Alpha: "a"}
-	moveDeprecatedFields(configValue(moved))
+	moveFields(moved)
 	assert.Equal(t, &sharedReplacementConfig{New: "z"}, moved)
 
 	zero := &zeroMappedSharedConfig{Switch: "off", Legacy: true}
@@ -632,63 +630,34 @@ func TestSyncDeprecatedFieldsSharedReplacement(t *testing.T) {
 	assert.False(t, zero.On, "a value mapped onto the zero value should still win")
 
 	movedZero := &zeroMappedSharedConfig{Switch: "off", Legacy: true}
-	moveDeprecatedFields(configValue(movedZero))
+	moveFields(movedZero)
 	assert.Equal(t, &zeroMappedSharedConfig{}, movedZero)
 }
 
-// TestDeprecatedFieldPairsFirstUse verifies that concurrent first calls for a
-// type all get its pairs and store them, and that a later call reuses the
-// stored pairs instead of reading the tags again. Run it with -race.
-func TestDeprecatedFieldPairsFirstUse(t *testing.T) {
+// TestDeprecatedFieldPairsFromKeyTables verifies that the key tables of a
+// type hold its deprecated field pairs in field order. A sync reads those same
+// pairs, so every sync and resolver of the type shares one set.
+func TestDeprecatedFieldPairsFromKeyTables(t *testing.T) {
 	t.Parallel()
 
-	const workers = 16
-
-	structType := reflect.TypeFor[firstUseConfig]()
-
-	// A repeated run, such as with -count=2, starts with the pairs stored by
-	// the run before. Only this test reads this type, so clearing it is safe.
-	deprecatedFieldPairsByType.Delete(structType)
-
-	want := []deprecatedFieldPair{{
+	want := deprecatedFieldPairs{{
 		deprecation:      Deprecation{Name: "Old", Replacement: "New"},
 		replaced:         nil,
 		replacementField: nil,
+		mappedValues:     nil,
+		values:           nil,
 		deprecated:       2,
 		replacement:      1,
 	}}
 
-	var wg sync.WaitGroup
+	tables := keyTablesOfType(reflect.TypeFor[oneDeprecatedConfig]())
+	require.NoError(t, tables.pairsErr)
+	require.Equal(t, want, tables.pairs)
 
-	results := make([][]deprecatedFieldPair, workers)
-	errs := make([]error, workers)
-
-	for i := range workers {
-		wg.Go(func() {
-			results[i], errs[i] = deprecatedFieldPairs(structType)
-		})
-	}
-
-	wg.Wait()
-
-	for i := range workers {
-		require.NoError(t, errs[i], "call %d", i)
-		assert.Equal(t, want, results[i], "call %d", i)
-	}
-
-	// The entry is read before any other call, so only the workers can have
-	// stored it.
-	cached, found := deprecatedFieldPairsByType.Load(structType)
-	require.True(t, found, "the first calls should store the pairs")
-
-	stored, isPairs := cached.([]deprecatedFieldPair)
-	require.True(t, isPairs)
-	require.Equal(t, want, stored)
-
-	again, err := deprecatedFieldPairs(structType)
+	_, pairs, err := deprecatedStruct(&oneDeprecatedConfig{})
 	require.NoError(t, err)
-	require.Len(t, again, 1)
-	assert.Same(t, &stored[0], &again[0], "a later call should reuse the stored pairs")
+	require.Len(t, pairs, 1)
+	assert.Same(t, &tables.pairs[0], &pairs[0], "a sync should read the pairs its type's tables hold")
 }
 
 // TestMoveDeprecatedFields verifies that moving copies each set deprecated
@@ -699,20 +668,47 @@ func TestMoveDeprecatedFields(t *testing.T) {
 	t.Parallel()
 
 	config := &deprecatedConfig{Insecure: true, Token: "new", OldToken: "old"}
-	moveDeprecatedFields(configValue(config))
+	moveFields(config)
 	assert.Equal(t, &deprecatedConfig{SkipVerify: true, Token: "new"}, config)
 
 	invalid := &partlyInvalidConfig{Old: true}
-	moveDeprecatedFields(configValue(invalid))
+	moveFields(invalid)
 	assert.Equal(t, &partlyInvalidConfig{Old: true}, invalid)
 
 	replaced := &replacedConfig{Scheme: "http", Label: "old"}
-	moveDeprecatedFields(configValue(replaced))
+	moveFields(replaced)
 	assert.Equal(t, &replacedConfig{DisableTLS: true, Name: "old"}, replaced)
 
 	unmapped := &replacedConfig{Scheme: "ftp"}
-	moveDeprecatedFields(configValue(unmapped))
+	moveFields(unmapped)
 	assert.Equal(t, &replacedConfig{Scheme: "ftp"}, unmapped, "a value without a mapping should stay")
+}
+
+// TestDeprecatedFieldPairReplacedValue verifies how a replaced field's pair
+// maps a value. A listed value maps in any case onto its replacement. A value
+// the mapping does not list fails and names the accepted values. A field
+// without a mapping passes values as written.
+func TestDeprecatedFieldPairReplacedValue(t *testing.T) {
+	t.Parallel()
+
+	pairs := keyTablesOfType(reflect.TypeFor[replacedConfig]()).pairs
+	require.Len(t, pairs, 2)
+
+	scheme, label := &pairs[0], &pairs[1]
+	require.Equal(t, "Scheme", scheme.deprecation.Name)
+	require.Equal(t, "Label", label.deprecation.Name)
+
+	mapped, err := scheme.replacedValue("HTTP")
+	require.NoError(t, err)
+	assert.Equal(t, "yes", mapped)
+
+	_, err = scheme.replacedValue("httpſ")
+	require.ErrorIs(t, err, ErrInvalidValueForType)
+	require.ErrorContains(t, err, "(accepted: http, https)")
+
+	mapped, err = label.replacedValue("As Written")
+	require.NoError(t, err)
+	assert.Equal(t, "As Written", mapped)
 }
 
 // TestBuildQuerySyncsDeprecatedFields verifies that BuildQuery writes a value
@@ -755,6 +751,17 @@ func TestBuildQuerySyncsDeprecatedFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Yes", value, "Get should read the value BuildQuery writes")
 	assert.Equal(t, &deprecatedConfig{Insecure: true}, config)
+}
+
+// moveFields moves the deprecated fields of a config into their
+// replacements, with the pairs of its type's key tables, as the URL masker
+// does.
+//
+// Parameters:
+//   - config: a pointer to the config struct, which the function changes.
+func moveFields(config types.ServiceConfig) {
+	value := configValue(config)
+	keyTablesOfType(value.Type()).pairs.move(value)
 }
 
 // GetURL returns a URL with the config's query, as a service's GetURL does.

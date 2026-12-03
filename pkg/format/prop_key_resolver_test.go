@@ -927,8 +927,13 @@ func TestPropKeyResolverReplacementResetsReplaced(t *testing.T) {
 }
 
 // TestPropKeyResolverReplacedKeyMissing verifies that a replaced key is left
-// out when no field has its replacement key as its primary key, or when that
-// field's keys are replaced too, so it fails as an unknown key.
+// out when its tags fail [SyncDeprecatedFields], so it fails as an unknown key.
+// The cases cover these tags:
+//   - a replacement key that no field has as its primary key
+//   - a replacement key whose field's keys are replaced too
+//   - a replaced field that is not a string
+//   - a mapped value that the replacement cannot hold
+//   - a malformed value mapping
 func TestPropKeyResolverReplacedKeyMissing(t *testing.T) {
 	t.Parallel()
 
@@ -940,7 +945,10 @@ func TestPropKeyResolverReplacedKeyMissing(t *testing.T) {
 		keys   []string
 	}{
 		{name: "missing replacement", config: &unknownReplacementKeyConfig{}, keys: []string{}},
-		{name: "chained replacement", config: &chainedReplacedConfig{}, keys: []string{"newer", "newest"}},
+		{name: "chained replacement", config: &chainedReplacedConfig{}, keys: []string{"newest"}},
+		{name: "replaced field that is not a string", config: &nonStringReplacedConfig{}, keys: []string{"new"}},
+		{name: "mapped value the replacement cannot hold", config: &unparsableReplacedValueConfig{}, keys: []string{"new"}},
+		{name: "malformed value mapping", config: &malformedReplacedValuesConfig{}, keys: []string{"new"}},
 	}
 
 	for _, tt := range tests {

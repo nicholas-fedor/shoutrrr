@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -34,10 +33,28 @@ type deprecatedFieldPair struct {
 	mappedValues map[string]reflect.Value
 	// deprecation names the deprecated field and its replacement.
 	deprecation Deprecation
+	// values maps each value of a replaced field's keys onto the value the
+	// replacement key takes, from its `replacedvalues` tag. It is nil for a
+	// field with a `deprecated` tag, or a replaced field without the tag,
+	// whose values pass as written.
+	values []valueReplacement
 	// deprecated is the index of the deprecated field in its struct.
 	deprecated int
 	// replacement is the index of the field that replaces it.
 	replacement int
+}
+
+// deprecatedFieldPairs lists the deprecated field pairs of a config struct
+// type, in field order.
+type deprecatedFieldPairs []deprecatedFieldPair
+
+// valueReplacement maps a value of a replaced key onto the value its
+// replacement key takes.
+type valueReplacement struct {
+	// from is the value of the replaced key, in lower case.
+	from string
+	// to is the value the replacement key takes.
+	to string
 }
 
 // Struct tags that mark deprecated config keys and fields.
@@ -48,6 +65,10 @@ const (
 	// deprecatedFieldTag marks a deprecated field and names the field that
 	// replaces it.
 	deprecatedFieldTag = "deprecated"
+	// replacedValuesTag maps the values of a field's replaced keys onto the
+	// values of the key that replaces them, as from=to pairs separated by
+	// commas.
+	replacedValuesTag = "replacedvalues"
 )
 
 // ErrInvalidDeprecatedField reports a `deprecated` tag that names no usable
@@ -63,11 +84,6 @@ const (
 //   - A `replacedvalues` tag that maps a value onto one the replacement cannot
 //     hold.
 var ErrInvalidDeprecatedField = errors.New("invalid deprecated field")
-
-// deprecatedFieldPairsByType maps each struct type with valid deprecated tags
-// that has been synced or masked to its []deprecatedFieldPair, so its tags are
-// read once.
-var deprecatedFieldPairsByType sync.Map
 
 // ApplyDeprecatedFields copies each deprecated field set in a send's config
 // into its replacement, as [SyncDeprecatedFields] does.
@@ -88,7 +104,7 @@ var deprecatedFieldPairsByType sync.Map
 //     unchanged.
 func ApplyDeprecatedFields[T any, Ptr configPointer[T]](config *T) ([]Deprecation, error) {
 	structValue, pairs, err := deprecatedStruct(Ptr(config))
-	if err != nil || !anySet(pairs, structValue) {
+	if err != nil || !pairs.anySet(structValue) {
 		return nil, err
 	}
 
@@ -97,7 +113,7 @@ func ApplyDeprecatedFields[T any, Ptr configPointer[T]](config *T) ([]Deprecatio
 	err = applyToCopy(config, func(target Ptr) error {
 		var syncErr error
 
-		deprecations, syncErr = syncPairs(reflect.ValueOf(target).Elem(), pairs)
+		deprecations, syncErr = pairs.sync(reflect.ValueOf(target).Elem())
 
 		return syncErr
 	})
@@ -143,21 +159,145 @@ func SyncDeprecatedFields(config types.ServiceConfig) ([]Deprecation, error) {
 		return nil, err
 	}
 
-	return syncPairs(structValue, pairs)
+	return pairs.sync(structValue)
 }
 
-// syncPairs copies the deprecated fields of a struct into their replacements,
-// as [SyncDeprecatedFields] describes.
+// deprecatedStruct returns the struct a config points to and the deprecated
+// field pairs of its type.
+//
+// Parameters:
+//   - config: a pointer to the config struct.
+//
+// Returns:
+//   - reflect.Value: the struct value.
+//   - deprecatedFieldPairs: the pairs of the struct's type.
+//   - error: [ErrInvalidDeprecatedField] when config is not a pointer to a
+//     struct or a tag names no usable replacement.
+func deprecatedStruct(config types.ServiceConfig) (reflect.Value, deprecatedFieldPairs, error) {
+	// A nil pointer has no element, so its struct value stays invalid.
+	var structValue reflect.Value
+	if value := reflect.ValueOf(config); value.Kind() == reflect.Pointer {
+		structValue = value.Elem()
+	}
+
+	if structValue.Kind() != reflect.Struct {
+		// The type alone is formatted, so the config does not move to the heap.
+		return structValue, nil, fmt.Errorf("%w: %v is not a pointer to a struct", ErrInvalidDeprecatedField, reflect.TypeOf(config))
+	}
+
+	tables := keyTablesOfType(structValue.Type())
+
+	return structValue, tables.pairs, tables.pairsErr
+}
+
+// readDeprecatedFieldPairs finds the deprecated fields of a struct type and
+// their replacements.
+//
+// Parameters:
+//   - structType: the config struct type.
+//   - fields: the field information of the struct type, which the pairs of
+//     replaced fields point into.
+//
+// Returns:
+//   - deprecatedFieldPairs: one pair for each field with a `deprecated` or
+//     `replacedby` tag, in field order, or nil with an error.
+//   - error: [ErrInvalidDeprecatedField] for the first tag that names no
+//     usable replacement. A promoted field is rejected, because an embedded
+//     pointer on its path can be nil. A deprecated or replaced field is
+//     rejected, because chains would depend on field order.
+func readDeprecatedFieldPairs(structType reflect.Type, fields []FieldInfo) (deprecatedFieldPairs, error) {
+	var pairs deprecatedFieldPairs
+
+	for field := range structType.Fields() {
+		if _, replaced := field.Tag.Lookup(replacedByTag); replaced {
+			pair, err := replacedFieldPair(structType, fields, field.Index[0])
+			if err != nil {
+				return nil, err
+			}
+
+			pairs = append(pairs, pair)
+
+			continue
+		}
+
+		name, tagged := field.Tag.Lookup(deprecatedFieldTag)
+		if !tagged {
+			continue
+		}
+
+		replacement, found := structType.FieldByName(name)
+		_, chained := replacement.Tag.Lookup(deprecatedFieldTag)
+		_, replaced := replacement.Tag.Lookup(replacedByTag)
+
+		if !found || len(replacement.Index) != 1 || chained || replaced || name == field.Name ||
+			!field.IsExported() || !replacement.IsExported() || replacement.Type != field.Type {
+			return nil, fmt.Errorf(
+				"%w: %s.%s names %q as its replacement",
+				ErrInvalidDeprecatedField, structType.Name(), field.Name, name,
+			)
+		}
+
+		pairs = append(pairs, deprecatedFieldPair{
+			deprecation:      Deprecation{Name: field.Name, Replacement: name},
+			replaced:         nil,
+			replacementField: nil,
+			mappedValues:     nil,
+			values:           nil,
+			deprecated:       field.Index[0],
+			replacement:      replacement.Index[0],
+		})
+	}
+
+	return pairs, nil
+}
+
+// anySet reports whether a struct sets any deprecated field of the pairs.
+//
+// Parameters:
+//   - structValue: the struct value.
+//
+// Returns:
+//   - bool: whether a deprecated field holds a value to copy.
+func (pairs deprecatedFieldPairs) anySet(structValue reflect.Value) bool {
+	return slices.ContainsFunc(pairs, func(p deprecatedFieldPair) bool { return p.isSet(structValue) })
+}
+
+// move copies the deprecated fields of a struct into their replacements and
+// then clears them.
+//
+// A later sync then has nothing to copy back into a replacement changed after
+// the move. A replaced field whose value its mapping does not list is left
+// unchanged.
 //
 // Parameters:
 //   - structValue: the addressable struct value.
-//   - pairs: the deprecated field pairs of the struct's type.
+func (pairs deprecatedFieldPairs) move(structValue reflect.Value) {
+	// Up to four assigned replacements fit on the stack.
+	var buf [4]int
+
+	assigned := buf[:0]
+
+	for i := range pairs {
+		var err error
+
+		_, assigned, err = pairs[i].copy(structValue, assigned)
+		if err == nil {
+			structValue.Field(pairs[i].deprecated).SetZero()
+		}
+	}
+}
+
+// sync copies the deprecated fields of a struct into their replacements, as
+// [SyncDeprecatedFields] describes.
+//
+// Parameters:
+//   - structValue: the addressable struct value.
 //
 // Returns:
 //   - []Deprecation: the deprecated fields that are set, sorted by name.
 //   - error: an error wrapping [ErrInvalidValueForType] for the first replaced
 //     field whose value cannot be copied. Every other field is still copied.
-func syncPairs(structValue reflect.Value, pairs []deprecatedFieldPair) ([]Deprecation, error) {
+func (pairs deprecatedFieldPairs) sync(structValue reflect.Value) ([]Deprecation, error) {
 	used := []Deprecation{}
 
 	// The pairs are copied in field order, so when two deprecated fields name
@@ -171,11 +311,12 @@ func syncPairs(structValue reflect.Value, pairs []deprecatedFieldPair) ([]Deprec
 	assigned := buf[:0]
 
 	for i := range pairs {
-		set, took, err := pairs[i].copy(structValue, assigned)
-		if took {
-			assigned = append(assigned, pairs[i].replacement)
-		}
+		var (
+			set bool
+			err error
+		)
 
+		set, assigned, err = pairs[i].copy(structValue, assigned)
 		if err != nil {
 			if valueErr == nil {
 				valueErr = err
@@ -198,192 +339,28 @@ func syncPairs(structValue reflect.Value, pairs []deprecatedFieldPair) ([]Deprec
 	return used, nil
 }
 
-// moveDeprecatedFields copies the deprecated fields of a struct into their
-// replacements and then clears them.
-//
-// A later sync then has nothing to copy back into a replacement changed after
-// the move. A struct with invalid tags is left unchanged, and so is a replaced
-// field whose value its mapping does not list.
-//
-// Parameters:
-//   - structValue: the addressable struct value.
-func moveDeprecatedFields(structValue reflect.Value) {
-	pairs, err := deprecatedFieldPairs(structValue.Type())
-	if err != nil {
-		return
-	}
-
-	// Up to four assigned replacements fit on the stack.
-	var buf [4]int
-
-	assigned := buf[:0]
-
-	for i := range pairs {
-		_, took, err := pairs[i].copy(structValue, assigned)
-		if took {
-			assigned = append(assigned, pairs[i].replacement)
-		}
-
-		if err == nil {
-			structValue.Field(pairs[i].deprecated).SetZero()
-		}
-	}
-}
-
 // syncedCopy returns a copy of a struct with its deprecated fields moved into
 // their replacements.
 //
 // The struct is copied only when a deprecated field holds a value. A struct
-// with none, or with invalid tags, is returned as it is.
+// with none is returned as it is.
 //
 // Parameters:
-//   - structValue: the struct value, which is not changed.
+//   - structValue: the struct value, which is not changed. It may be invalid
+//     when there are no pairs.
 //
 // Returns:
 //   - reflect.Value: the synced copy, or structValue itself.
-func syncedCopy(structValue reflect.Value) reflect.Value {
-	if structValue.Kind() != reflect.Struct {
-		return structValue
-	}
-
-	pairs, err := deprecatedFieldPairs(structValue.Type())
-	if err != nil || !anySet(pairs, structValue) {
+func (pairs deprecatedFieldPairs) syncedCopy(structValue reflect.Value) reflect.Value {
+	if !pairs.anySet(structValue) {
 		return structValue
 	}
 
 	synced := reflect.New(structValue.Type()).Elem()
 	synced.Set(structValue)
-	moveDeprecatedFields(synced)
+	pairs.move(synced)
 
 	return synced
-}
-
-// anySet reports whether a struct sets any deprecated field of its pairs.
-//
-// Parameters:
-//   - pairs: the deprecated field pairs of the struct's type.
-//   - structValue: the struct value.
-//
-// Returns:
-//   - bool: whether a deprecated field holds a value to copy.
-func anySet(pairs []deprecatedFieldPair, structValue reflect.Value) bool {
-	return slices.ContainsFunc(pairs, func(p deprecatedFieldPair) bool { return p.isSet(structValue) })
-}
-
-// deprecatedStruct returns the struct a config points to and the deprecated
-// field pairs of its type.
-//
-// Parameters:
-//   - config: a pointer to the config struct.
-//
-// Returns:
-//   - reflect.Value: the struct value.
-//   - []deprecatedFieldPair: the pairs of the struct's type.
-//   - error: [ErrInvalidDeprecatedField] when config is not a pointer to a
-//     struct or a tag names no usable replacement.
-func deprecatedStruct(config types.ServiceConfig) (reflect.Value, []deprecatedFieldPair, error) {
-	// A nil pointer has no element, so its struct value stays invalid.
-	var structValue reflect.Value
-	if value := reflect.ValueOf(config); value.Kind() == reflect.Pointer {
-		structValue = value.Elem()
-	}
-
-	if structValue.Kind() != reflect.Struct {
-		// The type alone is formatted, so the config does not move to the heap.
-		return structValue, nil, fmt.Errorf("%w: %v is not a pointer to a struct", ErrInvalidDeprecatedField, reflect.TypeOf(config))
-	}
-
-	pairs, err := deprecatedFieldPairs(structValue.Type())
-
-	return structValue, pairs, err
-}
-
-// deprecatedFieldPairs finds the deprecated fields of a struct type and their
-// replacements.
-//
-// The tags of a type are read on its first call, and its pairs are kept for
-// later calls. A type whose tags are invalid is read again on each call.
-// Concurrent calls are safe.
-//
-// Parameters:
-//   - structType: the config struct type.
-//
-// Returns:
-//   - []deprecatedFieldPair: one pair for each field with a `deprecated` or
-//     `replacedby` tag, in field order. Callers must not change it.
-//   - error: [ErrInvalidDeprecatedField] when a tag names no usable
-//     replacement. A promoted field is rejected, because an embedded pointer
-//     on its path can be nil. A deprecated or replaced field is rejected,
-//     because chains would depend on field order.
-func deprecatedFieldPairs(structType reflect.Type) ([]deprecatedFieldPair, error) {
-	cached, _ := deprecatedFieldPairsByType.Load(structType)
-	if pairs, found := cached.([]deprecatedFieldPair); found {
-		return pairs, nil
-	}
-
-	var (
-		pairs   []deprecatedFieldPair
-		invalid error
-		fields  []FieldInfo
-	)
-
-	// The loop body is a closure, so it breaks instead of returning. A return
-	// in it would move the results to the heap on every call, cache hits too.
-	for field := range structType.Fields() {
-		if _, replaced := field.Tag.Lookup(replacedByTag); replaced {
-			if fields == nil {
-				fields = getStructFieldInfo(structType, enumsOf(structType))
-			}
-
-			var pair deprecatedFieldPair
-
-			pair, invalid = replacedFieldPair(structType, fields, field.Index[0])
-			if invalid != nil {
-				break
-			}
-
-			pairs = append(pairs, pair)
-
-			continue
-		}
-
-		name, tagged := field.Tag.Lookup(deprecatedFieldTag)
-		if !tagged {
-			continue
-		}
-
-		replacement, found := structType.FieldByName(name)
-		_, chained := replacement.Tag.Lookup(deprecatedFieldTag)
-		_, replaced := replacement.Tag.Lookup(replacedByTag)
-
-		if !found || len(replacement.Index) != 1 || chained || replaced || name == field.Name ||
-			!field.IsExported() || !replacement.IsExported() || replacement.Type != field.Type {
-			invalid = fmt.Errorf(
-				"%w: %s.%s names %q as its replacement",
-				ErrInvalidDeprecatedField, structType.Name(), field.Name, name,
-			)
-
-			break
-		}
-
-		pairs = append(pairs, deprecatedFieldPair{
-			deprecation:      Deprecation{Name: field.Name, Replacement: name},
-			replaced:         nil,
-			replacementField: nil,
-			mappedValues:     nil,
-			deprecated:       field.Index[0],
-			replacement:      replacement.Index[0],
-		})
-	}
-
-	if invalid != nil {
-		return nil, invalid
-	}
-
-	// Concurrent first calls store equal pairs, so either one may stay.
-	deprecatedFieldPairsByType.Store(structType, pairs)
-
-	return pairs, nil
 }
 
 // copy copies the deprecated field into its replacement when the deprecated
@@ -401,17 +378,15 @@ func deprecatedFieldPairs(structType reflect.Type) ([]deprecatedFieldPair, error
 //     later pairs.
 //
 // Returns:
-//   - set: whether the deprecated field is set.
-//   - took: whether a replaced field's value was copied, so the caller adds
-//     the replacement to assigned.
-//   - err: an error wrapping [ErrInvalidValueForType] for a replaced field's
+//   - bool: whether the deprecated field is set.
+//   - []int: assigned, with the replacement added when a replaced field's
+//     value was copied into it.
+//   - error: an error wrapping [ErrInvalidValueForType] for a replaced field's
 //     value that its mapping does not list, or that the replacement cannot
 //     hold. Nothing is copied then.
-//
-//nolint:nonamedreturns // Same-type returns need names.
-func (p *deprecatedFieldPair) copy(structValue reflect.Value, assigned []int) (set, took bool, err error) {
+func (p *deprecatedFieldPair) copy(structValue reflect.Value, assigned []int) (bool, []int, error) {
 	if !p.isSet(structValue) {
-		return false, false, nil
+		return false, assigned, nil
 	}
 
 	deprecated := structValue.Field(p.deprecated)
@@ -426,12 +401,12 @@ func (p *deprecatedFieldPair) copy(structValue reflect.Value, assigned []int) (s
 			replacement.Set(deprecated)
 		}
 
-		return true, false, nil
+		return true, assigned, nil
 	}
 
-	mapped, err := p.replaced.replacedValue(deprecated.String())
+	mapped, err := p.replacedValue(deprecated.String())
 	if err != nil {
-		return false, false, fmt.Errorf("%s: %w", p.deprecation.Name, err)
+		return false, assigned, fmt.Errorf("%s: %w", p.deprecation.Name, err)
 	}
 
 	parsed, found := p.mappedValues[mapped]
@@ -441,7 +416,7 @@ func (p *deprecatedFieldPair) copy(structValue reflect.Value, assigned []int) (s
 		// value passed as written, so this also checks it.
 		scratch := reflect.New(structValue.Type()).Elem()
 		if valid, err := SetConfigField(scratch, p.replacementField, mapped); !valid || err != nil {
-			return false, false, fmt.Errorf(
+			return false, assigned, fmt.Errorf(
 				"%s: %w: %q for %s", p.deprecation.Name, ErrInvalidValueForType, mapped, p.replacementField.Name,
 			)
 		}
@@ -451,9 +426,10 @@ func (p *deprecatedFieldPair) copy(structValue reflect.Value, assigned []int) (s
 
 	if unset {
 		replacement.Set(parsed)
+		assigned = append(assigned, p.replacement)
 	}
 
-	return true, unset, nil
+	return true, assigned, nil
 }
 
 // isSet reports whether the deprecated field holds a value to copy.
@@ -474,6 +450,39 @@ func (p *deprecatedFieldPair) isSet(structValue reflect.Value) bool {
 	}
 
 	return p.replaced == nil || !equalFoldSameLength(deprecated.String(), p.replaced.DefaultValue)
+}
+
+// replacedValue returns the value that the replacement key takes for a value
+// of a replaced field's keys.
+//
+// The value matches its mapping in any case, but only at the mapped value's
+// byte length, so a look-alike such as the long s in httpſ does not match
+// https. A field without a mapping passes the value as written.
+//
+// Parameters:
+//   - value: the value of a key that the replacement key replaces.
+//
+// Returns:
+//   - string: the value for the replacement key.
+//   - error: an error wrapping [ErrInvalidValueForType] that lists the
+//     accepted values, for a value the mapping does not list.
+func (p *deprecatedFieldPair) replacedValue(value string) (string, error) {
+	if p.values == nil {
+		return value, nil
+	}
+
+	for _, replacement := range p.values {
+		if equalFoldSameLength(replacement.from, value) {
+			return replacement.to, nil
+		}
+	}
+
+	accepted := make([]string, 0, len(p.values))
+	for _, replacement := range p.values {
+		accepted = append(accepted, replacement.from)
+	}
+
+	return "", fmt.Errorf("%w: %q (accepted: %s)", ErrInvalidValueForType, value, strings.Join(accepted, ", "))
 }
 
 // replacedFieldPair pairs a field whose keys another key replaces with the
@@ -521,7 +530,19 @@ func replacedFieldPair(structType reflect.Type, fields []FieldInfo, index int) (
 	default:
 	}
 
-	mappedValues, err := parseReplacedValuesInto(structType, replaced, replacement)
+	var values []valueReplacement
+
+	if tag, tagged := structType.Field(index).Tag.Lookup(replacedValuesTag); tagged {
+		var valid bool
+		if values, valid = parseReplacedValues(tag); !valid {
+			return deprecatedFieldPair{}, fmt.Errorf(
+				"%w: %s.%s has a replacedvalues tag that is not from=to pairs",
+				ErrInvalidDeprecatedField, structType.Name(), name,
+			)
+		}
+	}
+
+	mappedValues, err := parseReplacedValuesInto(structType, name, values, replacement)
 	if err != nil {
 		return deprecatedFieldPair{}, err
 	}
@@ -531,49 +552,69 @@ func replacedFieldPair(structType reflect.Type, fields []FieldInfo, index int) (
 		replaced:         replaced,
 		replacementField: replacement,
 		mappedValues:     mappedValues,
+		values:           values,
 		deprecated:       index,
 		replacement:      replacement.index,
 	}, nil
 }
 
-// parseReplacedValuesInto checks a replaced field's value mapping and parses
-// each mapped value as the replacement's type.
+// parseReplacedValues reads a `replacedvalues` tag.
+//
+// Parameters:
+//   - tag: from=to pairs separated by commas, such as "http=yes,https=no".
+//
+// Returns:
+//   - []valueReplacement: the pairs in tag order, each from value in lower
+//     case.
+//   - bool: false when a pair has no equals sign or an empty from value.
+func parseReplacedValues(tag string) ([]valueReplacement, bool) {
+	pairs := strings.Split(tag, ",")
+	values := make([]valueReplacement, 0, len(pairs))
+
+	for _, pair := range pairs {
+		from, to, found := strings.Cut(pair, "=")
+		if !found || from == "" {
+			return nil, false
+		}
+
+		values = append(values, valueReplacement{from: strings.ToLower(from), to: to})
+	}
+
+	return values, true
+}
+
+// parseReplacedValuesInto parses each mapped value of a replaced field as the
+// replacement's type.
 //
 // Parameters:
 //   - structType: the config struct type.
-//   - replaced: the replaced field.
+//   - name: the name of the replaced field.
+//   - values: the replaced field's value mapping, or nil.
 //   - replacement: the field of the replacement key.
 //
 // Returns:
 //   - map[string]reflect.Value: the parsed value of each mapped value, or nil
 //     for a field without a mapping or a replacement that holds a list, map,
 //     or other reference, whose values no two configs may share.
-//   - error: an error wrapping [ErrInvalidDeprecatedField] for a malformed
-//     `replacedvalues` tag or a mapped value that does not parse into the
-//     replacement, or nil.
-func parseReplacedValuesInto(structType reflect.Type, replaced, replacement *FieldInfo) (map[string]reflect.Value, error) {
-	// A malformed tag leaves an empty mapping, and a missing tag none.
-	if replaced.replacedValues != nil && len(replaced.replacedValues) == 0 {
-		return nil, fmt.Errorf(
-			"%w: %s.%s has a replacedvalues tag that is not from=to pairs",
-			ErrInvalidDeprecatedField, structType.Name(), replaced.Name,
-		)
-	}
-
+//   - error: an error wrapping [ErrInvalidDeprecatedField] for a mapped value
+//     that does not parse into the replacement, or nil.
+func parseReplacedValuesInto(
+	structType reflect.Type, name string, values []valueReplacement, replacement *FieldInfo,
+) (map[string]reflect.Value, error) {
 	var parsed map[string]reflect.Value
 
-	for _, value := range replaced.replacedValues {
+	for _, value := range values {
 		scratch := reflect.New(structType).Elem()
 		if valid, err := SetConfigField(scratch, replacement, value.to); !valid || err != nil {
 			return nil, fmt.Errorf(
 				"%w: %s.%s maps %q onto %q, which %s cannot hold",
-				ErrInvalidDeprecatedField, structType.Name(), replaced.Name, value.from, value.to, replacement.Name,
+				ErrInvalidDeprecatedField, structType.Name(), name, value.from, value.to, replacement.Name,
 			)
 		}
 
 		if isScalarKind(replacement.Type.Kind()) {
 			if parsed == nil {
-				parsed = make(map[string]reflect.Value, len(replaced.replacedValues))
+				parsed = make(map[string]reflect.Value, len(values))
 			}
 
 			parsed[value.to] = scratch.Field(replacement.index)
