@@ -44,14 +44,6 @@ const (
 	prioritySoundAndVibration = 8
 )
 
-// The range of priorities a send accepts.
-const (
-	// minPriority is the lowest priority a send accepts.
-	minPriority = -2
-	// maxPriority is the highest priority a send accepts.
-	maxPriority = 10
-)
-
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
 	_ types.Service          = (*Service)(nil)
@@ -215,8 +207,7 @@ func applyLevel(config *Config, params *types.Params) {
 //   - Config: the config for this send.
 //   - map[string]any: the extras for this send.
 //   - error: a params error or the error from the config's checks, such as
-//     [ErrHostMissing]. Otherwise [ErrInvalidPriority] for a priority outside
-//     -2 to 10.
+//     [ErrHostMissing].
 func (s *Service) processConfig(ctx context.Context, params *types.Params) (Config, map[string]any, error) {
 	config := *s.Config
 
@@ -240,10 +231,6 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 	config.prioritySet = !s.pkr.KeepsDefault(s.Config, params, priorityKey)
 	if !config.prioritySet {
 		applyLevel(&config, params)
-	}
-
-	if config.Priority < minPriority || config.Priority > maxPriority {
-		return config, nil, ErrInvalidPriority
 	}
 
 	if config.Date != "" {

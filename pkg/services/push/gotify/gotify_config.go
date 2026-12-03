@@ -48,10 +48,10 @@ type Config struct {
 	// Deprecated: Gotify stamps each message with the server time, so a date has no effect.
 	Date string `default:"" desc:"Deprecated: not sent, because Gotify sets the date of each message" key:"date"`
 
-	// Priority is the message priority, from -2 to 10, higher being more
-	// important. It is sent only when the URL or the send sets it, or the
-	// level param chooses it.
-	Priority int `default:"0" desc:"Message priority, from -2 to 10" key:"priority" levelmapped:"true"`
+	// Priority is the message priority, higher being more important. It is
+	// sent only when the URL or the send sets it, or the level param chooses
+	// it.
+	Priority int `default:"0" desc:"Message priority, higher being more important" key:"priority" levelmapped:"true"`
 	// DisableTLS sends the request over HTTP instead of HTTPS.
 	DisableTLS bool `default:"No" desc:"Send over HTTP instead of HTTPS" key:"disabletls"`
 	// SkipTLSVerify skips verification of the server's TLS certificate.

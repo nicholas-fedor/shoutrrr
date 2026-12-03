@@ -215,21 +215,21 @@ func TestSend(t *testing.T) {
 			wantBody: `{"message":"Hello","title":"Backup","priority":5}`,
 		},
 		{
-			name:     "priority in the URL",
-			rawURL:   testServiceURL + "?priority=-2",
+			name:     "negative priority in the URL",
+			rawURL:   testServiceURL + "?priority=-3",
 			message:  "Hello",
 			wantURL:  testEndpoint,
 			wantKey:  testToken,
-			wantBody: `{"message":"Hello","title":"Shoutrrr notification","priority":-2}`,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","priority":-3}`,
 		},
 		{
-			name:     "highest priority param",
+			name:     "priority param above the Android bands",
 			rawURL:   testServiceURL,
-			params:   &types.Params{"priority": "10"},
+			params:   &types.Params{"priority": "11"},
 			message:  "Hello",
 			wantURL:  testEndpoint,
 			wantKey:  testToken,
-			wantBody: `{"message":"Hello","title":"Shoutrrr notification","priority":10}`,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","priority":11}`,
 		},
 		{
 			name:     "zero priority param",
@@ -408,9 +408,8 @@ func TestSendLogsDroppedParams(t *testing.T) {
 		logs.String())
 }
 
-// TestSendValidation verifies that a send rejects an empty message, an
-// invalid token, an out of range priority, and an unknown param before any
-// request.
+// TestSendValidation verifies that a send rejects an empty message or an
+// unknown param before any request.
 func TestSendValidation(t *testing.T) {
 	t.Parallel()
 
@@ -423,8 +422,6 @@ func TestSendValidation(t *testing.T) {
 		message string
 	}{
 		{name: "empty message", rawURL: testServiceURL, wantErr: ErrEmptyMessage},
-		{name: "priority too high", rawURL: testServiceURL, params: &types.Params{"priority": "11"}, message: "Hello", wantErr: ErrInvalidPriority},
-		{name: "priority too low in the URL", rawURL: testServiceURL + "?priority=-3", message: "Hello", wantErr: ErrInvalidPriority},
 		{name: "unknown param", rawURL: testServiceURL, params: &types.Params{"unknown": "value"}, message: "Hello", wantErr: format.ErrInvalidConfigKey},
 	}
 

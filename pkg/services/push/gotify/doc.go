@@ -24,7 +24,7 @@
 // The following query parameters can be used to configure the service:
 //
 //   - title: notification title (default: "Shoutrrr notification")
-//   - priority: message priority (-2 to 10, where higher numbers indicate higher priority; negative values have special meanings in some clients).
+//   - priority: message priority, sent as given without a range check. A higher priority is more important.
 //     When unset, the priority is left out and Gotify applies the application's default priority.
 //   - disabletls: set to "yes" to disable TLS (use HTTP instead of HTTPS)
 //   - skiptlsverify: set to "yes" to skip TLS certificate verification (insecure, use with caution).
@@ -48,7 +48,7 @@
 //
 // ## Notification with custom title and high priority
 //
-//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=Alert&priority=1"
+//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=Alert&priority=8"
 //	err := shoutrrr.Send(url, "System is down!")
 //
 // ## Notification with extras
@@ -77,14 +77,14 @@
 //
 // Send alerts from monitoring systems like Nagios, Prometheus, or Zabbix:
 //
-//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=Alert&priority=1"
+//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=Alert&priority=8"
 //	err := shoutrrr.Send(url, "Disk space critical: 95% used")
 //
 // ## CI/CD Pipeline Notifications
 //
 // Notify about build status from Jenkins, GitHub Actions, or GitLab CI:
 //
-//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=Build%20Failed&priority=0"
+//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=Build%20Failed&priority=5"
 //	err := shoutrrr.Send(url, "Build #123 failed on main branch")
 //
 // ## Home Automation
@@ -112,7 +112,7 @@
 //
 // Send urgent notifications for incident response:
 //
-//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=INCIDENT&priority=1&extras=%7B%22severity%22%3A%22critical%22%2C%22team%22%3A%22ops%22%7D"
+//	url := "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?title=INCIDENT&priority=10&extras=%7B%22severity%22%3A%22critical%22%2C%22team%22%3A%22ops%22%7D"
 //	err := shoutrrr.Send(url, "Database connection lost - immediate attention required")
 //
 // # Error Handling
@@ -154,7 +154,7 @@
 // - Application tokens from earlier Gotify versions are exactly 15 characters long, start with 'A', and use only a-z, A-Z, 0-9, ., -, _. Gotify 3 still accepts them
 // - Client tokens (gtfyc. or 15 characters starting with 'C') are rejected when the URL is read, because Gotify sends a message for one only with an application ID
 // - Message content cannot be empty
-// - Priority can be set to a value between -2 and 10, where -2 is the lowest and 10 is the highest priority. Negative values have special meanings in some clients.
+// - Shoutrrr imposes no priority range and sends the priority as given
 // - The date parameter is deprecated and not sent, because Gotify stamps each message with the server time. A warning is logged the first time it is set
 // - Extras field accepts valid JSON objects for custom data
 // - A send without a deadline is bounded by the 10 second send budget

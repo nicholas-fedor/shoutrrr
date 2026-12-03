@@ -91,15 +91,19 @@ Shoutrrr logs a warning the first time it sends without verifying the certificat
 
 ### Priority Levels
 
-Gotify supports priority levels to control how notifications are displayed and handled:
+Shoutrrr imposes no priority range and sends the priority as given.
+A higher priority means a more important message.
+Gotify's clients decide how intrusive each priority is, as [Gotify's priority docs](https://gotify.net/docs/priority) describe for the Android app:
 
-- **-2**: Very low priority (may be hidden in some clients)
-- **-1**: Low priority
-- **0**: Normal priority
-- **1**: High priority
-- **2 to 10**: Very high priority (may trigger special handling like persistent notifications)
+| Notification                                 | Priority |
+| -------------------------------------------- | -------- |
+| No notification                              | 0        |
+| Icon in notification bar                     | 1 - 3    |
+| Icon in notification bar + Sound             | 4 - 7    |
+| Icon in notification bar + Sound + Vibration | 8 - 10   |
 
-Higher priority notifications typically appear more prominently and may bypass quiet hours or notification filters. The priority can be set to a value between -2 and 10, where -2 is the lowest priority and 10 is the highest. Negative values have special meanings in some clients.
+The Android app treats a priority below 0 like 0 and one above 10 like 10.
+The WebUI plays a sound for priority 4 or higher.
 
 When neither the URL nor the send params set a priority, Shoutrrr leaves it out of the message, and Gotify applies the application's default priority.
 A priority set explicitly is always sent, including 0.
@@ -107,14 +111,14 @@ A priority set explicitly is always sent, including 0.
 #### Message Level
 
 A sender can set a message level with the `level` param, as `Params.SetLevel` does.
-When neither the URL nor the send params set a priority, the level picks one from the bands of the Gotify Android app:
+When neither the URL nor the send params set a priority, the level picks one from each band of the Android app above:
 
-| Level   | Priority                | Android notification       |
-|---------|-------------------------|----------------------------|
-| Debug   | 2                       | Icon only                  |
-| Info    | The application default |                            |
-| Warning | 5                       | Icon and sound             |
-| Error   | 8                       | Icon, sound, and vibration |
+| Level   | Priority                |
+|---------|-------------------------|
+| Debug   | 2                       |
+| Info    | The application default |
+| Warning | 5                       |
+| Error   | 8                       |
 
 A priority set in the URL or the send params, including 0, takes precedence over the level.
 
@@ -164,16 +168,6 @@ Messages must contain at least one character. Empty messages are not allowed.
     ```
     **Error**: `message cannot be empty`
 
-### Priority Ranges
-
-Priority values must be integers between -2 and 10 inclusive. Values outside this range will be rejected.
-
-!!! Failure "Validation Failure Example"
-    ```bash
-    shoutrrr send --url "gotify://gotify.example.com/TOKEN?priority=15" --message "test"
-    ```
-    **Error**: `priority must be between -2 and 10`
-
 ## Examples
 
 !!! Example "Common usage"
@@ -201,7 +195,7 @@ Priority values must be integers between -2 and 10 inclusive. Values outside thi
 
 !!! Example "With custom title and low priority"
     ```uri
-    gotify://gotify.example.com/TOKEN?title=Info&priority=-1
+    gotify://gotify.example.com/TOKEN?title=Info&priority=1
     ```
 
 !!! Example "With TLS disabled for self-signed certificates"
@@ -298,23 +292,12 @@ Priority values must be integers between -2 and 10 inclusive. Values outside thi
 - Always include a non-empty message in your notification
 - Check that your message parameter is properly set
 
-##### Invalid Priorities
-
-**Error**: `priority must be between -2 and 10`
-
-**Possible causes:**
-
-- Priority value is less than -2 or greater than 10
-- Priority parameter contains non-numeric characters
-
-**Solutions:**
-
-- Use integer values between -2 and 10
-- Verify the priority parameter is a valid number
-
 ##### Malformed Extras JSON
 
-**Error**: `failed to unmarshal extras JSON` or `failed to parse extras JSON from URL query`
+**Error**: `failed to parse extras JSON from URL query` when the URL is read.
+A malformed extras param does not fail the send.
+It logs the warning `extras param not parsed, using the configured extras` with a `failed to unmarshal extras JSON` error.
+The send then uses the configured extras.
 
 **Possible causes:**
 
