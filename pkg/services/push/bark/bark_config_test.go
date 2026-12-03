@@ -244,6 +244,53 @@ func TestConfigGetURL(t *testing.T) {
 	assert.Equal(t, rawURL, config.GetURL().String())
 }
 
+// TestConfigGetURLUnrootedPath verifies that GetURL writes a path without a
+// leading slash, as a config built in code may hold, with one. The URL's text
+// then reads back with the same host and path. An empty path stays empty.
+//
+// Without the slash, a URL without a host would read back with the path's
+// first segment as its host instead of failing for the missing host.
+func TestConfigGetURLUnrootedPath(t *testing.T) {
+	t.Parallel()
+
+	// tests lists hosts and paths with the path GetURL should write and the
+	// error reading its text back should give.
+	tests := []struct {
+		wantErr  error
+		name     string
+		host     string
+		path     string
+		wantPath string
+	}{
+		{name: "with a host", host: "example.com", path: "sub", wantPath: "/sub"},
+		{name: "without a host", path: "sub", wantPath: "/sub", wantErr: ErrMissingHost},
+		{name: "without a path", host: "example.com"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := &Config{Host: tt.host, DeviceKey: "device-key", Path: tt.path}
+			written := config.GetURL()
+			assert.Equal(t, tt.wantPath, written.Path)
+
+			restored := &Config{}
+			err := restored.SetURL(parseTestURL(t, written.String()))
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.host, restored.Host)
+			assert.Equal(t, tt.wantPath, restored.Path)
+		})
+	}
+}
+
 // TestConfigGetURLCategory verifies that GetURL leaves out the deprecated
 // category without changing the config.
 func TestConfigGetURLCategory(t *testing.T) {

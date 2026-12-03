@@ -190,6 +190,59 @@ func TestConfigGetURL(t *testing.T) {
 	}
 }
 
+// TestConfigGetURLUnrootedPath verifies that GetURL writes a path prefix
+// without a leading slash, as a config built in code may hold, with one. The
+// URL's text then reads back with the same host and path prefix. An empty
+// path prefix stays empty.
+//
+// Without the slash, a URL without a host would read back with the path
+// prefix as its host instead of failing for the missing host.
+func TestConfigGetURLUnrootedPath(t *testing.T) {
+	t.Parallel()
+
+	// tests lists hosts and path prefixes with the path GetURL should write
+	// and the error reading its text back should give.
+	tests := []struct {
+		wantErr  error
+		name     string
+		host     string
+		path     string
+		wantPath string
+	}{
+		{name: "with a host", host: "ha.example.com", path: "hass", wantPath: "/hass"},
+		{name: "without a host", path: "hass", wantPath: "/hass", wantErr: ErrHostMissing},
+		{name: "without a path prefix", host: "ha.example.com"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := newDefaultConfig(t)
+			config.Token = "s3cret"
+			config.Host = tt.host
+			config.Path = tt.path
+			config.Service = "notify.mobile_app_phone"
+
+			written := config.GetURL()
+			assert.Equal(t, tt.wantPath, written.Path)
+
+			restored := newDefaultConfig(t)
+			err := restored.SetURL(parseTestURL(t, written.String()))
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.host, restored.Host)
+			assert.Equal(t, tt.wantPath, restored.Path)
+		})
+	}
+}
+
 // TestConfigDomainService verifies how the service prop maps to a domain and
 // action: empty creates a persistent notification, a bare name calls a notify
 // target, and a dotted value names both.

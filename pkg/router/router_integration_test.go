@@ -2869,7 +2869,9 @@ func (v *configVariant) readBackText() string {
 
 // readOwnURL reads the variant's own URL into a copy of its config.
 //
-// It records the copy in readBack, or the error in readBackErr.
+// The URL is written as text and parsed again first, as a user stores it, so a
+// URL whose text reads back differently fails as it would for the user. It
+// records the copy in readBack, or the error in readBackErr.
 //
 // Parameters:
 //   - t: the test.
@@ -2881,7 +2883,17 @@ func (v *configVariant) readOwnURL(t *testing.T) failure {
 
 	readBack := cloneConfig(t, v.config)
 
-	if panicMsg := recovering(func() { v.readBackErr = readBack.SetURL(readBack.GetURL()) }); panicMsg != "" {
+	panicMsg := recovering(func() {
+		written, err := url.Parse(readBack.GetURL().String())
+		if err != nil {
+			v.readBackErr = err
+
+			return
+		}
+
+		v.readBackErr = readBack.SetURL(written)
+	})
+	if panicMsg != "" {
 		return fail(failPanic, "reading back %s %s", v.name, panicMsg)
 	}
 
@@ -3257,8 +3269,9 @@ func configField(service types.Service) (reflect.Value, bool) {
 // They are the zero config of the service's config type and the fixture's
 // config with each set exported field cleared in turn. Then come the fixture's
 // config with each enum field set to each of [undefinedEnumValues]. The
-// variants of [deprecatedVariants] follow, and then the fixture's config with
-// its Host field set to each of [invalidHosts].
+// variants of [deprecatedVariants] follow, then the fixture's config with its
+// Host field set to each of [invalidHosts], and last the variants of
+// [subpathVariants].
 //
 // Parameters:
 //   - t: the test.
@@ -3304,6 +3317,7 @@ func configVariants(t *testing.T, fx *fixture) ([]configVariant, failure) {
 	variants = append(variants, enumVariants(t, fixtureConfig)...)
 	variants = append(variants, deprecatedVariants(t, fixtureConfig)...)
 	variants = append(variants, hostVariants(t, fixtureConfig)...)
+	variants = append(variants, subpathVariants(t, fixtureConfig, subpathFields[fx.scheme])...)
 
 	for i := range variants {
 		if result := variants[i].readOwnURL(t); result.kind != failNone {
@@ -3338,6 +3352,51 @@ func hostVariants(t *testing.T, config types.ServiceConfig) []configVariant {
 			config: withText(t, config, field.Index, host),
 			name:   fmt.Sprintf("the fixture's config with Host set to %q", host),
 		})
+	}
+
+	return variants
+}
+
+// subpathVariants returns copies of a config with each of the given subpath
+// fields set to a path without a leading slash, as a config built in code may
+// hold.
+//
+// Each field gets two copies, one with the config's host and one without it.
+// A URL that writes such a path after an empty host reads back with the path's
+// first segment as its host.
+//
+// Parameters:
+//   - t: the test.
+//   - config: the config to copy.
+//   - fields: the names of the subpath fields, as [subpathFields] lists them.
+//
+// Returns:
+//   - []configVariant: the variants, not yet read back.
+func subpathVariants(t *testing.T, config types.ServiceConfig, fields []string) []configVariant {
+	t.Helper()
+
+	const unrootedPath = "sub/dir"
+
+	configType := reflect.TypeOf(config).Elem()
+	host, hasHost := configType.FieldByName("Host")
+	variants := make([]configVariant, 0, 2*len(fields))
+
+	for _, name := range fields {
+		field, ok := configType.FieldByName(name)
+		require.True(t, ok, "%s has no field %s", configType, name)
+
+		unrooted := withText(t, config, field.Index, unrootedPath)
+		variants = append(variants, configVariant{
+			config: unrooted,
+			name:   fmt.Sprintf("the fixture's config with %s set to %q", name, unrootedPath),
+		})
+
+		if hasHost && host.Type.Kind() == reflect.String {
+			variants = append(variants, configVariant{
+				config: withText(t, unrooted, host.Index, ""),
+				name:   fmt.Sprintf("the fixture's config with %s set to %q and no Host", name, unrootedPath),
+			})
+		}
 	}
 
 	return variants

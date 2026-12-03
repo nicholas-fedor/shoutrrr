@@ -282,6 +282,54 @@ func TestConfigGetURLSubpath(t *testing.T) {
 	assert.Equal(t, Config{Host: testHost, Path: "/gotify/", Token: testToken, Title: defaultTitle, UseHeader: true}, *roundTrip)
 }
 
+// TestConfigGetURLUnrootedSubpath verifies that GetURL writes a subpath
+// without a leading slash, as a config built in code may hold, with one, and a
+// token without a subpath after a slash. The URL's text then reads back with
+// the same host, subpath, and token.
+//
+// Without the slash, a URL without a host would read back with the subpath, or
+// the token when there is no subpath, as its host instead of failing for the
+// missing host.
+func TestConfigGetURLUnrootedSubpath(t *testing.T) {
+	t.Parallel()
+
+	// tests lists hosts and subpaths with the path GetURL should write and the
+	// error reading its text back should give.
+	tests := []struct {
+		wantErr  error
+		name     string
+		host     string
+		path     string
+		wantPath string
+	}{
+		{name: "with a host", host: testHost, path: "gotify", wantPath: "/gotify/" + testToken},
+		{name: "without a host", path: "gotify", wantPath: "/gotify/" + testToken, wantErr: ErrHostMissing},
+		{name: "without a host or a subpath", wantPath: "/" + testToken, wantErr: ErrHostMissing},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := &Config{Host: tt.host, Path: tt.path, Token: testToken, Title: defaultTitle, UseHeader: true}
+			written := config.GetURL()
+			assert.Equal(t, tt.wantPath, written.Path)
+
+			restored := &Config{}
+			err := restored.SetURL(parseTestURL(t, written.String()))
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, Config{Host: tt.host, Path: "/gotify/", Token: testToken, Title: defaultTitle, UseHeader: true}, *restored)
+		})
+	}
+}
+
 // TestConfigGetURLSkipsUnmarshalableExtras verifies that GetURL leaves out
 // extras that cannot be written as JSON and keeps the rest of the URL.
 func TestConfigGetURLSkipsUnmarshalableExtras(t *testing.T) {

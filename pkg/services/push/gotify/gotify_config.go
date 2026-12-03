@@ -241,17 +241,25 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	return c.validate()
 }
 
-// tokenPath returns the URL path of the subpath and the token, separated by a
-// slash when the subpath has none at its end.
+// tokenPath returns the URL path of the subpath and the token, with a leading
+// slash and a slash between the subpath and the token.
 //
 // Returns:
 //   - string: the URL path.
 func (c *Config) tokenPath() string {
-	if c.Path == "" || strings.HasSuffix(c.Path, "/") {
-		return c.Path + c.Token
+	// In a URL without a host, a path without a leading slash would read back
+	// as the host.
+	lead := ""
+	if !strings.HasPrefix(c.Path, "/") {
+		lead = "/"
 	}
 
-	return c.Path + "/" + c.Token
+	separator := "/"
+	if c.Path == "" || strings.HasSuffix(c.Path, "/") {
+		separator = ""
+	}
+
+	return lead + c.Path + separator + c.Token
 }
 
 // validate checks the host and the token that every request needs.

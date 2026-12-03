@@ -135,18 +135,12 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 // Returns:
 //   - string: the API URL for the endpoint.
 func (c *Config) apiURL(endpoint string) string {
-	path := strings.Builder{}
-	if !strings.HasPrefix(c.Path, "/") {
-		path.WriteByte('/')
+	path := c.urlPath()
+
+	separator := "/"
+	if strings.HasSuffix(path, "/") {
+		separator = ""
 	}
-
-	path.WriteString(c.Path)
-
-	if !strings.HasSuffix(path.String(), "/") {
-		path.WriteByte('/')
-	}
-
-	path.WriteString(endpoint)
 
 	scheme := schemeHTTPS
 	if c.DisableTLS {
@@ -156,7 +150,7 @@ func (c *Config) apiURL(endpoint string) string {
 	apiURL := url.URL{
 		Scheme: scheme,
 		Host:   c.Host,
-		Path:   path.String(),
+		Path:   path + separator + endpoint,
 	}
 
 	return apiURL.String()
@@ -176,7 +170,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 		Host:       c.Host,
 		Scheme:     Scheme,
 		ForceQuery: true,
-		Path:       c.Path,
+		Path:       c.urlPath(),
 		RawQuery:   format.BuildQuery(resolver),
 	}
 }
@@ -211,6 +205,22 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	}
 
 	return c.validate()
+}
+
+// urlPath returns the server path with a leading slash, or an empty path when
+// the config has none.
+//
+// Without the slash, the URL a config without a host writes would read back
+// with the path's first segment as its host.
+//
+// Returns:
+//   - string: the server path.
+func (c *Config) urlPath() string {
+	if c.Path == "" || strings.HasPrefix(c.Path, "/") {
+		return c.Path
+	}
+
+	return "/" + c.Path
 }
 
 // validate checks that the config has the device key and the host a push
