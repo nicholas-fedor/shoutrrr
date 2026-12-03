@@ -15,9 +15,6 @@ var (
 	// ErrEmptyMessage indicates that the message to send is empty.
 	ErrEmptyMessage = errors.New("message cannot be empty")
 
-	// ErrInvalidPriority indicates that the priority value is outside the valid range.
-	ErrInvalidPriority = errors.New("priority must be between -2 and 10")
-
 	// ErrExtrasUnmarshalFailed indicates failure to unmarshal extras JSON.
 	ErrExtrasUnmarshalFailed = errors.New("failed to unmarshal extras JSON")
 

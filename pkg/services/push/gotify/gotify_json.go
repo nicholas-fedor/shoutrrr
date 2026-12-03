@@ -18,8 +18,8 @@ type MessageRequest struct {
 	// Deprecated: Gotify stamps each message with the server time, so a date has no effect.
 	Date *string `json:"-"`
 
-	// Priority is the message priority, from -2 to 10. It is left out when nil,
-	// so Gotify applies the application's default priority.
+	// Priority is the message priority, higher being more important. It is left
+	// out when nil, so Gotify applies the application's default priority.
 	Priority *int `json:"priority,omitzero"`
 	// Message is the message text.
 	Message string `json:"message"`
