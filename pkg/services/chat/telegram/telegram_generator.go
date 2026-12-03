@@ -26,7 +26,7 @@ type Generator struct {
 	// userDialog asks the questions and reads the answers.
 	userDialog *generator.UserDialog
 	// client calls the Bot API with the token the user entered.
-	client *Client
+	client *apiClient
 	// botName is the bot's username, shown in the prompts.
 	botName string
 	// chats holds the IDs of the selected chats.
@@ -143,13 +143,13 @@ func (g *Generator) Generate(
 	// Fetch the bot info with the default timeout, and switch to a client that
 	// outlasts the long poll only once polling starts. Both refuse a redirect
 	// to another host, which would carry the bot token in the request path.
-	g.client = &Client{
+	g.client = &apiClient{
 		httpClient: httpclient.NewClient(roundTripper, defaultHTTPTimeout),
 		token:      token,
 		apiURL:     apiURL,
 	}
 
-	botInfo, err := g.client.GetBotInfo()
+	botInfo, err := g.client.getMe()
 	if err != nil {
 		return &Config{}, err
 	}
@@ -169,7 +169,7 @@ func (g *Generator) Generate(
 	for !g.done {
 		userDialog.Writelnf("Waiting for messages to arrive...")
 
-		updates, err := g.client.GetUpdates(
+		updates, err := g.client.getUpdates(
 			lastUpdate,
 			UpdatesLimit,
 			UpdatesTimeout,
@@ -239,7 +239,7 @@ func (g *Generator) Generate(
 	userDialog.Writelnf("Cleaning up the bot session...")
 
 	// Notify API that we got the updates
-	if _, err = g.client.GetUpdates(lastUpdate, 0, 0, nil); err != nil {
+	if _, err = g.client.getUpdates(lastUpdate, 0, 0, nil); err != nil {
 		g.userDialog.Writelnf(
 			"Failed to mark last updates as received: %v",
 			format.ColorizeError(err),

@@ -169,7 +169,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		s.warnings.Plaintext(ctx, s)
 	}
 
-	client := Client{httpClient: s.sendClient(ctx, &config), token: config.Token, apiURL: config.APIURL}
+	client := apiClient{httpClient: s.sendClient(ctx, &config), token: config.Token, apiURL: config.APIURL}
 	endpoint := client.endpointURL("sendMessage")
 
 	// The chats go out one at a time, so they share one payload and one reply.

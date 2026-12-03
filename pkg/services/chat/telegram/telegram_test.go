@@ -230,6 +230,8 @@ func TestSendSucceeds(t *testing.T) {
 
 // TestSendReportsFailures verifies that a send reports transport errors, error
 // statuses, and Telegram API failures, including those returned with HTTP 200.
+// The body of a status below 400, such as a redirect the client did not
+// follow, is not read as a Telegram API error.
 func TestSendReportsFailures(t *testing.T) {
 	t.Parallel()
 
@@ -267,9 +269,21 @@ func TestSendReportsFailures(t *testing.T) {
 			wantDescription: "Bad Request: chat not found",
 		},
 		{
+			name:      "Telegram error with a redirect status",
+			transport: respondWith(http.StatusTemporaryRedirect, `{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`),
+			wantErr:   jsonclient.ErrUnexpectedStatus,
+			wantText:  "307",
+		},
+		{
 			name:      "failure without a description",
 			transport: respondWith(http.StatusOK, `{"ok":false}`),
 			wantErr:   ErrUnexpectedResponse,
+		},
+		{
+			name:      "Telegram error code without a description",
+			transport: respondWith(http.StatusOK, `{"ok":false,"error_code":429}`),
+			wantText:  "429",
+			wantCode:  429,
 		},
 		{
 			name:            "Telegram error with HTTP 200",
@@ -296,12 +310,16 @@ func TestSendReportsFailures(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.wantText)
 			}
 
-			if tt.wantDescription != "" {
-				apiErr, ok := errors.AsType[*responseError](err)
-				require.True(t, ok, "the error should carry the Telegram API error")
-				assert.Equal(t, tt.wantCode, apiErr.ErrorCode)
-				assert.Equal(t, tt.wantDescription, apiErr.Description)
+			apiErr, ok := errors.AsType[*responseError](err)
+			if tt.wantCode == 0 && tt.wantDescription == "" {
+				assert.False(t, ok, "the error should carry no Telegram API error")
+
+				return
 			}
+
+			require.True(t, ok, "the error should carry the Telegram API error")
+			assert.Equal(t, tt.wantCode, apiErr.ErrorCode)
+			assert.Equal(t, tt.wantDescription, apiErr.Description)
 		})
 	}
 }

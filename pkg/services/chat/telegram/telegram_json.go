@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"html"
+	"strconv"
 	"strings"
 )
 
@@ -63,8 +64,6 @@ type responseError struct {
 	Description string `json:"description"`
 	// ErrorCode is the error code, usually the HTTP status.
 	ErrorCode int `json:"error_code"`
-	// OK is false for a failed request.
-	OK bool `json:"ok"`
 }
 
 // User contains information about a telegram user or bot.
@@ -249,11 +248,16 @@ var markdownV2Escaper = strings.NewReplacer(
 	"=", `\=`, "|", `\|`, "{", `\{`, "}", `\}`, ".", `\.`, "!", `\!`,
 )
 
-// Error returns the description of the failure.
+// Error returns the description of the failure, or its error code when
+// Telegram gave no description.
 //
 // Returns:
-//   - string: the description Telegram gave.
+//   - string: the description or the error code.
 func (e *responseError) Error() string {
+	if e.Description == "" {
+		return "telegram API error " + strconv.Itoa(e.ErrorCode)
+	}
+
 	return e.Description
 }
 
