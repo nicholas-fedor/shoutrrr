@@ -1800,8 +1800,8 @@ func TestNewWithHTTPClientReturnsContextClient(t *testing.T) {
 
 // TestNewRequest verifies that a request carries its body and a JSON
 // Content-Type and nothing else. Its body knows its length and can be read
-// again, so a redirect or a retry can send it. A string is sent as it is, and
-// any other value is encoded as JSON.
+// again, so a redirect or a retry can send it. Every value is encoded as
+// JSON, a string included.
 func TestNewRequest(t *testing.T) {
 	t.Parallel()
 
@@ -1811,7 +1811,7 @@ func TestNewRequest(t *testing.T) {
 		name    string
 		want    string
 	}{
-		{name: "string", request: "plain text", want: "plain text"},
+		{name: "string", request: "plain text", want: `"plain text"`},
 		{name: "struct", request: &struct {
 			Text string `json:"text"`
 		}{Text: "Message"}, want: `{"text":"Message"}`},
@@ -1867,6 +1867,64 @@ func TestNewRequestErrors(t *testing.T) {
 	require.ErrorContains(t, err, "marshaling request to JSON")
 
 	_, err = NewRequest(t.Context(), http.MethodPost, "https://api.example.invalid:SECRETjsonPORT/", "text")
+	require.ErrorContains(t, err, "creating POST request")
+	assert.NotContains(t, err.Error(), "SECRET")
+}
+
+// TestNewEncodedRequest verifies that an encoded body of either type is sent
+// as it is with a JSON Content-Type. The request knows the body's length and
+// can replay the body.
+func TestNewEncodedRequest(t *testing.T) {
+	t.Parallel()
+
+	encoded := `{"text":"Message"}`
+
+	// tests builds a request from the same encoded body held as each type.
+	tests := []struct {
+		build func(ctx context.Context) (*http.Request, error)
+		name  string
+	}{
+		{name: "string", build: func(ctx context.Context) (*http.Request, error) {
+			return NewEncodedRequest(ctx, http.MethodPut, "https://example.com/api", encoded)
+		}},
+		{name: "bytes", build: func(ctx context.Context) (*http.Request, error) {
+			return NewEncodedRequest(ctx, http.MethodPut, "https://example.com/api", []byte(encoded))
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := tt.build(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, http.MethodPut, req.Method)
+			assert.Equal(t, "https://example.com/api", req.URL.String())
+			assert.Equal(t, http.Header{"Content-Type": {ContentType}}, req.Header)
+			assert.Equal(t, int64(len(encoded)), req.ContentLength)
+
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			assert.Equal(t, encoded, string(body))
+
+			require.NotNil(t, req.GetBody)
+			replay, err := req.GetBody()
+			require.NoError(t, err)
+
+			body, err = io.ReadAll(replay)
+			require.NoError(t, err)
+			assert.Equal(t, encoded, string(body))
+		})
+	}
+}
+
+// TestNewEncodedRequestError verifies that a URL a request cannot be built
+// from fails without quoting the URL.
+func TestNewEncodedRequestError(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewEncodedRequest(t.Context(), http.MethodPost, "https://api.example.invalid:SECRETjsonPORT/", []byte("{}"))
 	require.ErrorContains(t, err, "creating POST request")
 	assert.NotContains(t, err.Error(), "SECRET")
 }

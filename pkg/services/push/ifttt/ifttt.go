@@ -1,7 +1,6 @@
 package ifttt
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service sends notifications to an IFTTT webhook.
@@ -205,17 +205,10 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // Returns:
 //   - error: the request error, or [ErrUnexpectedStatus] for a non-success status.
 func (s *Service) doSend(ctx context.Context, payload []byte, postURL string) error {
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		postURL,
-		bytes.NewBuffer(payload),
-	)
+	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, postURL, payload)
 	if err != nil {
-		return fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
+		return err
 	}
-
-	req.Header.Set("Content-Type", "application/json")
 
 	res, err := s.client.Client().Do(req)
 	if err != nil {

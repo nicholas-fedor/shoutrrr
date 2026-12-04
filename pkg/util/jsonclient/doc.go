@@ -3,7 +3,8 @@
 //
 // A [Client] sets the same headers on every request. For headers that belong
 // to one request, build the request with [NewRequest] and set them on it.
-// Then send it with [Do] through any HTTP client.
+// Then send it with [Do] through any HTTP client. [NewEncodedRequest] builds
+// such a request from a body that is already encoded.
 //
 // Request bodies are encoded with sorted map keys, and a nil slice or map
 // encodes as an empty array or object. Responses are decoded with member names

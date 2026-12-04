@@ -697,7 +697,7 @@ func TestServiceSendRequestInvalidURL(t *testing.T) {
 
 	var urlErr *url.Error
 	require.ErrorAs(t, err, &urlErr)
-	assert.ErrorContains(t, err, "creating HTTP request")
+	assert.ErrorContains(t, err, "creating POST request")
 }
 
 // TestServiceSendEscapesToken verifies that the bot token is sent as one

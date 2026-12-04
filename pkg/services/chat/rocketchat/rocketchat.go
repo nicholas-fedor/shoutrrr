@@ -1,7 +1,6 @@
 package rocketchat
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service sends notifications to a pre-configured Rocket.Chat channel or user.
@@ -145,17 +145,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return fmt.Errorf("creating JSON payload: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		serviceURL,
-		bytes.NewReader(json),
-	)
+	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, serviceURL, json)
 	if err != nil {
-		return fmt.Errorf("creating request: %w", redact.URLError(err))
+		return err
 	}
-
-	req.Header.Set("Content-Type", "application/json")
 
 	// Plain HTTP applies to an injected client too, because the URL decides it.
 	if config.DisableTLS {
