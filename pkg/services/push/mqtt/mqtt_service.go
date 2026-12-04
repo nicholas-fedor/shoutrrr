@@ -366,13 +366,15 @@ func (s *Service) SetDialContext(dial types.DialContextFunc) {
 //
 // Parameters:
 //   - ctx: the context of the send, passed to the warnings of a connection it
-//     opens. The connection's lifetime does not derive from it.
+//     opens. No connection is opened once it has ended, but the connection's
+//     lifetime does not derive from it.
 //   - config: the send's configuration, used when a connection is opened.
 //
 // Returns:
 //   - ConnectionManager: the connection to publish through.
 //   - *sync.WaitGroup: the connection's sends, to pass to [Service.releaseConnection].
-//   - error: the failure to open a connection, which the next send retries.
+//   - error: the context's error when it has ended and a connection would be
+//     opened, or the failure to open one, which the next send retries.
 func (s *Service) acquireConnection(ctx context.Context, config *Config) (ConnectionManager, *sync.WaitGroup, error) {
 	s.clientMutex.Lock()
 	defer s.clientMutex.Unlock()
@@ -383,6 +385,13 @@ func (s *Service) acquireConnection(ctx context.Context, config *Config) (Connec
 	}
 
 	if s.connectionManager == nil {
+		// A send whose context has ended opens nothing. A caller that closes
+		// the service once it stops waiting would otherwise miss the
+		// connection, which would stay open until the idle timeout.
+		if err := ctx.Err(); err != nil {
+			return nil, nil, fmt.Errorf("opening a connection: %w", err)
+		}
+
 		if err := s.openConnectionLocked(ctx, config); err != nil {
 			return nil, nil, err
 		}

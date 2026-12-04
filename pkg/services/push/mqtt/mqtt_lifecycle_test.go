@@ -205,6 +205,25 @@ func TestInjectedConnectionIsNotClosedWhenIdle(t *testing.T) {
 	})
 }
 
+// TestEndedSendOpensNoConnection verifies that a send whose context has
+// already ended opens no connection. A caller that closes the service once it
+// stops waiting for the send, as the router's Route does, would otherwise miss
+// a connection the late send opens.
+func TestEndedSendOpensNoConnection(t *testing.T) {
+	t.Parallel()
+
+	connector := &fakeConnector{}
+	service := newLifecycleService(t, connector)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := service.SendContext(ctx, "message", nil)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, connector.created())
+}
+
 // TestCloseDisconnectsAndAllowsReconnect verifies that Close disconnects the
 // connection, is safe to repeat, and that a later send reconnects.
 func TestCloseDisconnectsAndAllowsReconnect(t *testing.T) {
