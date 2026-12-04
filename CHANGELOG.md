@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update alpine:3.25.0 docker digest to 6944791 by @renovate[bot] in [#2433](https://github.com/nicholas-fedor/shoutrrr/pull/2433)
 - Update alpine docker tag to v3.25.0 by @renovate[bot] in [#2430](https://github.com/nicholas-fedor/shoutrrr/pull/2430)
 - Update dependency idna to v3.21 by @renovate[bot] in [#2428](https://github.com/nicholas-fedor/shoutrrr/pull/2428)
 - Update github.com/gorilla/websocket digest to e064f32 by @renovate[bot] in [#2420](https://github.com/nicholas-fedor/shoutrrr/pull/2420)
