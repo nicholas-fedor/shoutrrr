@@ -625,7 +625,7 @@ func TestServiceSendUnreadableResponse(t *testing.T) {
 
 	err := service.Send("message", nil)
 	require.ErrorIs(t, err, errRead)
-	assert.ErrorContains(t, err, "reading response body")
+	assert.ErrorContains(t, err, "decoding response")
 }
 
 // TestServiceSendNetworkError verifies that a transport failure is reported as

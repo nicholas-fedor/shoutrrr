@@ -647,7 +647,7 @@ func sendWithRetry(
 
 		// The body holds the message Discord created. A reply that cannot be
 		// decoded names no thread, but the message was still created.
-		if reply != nil && json.UnmarshalRead(res.Body, reply, jsonopts.Default) != nil {
+		if reply != nil && httpbody.DecodeJSON(res.Body, reply) != nil {
 			*reply = createdMessage{ChannelID: ""}
 		}
 
@@ -813,17 +813,19 @@ func rateLimitWait(res *http.Response, attempt int) time.Duration {
 // quotes a body that is not Discord's error JSON.
 //
 // Parameters:
-//   - res: the response, whose body is read up to [httpbody.MaxSize].
+//   - res: the response, whose body is read up to [httpbody.MaxSize]+1 bytes.
 //
 // Returns:
 //   - error: an error wrapping [ErrUnexpectedStatus].
 func statusError(res *http.Response) error {
 	defer func() { _ = res.Body.Close() }()
 
-	body, ok := readErrorBody(res.Body)
+	var body errorBody
+
+	decoded := httpbody.DecodeJSON(res.Body, &body) == nil
 
 	reason := body.reason()
-	if !ok || reason == "" {
+	if !decoded || reason == "" {
 		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
 	}
 
@@ -931,7 +933,7 @@ func quotable(text string) string {
 // A value too long for a [time.Duration] becomes the longest one.
 //
 // Parameters:
-//   - body: the response body, read up to [httpbody.MaxSize].
+//   - body: the response body, read up to [httpbody.MaxSize]+1 bytes.
 //
 // Returns:
 //   - time.Duration: the wait, zero or more.
@@ -939,32 +941,12 @@ func quotable(text string) string {
 //     body that cannot be read or decoded and one without the field. A null
 //     or negative value gives none either.
 func bodyRetryAfter(body io.Reader) (time.Duration, bool) {
-	parsed, ok := readErrorBody(body)
-	if !ok || parsed.RetryAfter == nil {
+	var parsed errorBody
+	if httpbody.DecodeJSON(body, &parsed) != nil || parsed.RetryAfter == nil {
 		return 0, false
 	}
 
 	return httpclient.Duration(*parsed.RetryAfter, time.Second)
-}
-
-// readErrorBody reads and decodes the JSON body of a Discord error response.
-//
-// Parameters:
-//   - body: the response body, read up to [httpbody.MaxSize].
-//
-// Returns:
-//   - errorBody: the decoded body.
-//   - bool: false for a body that cannot be read or is not Discord's error
-//     JSON.
-func readErrorBody(body io.Reader) (errorBody, bool) {
-	var parsed errorBody
-
-	data, err := httpbody.Read(body, httpbody.MaxSize)
-	if err != nil || json.Unmarshal(data, &parsed, jsonopts.Default) != nil {
-		return parsed, false
-	}
-
-	return parsed, true
 }
 
 // backoff returns the exponential backoff before a retry, which doubles from

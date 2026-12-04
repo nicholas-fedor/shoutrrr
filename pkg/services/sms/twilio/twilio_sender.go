@@ -182,7 +182,7 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 	// Twilio created the message, so a reply that cannot be read is only
 	// logged.
 	var reply messageReply
-	if err := json.UnmarshalRead(res.Body, &reply, jsonopts.Default); err != nil {
+	if err := httpbody.DecodeJSON(res.Body, &reply); err != nil {
 		s.LogAttrs(ctx, slog.LevelDebug, "message created, reply not read", slog.Any(logging.KeyError, err))
 
 		return nil

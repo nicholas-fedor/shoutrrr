@@ -789,9 +789,9 @@ func TestParseResponse_InvalidJSON(t *testing.T) {
 
 // TestParseResponse_TooLarge verifies that a response whose body is larger
 // than [httpbody.MaxSize] fails with an [Error] that wraps
-// [httpbody.ErrTooLarge] and holds the first [httpbody.MaxSize] bytes, even
-// though the body is valid JSON. An error status also wraps
-// [ErrUnexpectedStatus].
+// [httpbody.ErrTooLarge], even though the body is valid JSON. An error status
+// also wraps [ErrUnexpectedStatus] and holds the first [httpbody.MaxSize]
+// bytes. A 2xx reply holds no body.
 func TestParseResponse_TooLarge(t *testing.T) {
 	t.Parallel()
 
@@ -820,8 +820,13 @@ func TestParseResponse_TooLarge(t *testing.T) {
 			jsonErr, ok := errors.AsType[Error](err)
 			require.True(t, ok, "error %v is not a jsonclient.Error", err)
 			assert.Equal(t, status, jsonErr.StatusCode)
-			assert.Len(t, jsonErr.Body, httpbody.MaxSize)
-			assert.Nil(t, result, "an oversized body must not be decoded")
+
+			if status != http.StatusOK {
+				assert.Len(t, jsonErr.Body, httpbody.MaxSize)
+				assert.Nil(t, result, "an error status must not be decoded")
+			} else {
+				assert.Empty(t, jsonErr.Body, "a 2xx reply is decoded, not kept")
+			}
 		})
 	}
 }

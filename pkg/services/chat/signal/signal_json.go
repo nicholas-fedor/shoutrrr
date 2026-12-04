@@ -1,11 +1,10 @@
 package signal
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"strconv"
-
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 )
 
 // sendMessagePayload is the JSON body posted to POST /v2/send.
@@ -45,6 +44,10 @@ type sendResult struct {
 	Errors *sendResultErrors `json:"errors,omitzero"`
 }
 
+// sendResults are the send results of a successful /v2/send response: an
+// array with one result per signal-cli send, or a single result object.
+type sendResults []sendResult
+
 // sendResultErrors holds the failures of a send result.
 type sendResultErrors struct {
 	// Recipients lists each recipient the send could not reach.
@@ -68,21 +71,22 @@ type recipientFailure struct {
 // API writes as a quoted number.
 type timestamp int64
 
-// UnmarshalJSON reads a timestamp from a quoted or plain JSON number.
+// UnmarshalJSONFrom reads a timestamp from a quoted or plain JSON number.
 //
 // Parameters:
-//   - data: the JSON value.
+//   - dec: the decoder positioned at the timestamp.
 //
 // Returns:
 //   - error: when the value is not an integer.
-func (ts *timestamp) UnmarshalJSON(data []byte) error {
-	text := string(data)
-
-	if len(data) > 0 && data[0] == '"' {
-		if err := json.Unmarshal(data, &text, jsonopts.Default); err != nil {
-			return fmt.Errorf("decoding timestamp: %w", err)
-		}
+func (ts *timestamp) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	token, err := dec.ReadToken()
+	if err != nil {
+		return fmt.Errorf("decoding timestamp: %w", err)
 	}
+
+	// A string token gives its unescaped text, and any other token its raw
+	// text, which only a number parses from.
+	text := token.String()
 
 	n, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
@@ -92,6 +96,29 @@ func (ts *timestamp) UnmarshalJSON(data []byte) error {
 	*ts = timestamp(n)
 
 	return nil
+}
+
+// UnmarshalJSONFrom reads the send results from an array of results or from a
+// single result object.
+//
+// Parameters:
+//   - dec: the decoder positioned at the results.
+//
+// Returns:
+//   - error: when the value is neither form.
+func (r *sendResults) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() == jsontext.KindBeginObject {
+		var result sendResult
+		if err := json.UnmarshalDecode(dec, &result); err != nil {
+			return err //nolint:wrapcheck // json wraps its own errors with their location.
+		}
+
+		*r = sendResults{result}
+
+		return nil
+	}
+
+	return json.UnmarshalDecode(dec, (*[]sendResult)(r)) //nolint:wrapcheck // json wraps its own errors with their location.
 }
 
 // describe names the recipient by number, username, or UUID, with the

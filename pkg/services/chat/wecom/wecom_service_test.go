@@ -381,7 +381,7 @@ func TestSendResponseFailures(t *testing.T) {
 				return resp, nil
 			},
 			wantErr: errRead,
-			wantMsg: "reading response body",
+			wantMsg: "decoding response",
 		},
 	}
 
@@ -412,7 +412,7 @@ func TestSendInvalidJSONResponse(t *testing.T) {
 
 	var syntaxErr *jsontext.SyntacticError
 	require.ErrorAs(t, err, &syntaxErr)
-	assert.ErrorContains(t, err, "unmarshaling response")
+	assert.ErrorContains(t, err, "decoding response")
 }
 
 // TestSendValidationErrors verifies that a send rejects an oversized message,

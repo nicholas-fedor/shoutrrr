@@ -1,9 +1,12 @@
 package httpbody
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 )
 
 // limitedBody is a response body that [Limit] caps and whose Close reads it to
@@ -11,19 +14,28 @@ import (
 type limitedBody struct {
 	// body is the response body.
 	body io.ReadCloser
-	// left is the number of bytes left to read before the limit, or 0 once
-	// the body has reached its end.
+	// left is the number of bytes left to read before the limit. It is 0 once
+	// one byte more than [MaxSize] has been read.
 	left int64
 	// drain is true when Close reads the rest of the body first.
 	drain bool
+	// done is true once the body has reached its end.
+	done bool
 }
 
-// MaxSize is the most of a response body that services read, 1 MiB.
-//
-// It is larger than any response the services expect. The largest are Signal's
-// per-recipient results for a send to a full group and the Telegram
-// generator's batch of updates.
-const MaxSize = 1 << 20
+// Limits on reading response bodies.
+const (
+	// MaxSize is the most of a response body that services read, 1 MiB.
+	//
+	// It is larger than any response the services expect. The largest are
+	// Signal's per-recipient results for a send to a full group and the
+	// Telegram generator's batch of updates.
+	MaxSize = 1 << 20
+
+	// tooLargeFormat formats the error for a body over a limit, from
+	// [ErrTooLarge] and the limit in bytes.
+	tooLargeFormat = "%w: more than %d bytes"
+)
 
 // ErrTooLarge reports a response body larger than the read limit.
 var ErrTooLarge = errors.New("response body is too large")
@@ -54,7 +66,7 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 	}
 
 	if int64(len(body)) > limit {
-		return body[:limit], fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
+		return body[:limit], fmt.Errorf(tooLargeFormat, ErrTooLarge, limit)
 	}
 
 	return body, nil
@@ -81,7 +93,39 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 	left := int64(MaxSize) + 1
 	drain := length >= 0 && length <= MaxSize
 
-	return &limitedBody{body: body, left: left, drain: drain}
+	return &limitedBody{body: body, left: left, drain: drain, done: false}
+}
+
+// DecodeJSON decodes one JSON value from a response body into out, with the
+// options every service decodes replies with.
+//
+// It reads at most [MaxSize]+1 bytes, as [Limit] does, and reads to the end of
+// a body whose value decodes. A body that [Limit] returned is read without
+// another allocation.
+//
+// Parameters:
+//   - body: the response body, preferably as [Limit] returns it.
+//   - out: a non-nil pointer to the value to decode into.
+//
+// Returns:
+//   - error: an error wrapping [ErrTooLarge] when the body holds more than
+//     [MaxSize] bytes, or the decoding error, which wraps the body's read error
+//     when reading failed.
+func DecodeJSON(body io.Reader, out any) error {
+	limited, ok := body.(*limitedBody)
+	if !ok {
+		limited = &limitedBody{body: io.NopCloser(body), left: MaxSize + 1, drain: false, done: false}
+	}
+
+	err := json.UnmarshalRead(limited, out, jsonopts.Default)
+
+	// Decoding stops at the limit, so the value of an oversized body is cut
+	// short or followed by more than the limit allows.
+	if limited.left == 0 {
+		return fmt.Errorf(tooLargeFormat, ErrTooLarge, MaxSize)
+	}
+
+	return err //nolint:wrapcheck // Callers wrap decoding errors with their own context.
 }
 
 // Close reads what is left of the limited body when its length is known and
@@ -91,7 +135,7 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 // Returns:
 //   - error: the error from closing the response body.
 func (b *limitedBody) Close() error {
-	if b.drain && b.left > 0 {
+	if b.drain && !b.done && b.left > 0 {
 		_, _ = io.Copy(io.Discard, b) //nolint:errcheck // A failed read only keeps the connection from being reused.
 	}
 
@@ -108,7 +152,7 @@ func (b *limitedBody) Close() error {
 //   - error: [io.EOF] at the end of the body or its limit, or the body's read
 //     error.
 func (b *limitedBody) Read(buf []byte) (int, error) {
-	if b.left <= 0 {
+	if b.done || b.left <= 0 {
 		return 0, io.EOF
 	}
 
@@ -120,7 +164,7 @@ func (b *limitedBody) Read(buf []byte) (int, error) {
 	b.left -= int64(read)
 
 	if errors.Is(err, io.EOF) {
-		b.left = 0
+		b.done = true
 	}
 
 	return read, err //nolint:wrapcheck // The body's own read error, as from any response body.

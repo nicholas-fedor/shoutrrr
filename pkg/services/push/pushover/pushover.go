@@ -3,7 +3,6 @@ package pushover
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -285,13 +283,12 @@ func (s *Service) sendToDevice(ctx context.Context, device, message string, conf
 		return fmt.Errorf("sending request to Pushover API: %w", redact.URLError(err))
 	}
 
+	res.Body = httpbody.Limit(res.Body, res.ContentLength)
 	defer func() { _ = res.Body.Close() }()
-
-	body, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
 
 	var response apiResponse
 
-	decoded := readErr == nil && json.Unmarshal(body, &response, jsonopts.Default) == nil
+	decoded := httpbody.DecodeJSON(res.Body, &response) == nil
 
 	// The API accepts a request with a 200 status and a status of 1 in the
 	// body. A body that is not JSON leaves the HTTP status to decide.

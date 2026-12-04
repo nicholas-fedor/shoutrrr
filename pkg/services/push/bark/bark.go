@@ -2,7 +2,6 @@ package bark
 
 import (
 	"context"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -260,9 +258,11 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - message: The notification body text to send.
 //
 // Returns:
-//   - error: the request error, the error the Bark server reported, or an
-//     error wrapping [ErrUnexpectedStatus] for a status outside 200 to 299
-//     whose body is not JSON or reports success.
+//   - error: the request error, or the error the Bark server reported. A
+//     status outside 200 to 299 whose body is not JSON or reports success
+//     gives an error wrapping [ErrUnexpectedStatus]. A success reply that
+//     fails to decode gives the decoding error, which wraps
+//     [httpbody.ErrTooLarge] for an oversized body.
 func (s *Service) sendAPI(ctx context.Context, config *Config, message string) error {
 	response := APIResponse{}
 	request := PushPayload{
@@ -297,14 +297,10 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 		return fmt.Errorf("%w: %w", ErrFailedAPIRequest, redact.URLError(err))
 	}
 
+	httpResp.Body = httpbody.Limit(httpResp.Body, httpResp.ContentLength)
 	defer func() { _ = httpResp.Body.Close() }()
 
-	body, err := httpbody.Read(httpResp.Body, httpbody.MaxSize)
-	if err != nil {
-		return fmt.Errorf("reading response: %w", err)
-	}
-
-	decodeErr := json.Unmarshal(body, &response, jsonopts.Default)
+	decodeErr := httpbody.DecodeJSON(httpResp.Body, &response)
 	if decodeErr == nil && response.Code != http.StatusOK {
 		if response.Message != "" {
 			return &response
