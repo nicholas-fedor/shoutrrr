@@ -1,9 +1,7 @@
 package homeassistant
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,13 +9,13 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service sends notifications to Home Assistant.
@@ -49,9 +47,6 @@ type requestPayload struct {
 	// Targets lists the notify service targets, left out when empty.
 	Targets []string `json:"target,omitempty"`
 }
-
-// contentType is the JSON encoding required by the REST API.
-const contentType = "application/json"
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -178,22 +173,11 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 		return err
 	}
 
-	body, err := json.Marshal(&payload, jsonopts.Default)
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, postURL, &payload)
 	if err != nil {
-		return fmt.Errorf("marshaling payload: %w", err)
+		return err
 	}
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		postURL,
-		bytes.NewReader(body),
-	)
-	if err != nil {
-		return fmt.Errorf("creating request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Authorization", "Bearer "+config.Token)
 	req.Header.Set("User-Agent", meta.UserAgent())
 

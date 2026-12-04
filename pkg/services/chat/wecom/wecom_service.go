@@ -1,7 +1,6 @@
 package wecom
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service sends notifications to WeCom.
@@ -143,7 +143,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return ErrInvalidKey
 	}
 
-	return s.doSend(ctx, config, message, params)
+	return s.doSend(ctx, config, message)
 }
 
 // ServiceTimeout reports the send budget of WeCom.
@@ -163,25 +163,31 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 	s.client.Set(client)
 }
 
-// doSend sends the notification to WeCom using the configured API URL.
+// doSend posts the notification to the WeCom webhook of the config's key.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
-//   - config: the configuration for this send.
+//   - config: the configuration for this send, with params applied.
 //   - message: the message to send.
-//   - params: the send params, which may set mentions.
 //
 // Returns:
-//   - error: a payload error or the send error.
-func (s *Service) doSend(ctx context.Context, config Config, message string, params *types.Params) error {
-	postURL := fmt.Sprintf(apiURL, config.Key)
-
-	payload, err := s.preparePayload(message, config, params)
+//   - error: the encoding or request error, or the error the WeCom API
+//     reported.
+func (s *Service) doSend(ctx context.Context, config Config, message string) error {
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, fmt.Sprintf(apiURL, config.Key), getRequestBody(message, config))
 	if err != nil {
 		return err
 	}
 
-	return s.sendRequest(ctx, postURL, payload)
+	resp, err := s.client.Client().Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: making HTTP request: %w", ErrSendFailed, redact.URLError(err))
+	}
+
+	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
+	defer func() { _ = resp.Body.Close() }()
+
+	return s.handleResponse(ctx, resp)
 }
 
 // getRequestBody constructs the request body for the WeCom API, with each
@@ -189,16 +195,11 @@ func (s *Service) doSend(ctx context.Context, config Config, message string, par
 //
 // Parameters:
 //   - message: the message text.
-//   - config: the configuration for this send.
-//   - *types.Params: unused, because params are already applied to config.
+//   - config: the configuration for this send, with params applied.
 //
 // Returns:
 //   - *RequestBody: the request body.
-func (s *Service) getRequestBody(
-	message string,
-	config Config,
-	_ *types.Params,
-) *RequestBody {
+func getRequestBody(message string, config Config) *RequestBody {
 	return &RequestBody{
 		MsgType: "text",
 		Text: TextContent{
@@ -266,64 +267,4 @@ func (s *Service) handleResponse(ctx context.Context, resp *http.Response) error
 	s.Debug(ctx, "notification sent")
 
 	return nil
-}
-
-// preparePayload constructs and marshals the request payload for the WeCom API.
-//
-// Parameters:
-//   - message: the message to send.
-//   - config: the configuration for this send, with the mention lists.
-//   - params: the send params.
-//
-// Returns:
-//   - []byte: the JSON payload.
-//   - error: the encoding error.
-func (s *Service) preparePayload(
-	message string,
-	config Config,
-	params *types.Params,
-) ([]byte, error) {
-	body := s.getRequestBody(message, config, params)
-
-	data, err := json.Marshal(body, jsonopts.Default)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling payload to JSON: %w", err)
-	}
-
-	return data, nil
-}
-
-// sendRequest performs the HTTP POST request to the WeCom API and handles the response.
-//
-// Parameters:
-//   - ctx: cancellation and deadline for the request.
-//   - postURL: the webhook URL.
-//   - payload: the JSON payload.
-//
-// Returns:
-//   - error: the request error, or the error the WeCom API reported.
-func (s *Service) sendRequest(ctx context.Context, postURL string, payload []byte) error {
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		postURL,
-		bytes.NewReader(payload),
-	)
-	if err != nil {
-		return fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	client := s.client.Client()
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: making HTTP request: %w", ErrSendFailed, redact.URLError(err))
-	}
-
-	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
-	defer func() { _ = resp.Body.Close() }()
-
-	return s.handleResponse(ctx, resp)
 }

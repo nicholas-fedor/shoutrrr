@@ -550,5 +550,5 @@ func requestBody(request any) (io.Reader, error) {
 		return nil, fmt.Errorf("marshaling request to JSON: %w", err)
 	}
 
-	return bytes.NewReader(data), nil
+	return bytes.NewBuffer(data), nil
 }

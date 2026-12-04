@@ -1,7 +1,6 @@
 package notifiarr
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -22,6 +21,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service implements a Notifiarr notification service.
@@ -368,13 +368,11 @@ func (s *Service) SendContext(ctx context.Context, message string, paramsPtr *ty
 		return err
 	}
 
-	// Create the payload
 	payload, err := s.createPayload(message, params, &config)
 	if err != nil {
 		return fmt.Errorf("creating payload: %w", err)
 	}
 
-	// Send the notification
 	if err := s.doSend(ctx, &config, payload); err != nil {
 		return fmt.Errorf("%w: %w", ErrSendFailed, err)
 	}
@@ -491,7 +489,7 @@ func (s *Service) buildDiscordPayload(
 	return discord, nil
 }
 
-// createPayload creates the JSON payload for Notifiarr API.
+// createPayload creates the payload for the Notifiarr API.
 //
 // Parameters:
 //   - message: the message.
@@ -499,35 +497,23 @@ func (s *Service) buildDiscordPayload(
 //   - config: the configuration for this send.
 //
 // Returns:
-//   - []byte: the JSON payload.
-//   - error: a Discord payload or encoding error.
+//   - *NotificationPayload: the payload.
+//   - error: a Discord payload error.
 func (s *Service) createPayload(
 	message string,
 	params types.Params,
 	config *Config,
-) ([]byte, error) {
-	// Parse the update parameter from params
+) (*NotificationPayload, error) {
 	updatePtr := ParseUpdateFlag(params)
-	// Build the notification data structure
 	notificationData := buildNotificationData(updatePtr, config, params)
-	// Check presence flags for Discord fields
 	flags := checkPresenceFlags(message, params, config, s)
 
-	// Build the Discord payload if fields are present
 	discord, err := s.buildDiscordPayload(flags, message, params, config)
 	if err != nil {
 		return nil, err
 	}
 
-	payloadBytes, err := json.Marshal(
-		&NotificationPayload{Notification: notificationData, Discord: discord},
-		jsonopts.Default,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("marshaling payload to JSON: %w", err)
-	}
-
-	return payloadBytes, nil
+	return &NotificationPayload{Notification: notificationData, Discord: discord}, nil
 }
 
 // doSend executes the HTTP request to send a notification to Notifiarr.
@@ -536,47 +522,38 @@ func (s *Service) createPayload(
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
 //   - config: the config for this send, with the API key.
-//   - payload: the JSON payload.
+//   - payload: the payload.
 //
 // Returns:
-//   - error: the request error, [ErrAuthenticationFailed] for a 401 status, or
-//     [ErrUnexpectedStatus] for another non-success status.
-func (s *Service) doSend(ctx context.Context, config *Config, payload []byte) error {
+//   - error: the encoding or request error, [ErrAuthenticationFailed] for a
+//     401 status, or [ErrUnexpectedStatus] for another non-success status.
+func (s *Service) doSend(ctx context.Context, config *Config, payload *NotificationPayload) error {
 	// The API key is escaped as one path segment. A slash, question mark, or
 	// hash in it then cannot change the endpoint or start a query or fragment.
 	apiURL := APIBaseURL + "/" + url.PathEscape(config.APIKey)
 
-	// Create HTTP request with context
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewBuffer(payload))
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, apiURL, payload)
 	if err != nil {
-		return fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
+		return err
 	}
 
-	// Set headers
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", jsonclient.ContentType)
 
 	res, err := s.client.Client().Do(req)
 	if err != nil {
 		return fmt.Errorf("sending HTTP request: %w", redact.URLError(err))
 	}
 
-	if res != nil && res.Body != nil {
-		res.Body = httpbody.Limit(res.Body, res.ContentLength)
-		defer func() {
-			_ = res.Body.Close()
-		}()
+	res.Body = httpbody.Limit(res.Body, res.ContentLength)
+	defer func() { _ = res.Body.Close() }()
 
-		// The body is not logged because it can echo the request, including its credentials.
-		s.LogAttrs(ctx, slog.LevelDebug, "response received", slog.String(logging.KeyStatus, res.Status))
-	}
+	// The body is not logged because it can echo the request, including its credentials.
+	s.LogAttrs(ctx, slog.LevelDebug, "response received", slog.String(logging.KeyStatus, res.Status))
 
-	// Check for authentication failure (401 Unauthorized)
 	if res.StatusCode == http.StatusUnauthorized {
 		return ErrAuthenticationFailed
 	}
 
-	// Check for other unexpected status codes
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
 	}
