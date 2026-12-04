@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency idna to v3.21 by @renovate[bot] in [#2428](https://github.com/nicholas-fedor/shoutrrr/pull/2428)
 - Update github.com/gorilla/websocket digest to e064f32 by @renovate[bot] in [#2420](https://github.com/nicholas-fedor/shoutrrr/pull/2420)
 - Require the gorilla/websocket commit that fixes GO-2026-6278 by @nicholas-fedor in [#2419](https://github.com/nicholas-fedor/shoutrrr/pull/2419)
 - Update step-security/harden-runner action to v2.24.0 by @renovate[bot] in [#2405](https://github.com/nicholas-fedor/shoutrrr/pull/2405)
