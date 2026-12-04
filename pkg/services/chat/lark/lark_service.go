@@ -1,7 +1,6 @@
 package lark
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -21,6 +20,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service sends notifications to Lark.
@@ -354,21 +354,12 @@ func (s *Service) preparePayload(message string, config *Config) ([]byte, error)
 // Returns:
 //   - error: the request error, or the error the Lark API reported.
 func (s *Service) sendRequest(ctx context.Context, postURL string, payload []byte) error {
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		postURL,
-		bytes.NewReader(payload),
-	)
+	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, postURL, payload)
 	if err != nil {
-		return fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
+		return err
 	}
 
-	req.Header.Set("Content-Type", "application/json")
-
-	client := s.client.Client()
-
-	resp, err := client.Do(req)
+	resp, err := s.client.Client().Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: making HTTP request: %w", ErrSendFailed, redact.URLError(err))
 	}

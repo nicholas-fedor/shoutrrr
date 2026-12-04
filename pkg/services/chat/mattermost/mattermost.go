@@ -1,7 +1,6 @@
 package mattermost
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service sends notifications to a pre-configured Mattermost channel or user.
@@ -137,17 +137,10 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		s.warnings.Plaintext(ctx, s)
 	}
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		serviceURL.String(),
-		bytes.NewReader(json),
-	)
+	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, serviceURL.String(), json)
 	if err != nil {
-		return fmt.Errorf("creating POST request: %w", redact.URLError(err))
+		return err
 	}
-
-	req.Header.Set("Content-Type", "application/json")
 
 	res, err := s.sendClient(ctx, &config).Do(req)
 	if err != nil {

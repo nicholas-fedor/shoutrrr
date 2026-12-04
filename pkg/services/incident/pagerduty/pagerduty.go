@@ -1,7 +1,6 @@
 package pagerduty
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/v2"
@@ -20,6 +19,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service provides PagerDuty as a notification service.
@@ -317,21 +317,10 @@ func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *Event
 		return fmt.Errorf("%w: %d bytes", errEventTooLarge, len(jsonBody))
 	}
 
-	jsonBuffer := bytes.NewBuffer(jsonBody)
-
-	// Create a new HTTP POST request with the JSON body
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		endpoint,
-		jsonBuffer,
-	)
+	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, endpoint, jsonBody)
 	if err != nil {
-		return fmt.Errorf("failed to create HTTP request: %w", redact.URLError(err))
+		return err
 	}
-
-	// Set the Content-Type header to application/json
-	req.Header.Add("Content-Type", "application/json")
 
 	// Send the HTTP request to PagerDuty
 	resp, err := s.client.Client().Do(req)

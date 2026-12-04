@@ -24,6 +24,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // HTTPClient defines the interface for HTTP operations.
@@ -251,7 +252,7 @@ func (p *JSONRequestPreparer) PrepareRequest(
 	ctx context.Context,
 	requestURL string,
 ) (*http.Request, error) {
-	return newJSONRequest(ctx, requestURL, bytes.NewReader(p.payload))
+	return jsonclient.NewEncodedRequest(ctx, http.MethodPost, requestURL, p.payload)
 }
 
 // PrepareRequest creates a JSON POST request with the caller's JSON as its
@@ -268,7 +269,7 @@ func (p *rawJSONRequestPreparer) PrepareRequest(
 	ctx context.Context,
 	requestURL string,
 ) (*http.Request, error) {
-	return newJSONRequest(ctx, requestURL, strings.NewReader(p.body))
+	return jsonclient.NewEncodedRequest(ctx, http.MethodPost, requestURL, p.body)
 }
 
 // PrepareRequest creates a multipart POST request.
@@ -334,7 +335,6 @@ func (p *MultipartRequestPreparer) PrepareRequest(
 	}
 
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("User-Agent", meta.UserAgent())
 
 	return req, nil
 }
@@ -394,29 +394,6 @@ func (b errorBody) reason() string {
 	}
 
 	return message
-}
-
-// newJSONRequest creates a JSON POST request to a Discord webhook.
-//
-// Parameters:
-//   - ctx: the context of the request.
-//   - requestURL: the webhook URL.
-//   - body: the JSON body, a reader [http.NewRequestWithContext] gives a
-//     length and a replayable GetBody.
-//
-// Returns:
-//   - *http.Request: the request.
-//   - error: the failure creating the request, with the URL redacted.
-func newJSONRequest(ctx context.Context, requestURL string, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, body)
-	if err != nil {
-		return nil, fmt.Errorf("creating HTTP request: %w", redact.URLError(err))
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", meta.UserAgent())
-
-	return req, nil
 }
 
 // isTransientError reports whether a transport error may pass on a retry.
@@ -575,7 +552,8 @@ func handleServerError(
 //
 // Parameters:
 //   - ctx: bounds the requests and the waits between them.
-//   - preparer: creates the request once. Each retry sends a copy of it.
+//   - preparer: creates the request once. The send sets its User-Agent, and
+//     each retry sends a copy of it.
 //   - requestURL: the webhook URL.
 //   - httpClient: sends the requests.
 //   - sleeper: waits between attempts.
@@ -605,6 +583,8 @@ func sendWithRetry(
 	if err != nil {
 		return false, fmt.Errorf("preparing request: %w", err)
 	}
+
+	req.Header.Set("User-Agent", meta.UserAgent())
 
 	// mayHaveCreated becomes true once an attempt gets a server error that
 	// may follow a saved message, and every later failure reports it.

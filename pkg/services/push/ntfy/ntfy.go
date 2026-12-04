@@ -191,22 +191,26 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 	// topic. So a topic behind a base path is published as JSON to the base
 	// path itself, which a stripping proxy forwards to ntfy's root and a
 	// server hosted at the root answers with "page not found".
-	apiPath, request := config.Topic, any(message)
-
-	var contentType string
+	var (
+		req         *http.Request
+		err         error
+		contentType string
+	)
 
 	switch basePath, topic := path.Split(config.Topic); {
 	case basePath != "":
-		apiPath = basePath
-		request = &publishRequest{Topic: topic, Message: message, Markdown: config.Markdown}
 		contentType = jsonclient.ContentType
-	case config.Markdown:
-		contentType = "text/markdown"
+		req, err = jsonclient.NewRequest(ctx, http.MethodPost, config.apiURL(basePath),
+			&publishRequest{Topic: topic, Message: message, Markdown: config.Markdown})
 	default:
 		contentType = "text/plain; charset=utf-8"
+		if config.Markdown {
+			contentType = "text/markdown"
+		}
+
+		req, err = jsonclient.NewEncodedRequest(ctx, http.MethodPost, config.apiURL(config.Topic), message)
 	}
 
-	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.apiURL(apiPath), request)
 	if err != nil {
 		return fmt.Errorf("posting to ntfy API: %w", err)
 	}

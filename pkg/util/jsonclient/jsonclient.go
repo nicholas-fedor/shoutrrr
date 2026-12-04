@@ -213,23 +213,20 @@ func NewContextClient(httpClient types.HTTPClient) ContextClient {
 	}
 }
 
-// NewRequest builds a JSON request for [Do].
+// NewRequest builds a JSON request for [Do] with request encoded as its body.
 //
-// A string request is sent as it
-// is, and any other value is encoded as JSON. Such a request carries a
-// Content-Type of application/json. A nil request gives a request without a
-// body or a Content-Type. The caller sets any other headers it needs on the
-// request. Its header values belong to the request alone, so the caller may
-// change them in place.
+// A nil request gives a request without a body or a Content-Type. Otherwise
+// the request is built as [NewEncodedRequest] builds it.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
 //   - method: the HTTP method.
 //   - url: the URL to send the request to.
-//   - request: the request body, or nil for none. Pass a struct through a
-//     pointer, since a struct value is copied before it is encoded. A []byte
-//     is encoded as a base64 JSON string, so pass JSON that is already
-//     encoded as a jsontext.Value.
+//   - request: the value to encode as JSON, or nil for no body. Pass a struct
+//     through a pointer, since a struct value is copied before it is encoded.
+//     A string is encoded as a JSON string, unlike in [Client.Post], and a
+//     []byte as a base64 JSON string. Build a request for a body that is
+//     already encoded with [NewEncodedRequest].
 //
 // Returns:
 //   - *http.Request: the request.
@@ -240,12 +237,38 @@ func NewRequest(ctx context.Context, method, url string, request any) (*http.Req
 		return buildRequest(ctx, method, url, http.NoBody)
 	}
 
-	body, err := requestBody(request)
+	data, err := encodeRequest(request)
 	if err != nil {
 		return nil, err
 	}
 
-	req, err := buildRequest(ctx, method, url, body)
+	return NewEncodedRequest(ctx, method, url, data)
+}
+
+// NewEncodedRequest builds a request for [Do] whose body is already encoded,
+// such as JSON the caller encoded itself.
+//
+// The body is sent as it is, without a copy. The request carries a
+// Content-Type of application/json. The caller sets any other headers it
+// needs on the request. Its header values belong to the request alone, so the
+// caller may change them in place. A []byte body must not change until the
+// request and any retries of it are done.
+//
+// Parameters:
+//   - ctx: cancellation and deadline for the request.
+//   - method: the HTTP method.
+//   - url: the URL to send the request to.
+//   - body: the encoded request body.
+//
+// Returns:
+//   - *http.Request: the request.
+//   - error: the error building the request, without the URL.
+func NewEncodedRequest[Body string | []byte](
+	ctx context.Context,
+	method, url string,
+	body Body,
+) (*http.Request, error) {
+	req, err := buildRequest(ctx, method, url, encodedBody(body))
 	if err != nil {
 		return nil, err
 	}
@@ -421,9 +444,17 @@ func (c *client) Post(url string, request, response any) error {
 //   - error: an [Error] for a status outside 200 to 299 or invalid JSON, or the request error,
 //     which matches ctx's error when ctx ends the request.
 func (c *client) PostContext(ctx context.Context, url string, request, response any) error {
-	body, err := requestBody(request)
-	if err != nil {
-		return err
+	var body io.Reader
+
+	if text, ok := request.(string); ok {
+		body = encodedBody(text)
+	} else {
+		data, err := encodeRequest(request)
+		if err != nil {
+			return err
+		}
+
+		body = encodedBody(data)
 	}
 
 	req, err := buildRequest(ctx, http.MethodPost, url, body)
@@ -487,6 +518,22 @@ func buildRequest(ctx context.Context, method, url string, body io.Reader) (*htt
 	return req, nil
 }
 
+// encodedBody returns an encoded request body as a reader over it, without a
+// copy.
+//
+// Parameters:
+//   - body: the encoded body.
+//
+// Returns:
+//   - io.Reader: the body, which knows its length and can be read again.
+func encodedBody[Body string | []byte](body Body) io.Reader {
+	if text, ok := any(body).(string); ok {
+		return strings.NewReader(text)
+	}
+
+	return bytes.NewBuffer([]byte(body))
+}
+
 // parseResponse parses the HTTP response and unmarshals it into the provided object.
 //
 // Parameters:
@@ -531,24 +578,19 @@ func parseResponse(res *http.Response, response any) error {
 	return nil
 }
 
-// requestBody returns the body of a JSON request. A string is sent as it is
-// without a copy. Any other value is encoded as JSON.
+// encodeRequest encodes a request as JSON.
 //
 // Parameters:
 //   - request: the request.
 //
 // Returns:
-//   - io.Reader: the body, which knows its length and can be read again.
+//   - []byte: the encoded request.
 //   - error: the encoding error.
-func requestBody(request any) (io.Reader, error) {
-	if text, ok := request.(string); ok {
-		return strings.NewReader(text), nil
-	}
-
+func encodeRequest(request any) ([]byte, error) {
 	data, err := json.Marshal(request, jsonopts.Default)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling request to JSON: %w", err)
 	}
 
-	return bytes.NewBuffer(data), nil
+	return data, nil
 }
