@@ -17,6 +17,12 @@ import (
 )
 
 // ServiceRouter is responsible for routing a message to a specific notification service using the notification URL.
+//
+// Configure a router before sending through it. AddService, SetLogger, and
+// the Timeout field must not change while other calls run. After that, the
+// sends, Route, Enqueue, and Flush are safe to call from several goroutines.
+// On a nil router, the sends and Route report [ErrNoSenders], and Close and
+// Flush do nothing.
 type ServiceRouter struct {
 	logger     types.StdLogger
 	httpClient types.HTTPClient
@@ -24,7 +30,10 @@ type ServiceRouter struct {
 	ctx         context.Context
 	dialContext types.DialContextFunc
 	services    []types.Service
-	queue       []string
+	// queue holds the messages that Enqueue added and Flush has not sent.
+	queue []string
+	// queueMu guards the queue.
+	queueMu sync.Mutex
 	// Timeout, when positive, is the exact fixed timeout for every service.
 	// Zero uses each service's own budget, with [DefaultTimeout] as the floor.
 	Timeout time.Duration
@@ -50,9 +59,6 @@ var (
 	ErrUnknownService = errors.New("unknown service")
 	// ErrParseURLFailed reports a service URL that does not parse.
 	ErrParseURLFailed = errors.New("failed to parse URL")
-	// ErrSendFailed is not returned by the router. It stays exported for
-	// callers that refer to it.
-	ErrSendFailed = errors.New("failed to send message")
 	// ErrCustomURLConversion reports a custom URL that its service could not
 	// turn into a service URL.
 	ErrCustomURLConversion = errors.New("failed to convert custom URL")
@@ -89,6 +95,7 @@ func NewWithOptions(logger types.StdLogger, opts types.SenderOptions, serviceURL
 		logger:      logger,
 		services:    nil,
 		queue:       nil,
+		queueMu:     sync.Mutex{},
 		Timeout:     opts.Timeout,
 		httpClient:  opts.HTTPClient,
 		dialContext: opts.DialContext,
@@ -148,7 +155,8 @@ func (r *ServiceRouter) Close() error {
 	return errors.Join(errs...)
 }
 
-// Enqueue adds the message to an internal queue and sends it when Flush is invoked.
+// Enqueue adds the message to an internal queue and sends it when Flush is
+// invoked.
 //
 // Parameters:
 //   - message: the message to queue.
@@ -157,6 +165,9 @@ func (r *ServiceRouter) Enqueue(message string, v ...any) {
 	if len(v) > 0 {
 		message = fmt.Sprintf(message, v...)
 	}
+
+	r.queueMu.Lock()
+	defer r.queueMu.Unlock()
 
 	r.queue = append(r.queue, message)
 }
@@ -198,35 +209,36 @@ func (r *ServiceRouter) ExtractServiceName(rawURL string) (string, *url.URL, err
 	return scheme, serviceURL, nil
 }
 
-// Flush sends all messages that have been queued up as a combined message.
+// Flush sends all messages that have been queued up as a combined message,
+// and empties the queue. It sends nothing when the queue is empty. Messages
+// queued while it sends wait for the next Flush.
 //
 // Parameters:
 //   - params: the parameters to apply to the combined message.
 func (r *ServiceRouter) Flush(params *types.Params) {
-	if len(r.queue) == 0 {
+	if r == nil {
 		return
 	}
 
-	// Since this method is supposed to be deferred we just have to ignore errors
-	_ = r.Send(strings.Join(r.queue, "\n"), params)
-	r.queue = []string{}
-}
+	r.queueMu.Lock()
+	queue := r.queue
+	r.queue = nil
+	r.queueMu.Unlock()
 
-// ListServices returns the available services.
-//
-// Returns:
-//   - []string: the list of supported service schemas.
-func (r *ServiceRouter) ListServices() []string {
-	services := make([]string, len(serviceMap))
-
-	i := 0
-
-	for key := range serviceMap {
-		services[i] = key
-		i++
+	if len(queue) == 0 {
+		return
 	}
 
-	return services
+	// Flush is meant to be deferred, so it has no caller to report failures to.
+	_ = r.Send(strings.Join(queue, "\n"), params)
+}
+
+// ListServices returns the available services, as [SupportedSchemas] does.
+//
+// Returns:
+//   - []string: the sorted list of supported service schemas.
+func (*ServiceRouter) ListServices() []string {
+	return SupportedSchemas()
 }
 
 // Locate returns the service implementation that corresponds to the given service URL.
@@ -255,25 +267,36 @@ func (*ServiceRouter) NewService(serviceScheme string) (types.Service, error) {
 	return newService(serviceScheme)
 }
 
-// Route sends a message to a specific notification service using the notification URL.
+// Route sends a message to a specific notification service using the
+// notification URL. The send has the same budget as a send to a configured
+// service. The service is closed once the send ends, so it keeps no
+// connection open. Route returns after the close, which can outlast the
+// budget, such as while an MQTT connection disconnects.
 //
 // Parameters:
 //   - rawURL: the service URL to send to.
 //   - message: the message to send.
 //
 // Returns:
-//   - error: an error if the send fails, wrapped in *types.TargetError.
+//   - error: the error from locating the service, or a send failure wrapped
+//     in a *types.TargetError at index 0.
 func (r *ServiceRouter) Route(rawURL, message string) error {
+	if r == nil {
+		return ErrNoSenders
+	}
+
 	service, err := r.Locate(rawURL)
 	if err != nil {
 		return err
 	}
 
-	if err := service.Send(message, nil); err != nil {
-		return &types.TargetError{URL: service.GetID(), Index: 0, Err: err}
+	// Route reports the send's outcome before Close runs, so a close failure
+	// does not change it.
+	if closer, ok := service.(io.Closer); ok {
+		defer func() { _ = closer.Close() }()
 	}
 
-	return nil
+	return r.sendToService(r.baseContext(), 0, service, message, nil)
 }
 
 // Send sends the specified message using the routers underlying services. It is
@@ -298,8 +321,18 @@ func (r *ServiceRouter) Send(message string, params *types.Params) []error {
 // Returns:
 //   - chan error: a channel that receives one result per service in completion
 //     order, then closes. Failures are *types.TargetError values whose Index
-//     identifies the configured URL.
+//     identifies the configured URL. On a nil router it receives
+//     [ErrNoSenders] alone.
 func (r *ServiceRouter) SendAsync(message string, params *types.Params) chan error {
+	if r == nil {
+		errs := make(chan error, 1)
+		errs <- ErrNoSenders
+
+		close(errs)
+
+		return errs
+	}
+
 	errs := make(chan error, len(r.services))
 
 	var waitGroup sync.WaitGroup

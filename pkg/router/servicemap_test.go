@@ -3,6 +3,7 @@ package router
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,7 @@ func TestNewServiceForEveryScheme(t *testing.T) {
 
 	schemes := (&ServiceRouter{}).ListServices()
 	require.NotEmpty(t, schemes)
+	assert.True(t, slices.IsSorted(schemes), "ListServices lists the schemes in sorted order")
 
 	for _, scheme := range schemes {
 		t.Run(scheme, func(t *testing.T) {

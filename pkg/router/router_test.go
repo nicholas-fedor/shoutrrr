@@ -2,10 +2,13 @@ package router
 
 import (
 	"log"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // mockCustomURL is a custom URL for a service that supports custom URLs.
@@ -131,16 +134,70 @@ func TestEnqueue(t *testing.T) {
 	assert.Equal(t, []string{"message body", "message with number 5"}, r.queue)
 }
 
-// TestFlushWithoutServices verifies that a deferred Flush on a router without
-// services does not panic.
-func TestFlushWithoutServices(t *testing.T) {
+// TestNilRouterSends verifies that every send on a nil router, Route
+// included, reports [ErrNoSenders] instead of panicking, and that Close and
+// Flush on one do nothing.
+func TestNilRouterSends(t *testing.T) {
 	t.Parallel()
+
+	var r *ServiceRouter
+
+	items := []types.MessageItem{{Text: "message"}}
+
+	assert.Equal(t, []error{ErrNoSenders}, r.Send("message", nil))
+	assert.Equal(t, []error{ErrNoSenders}, r.SendContext(t.Context(), "message", nil))
+	assert.Equal(t, []error{ErrNoSenders}, r.SendItems(items, types.Params{}))
+	assert.Equal(t, []error{ErrNoSenders}, r.SendItemsContext(t.Context(), items, types.Params{}))
+	assert.Equal(t, ErrNoSenders, r.Route("logger://", "message"))
+
+	var asyncErrs []error
+
+	require.NotPanics(t, func() {
+		for err := range r.SendAsync("message", nil) {
+			asyncErrs = append(asyncErrs, err)
+		}
+	})
+	assert.Equal(t, []error{ErrNoSenders}, asyncErrs)
+
+	assert.NotPanics(t, func() { r.Flush(nil) })
+	assert.NoError(t, r.Close())
+}
+
+// TestQueueConcurrentUse verifies that Enqueue and Flush can run from several
+// goroutines at once. The race detector reports the queue if it is shared
+// without a lock.
+func TestQueueConcurrentUse(t *testing.T) {
+	t.Parallel()
+
+	const (
+		writers  = 8
+		messages = 50
+	)
 
 	r := newTestRouter(t)
 
-	assert.NotPanics(t, func() {
-		defer r.Flush(nil)
+	var waitGroup sync.WaitGroup
 
-		r.Enqueue("message")
-	})
+	for range writers {
+		waitGroup.Go(func() {
+			for i := range messages {
+				r.Enqueue("message %d", i)
+			}
+		})
+	}
+
+	waitGroup.Wait()
+
+	assert.Len(t, r.queue, writers*messages)
+
+	for range writers {
+		waitGroup.Go(func() {
+			r.Enqueue("message")
+			r.Flush(nil)
+		})
+	}
+
+	waitGroup.Wait()
+
+	assert.Empty(t, r.queue)
 }

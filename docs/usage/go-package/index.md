@@ -128,6 +128,7 @@ Creates a `Sender` (`*ServiceRouter`) to manage multiple service URLs, support m
 Allows queuing messages for deferred sending, useful for aggregating notifications during a process.
 
 - Queues messages with `Enqueue` and sends them with `Flush`. Queued messages use the `params` provided during `Flush`.
+- `Enqueue` and `Flush` are safe to call from several goroutines. Messages queued while `Flush` sends wait for the next `Flush`.
 
 <!-- markdownlint-disable -->
 !!! Example

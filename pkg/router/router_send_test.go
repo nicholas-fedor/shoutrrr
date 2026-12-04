@@ -2,6 +2,7 @@ package router
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -205,6 +206,64 @@ func TestZeroValueRouterSends(t *testing.T) {
 			assert.NoError(t, sendErr)
 		}
 	})
+}
+
+// TestFlushHandsOffQueue verifies that Flush sends only the messages queued
+// before it took the queue. A message queued while its send is blocked waits
+// for the next Flush. Channels order each step, so the test does not depend
+// on scheduling.
+//
+//nolint:paralleltest // Modifies shared serviceMap and cannot run in parallel.
+func TestFlushHandsOffQueue(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	var (
+		mu   sync.Mutex
+		sent []string
+	)
+
+	newSendMock(t, "flushblock", func(message string, _ *types.Params) error {
+		mu.Lock()
+
+		sent = append(sent, message)
+		first := len(sent) == 1
+
+		mu.Unlock()
+
+		if first {
+			close(started)
+			<-release
+		}
+
+		return nil
+	})
+
+	r, err := NewWithOptions(nil, types.SenderOptions{}, "flushblock://")
+	require.NoError(t, err)
+
+	r.Enqueue("first")
+
+	flushed := make(chan struct{})
+
+	go func() {
+		r.Flush(nil)
+		close(flushed)
+	}()
+
+	<-started
+	r.Enqueue("second")
+	close(release)
+	<-flushed
+
+	mu.Lock()
+	assert.Equal(t, []string{"first"}, sent)
+	mu.Unlock()
+
+	r.Flush(nil)
+
+	assert.Equal(t, []string{"first", "second"}, sent)
+	assert.Empty(t, r.queue)
 }
 
 // TestFlushEmptyQueue verifies that Flush sends nothing when no messages are queued.

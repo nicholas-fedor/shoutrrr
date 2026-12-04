@@ -25,8 +25,13 @@ type closerService struct {
 	closed int
 }
 
-// errCloseFailed is returned by the closer service that fails to close.
-var errCloseFailed = errors.New("close failed")
+// Errors returned by the closer services in these tests.
+var (
+	// errCloseFailed is returned by the closer service that fails to close.
+	errCloseFailed = errors.New("close failed")
+	// errRouteFailed is returned by the failing service's send in the Route tests.
+	errRouteFailed = errors.New("route send failed")
+)
 
 // TestSendContextReturnsWhenCallerCancels verifies that SendContext returns as soon
 // as the caller's context is canceled, without waiting for a service that ignores
@@ -174,9 +179,60 @@ func TestCloseClosesServicesThatHoldResources(t *testing.T) {
 
 	assert.Equal(t, 1, healthy.closed)
 	assert.Equal(t, 1, failing.closed)
+}
 
-	var nilRouter *ServiceRouter
-	assert.NoError(t, nilRouter.Close())
+// TestRouteClosesService verifies that Route closes the service it locates
+// once the send ends, whether the send succeeds or fails, and reports a
+// failure as a TargetError at index 0.
+//
+//nolint:paralleltest // Modifies shared serviceMap and cannot run in parallel.
+func TestRouteClosesService(t *testing.T) {
+	sent := newCloserService(t, "routeok", nil)
+	sent.EXPECT().Send("message", mock.Anything).Return(nil)
+
+	failed := newCloserService(t, "routefail", errCloseFailed)
+	failed.EXPECT().Send("message", mock.Anything).Return(errRouteFailed)
+
+	r, err := NewWithOptions(nil, types.SenderOptions{})
+	require.NoError(t, err)
+
+	require.NoError(t, r.Route("routeok://", "message"))
+	assert.Equal(t, 1, sent.closed)
+
+	err = r.Route("routefail://", "message")
+	require.ErrorIs(t, err, errRouteFailed)
+	require.NotErrorIs(t, err, errCloseFailed)
+
+	targetErr, ok := errors.AsType[*types.TargetError](err)
+	require.True(t, ok)
+	assert.Equal(t, 0, targetErr.Index)
+	assert.Equal(t, 1, failed.closed)
+}
+
+// TestRouteUsesSendBudget verifies that Route bounds its send by the router's
+// timeout and reports a send that outlives it with [ErrServiceTimeout].
+//
+//nolint:paralleltest // Modifies shared serviceMap and cannot run in parallel.
+func TestRouteUsesSendBudget(t *testing.T) {
+	const scheme = "routebudget"
+
+	service := newBudgetMock(t, scheme, func(ctx context.Context) error {
+		<-ctx.Done()
+
+		return ctx.Err()
+	})
+	registerService(t, scheme, service)
+
+	synctest.Test(t, func(t *testing.T) {
+		r, err := NewWithOptions(nil, types.SenderOptions{Timeout: 2 * time.Second})
+		require.NoError(t, err)
+
+		start := time.Now()
+		err = r.Route(scheme+"://", "message")
+
+		assert.Equal(t, 2*time.Second, time.Since(start))
+		requireTimeout(t, err)
+	})
 }
 
 // newCloserService registers a closer service under scheme.
