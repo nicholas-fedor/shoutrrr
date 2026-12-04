@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Build JSON requests with jsonclient.NewRequest by @nicholas-fedor in [#2426](https://github.com/nicholas-fedor/shoutrrr/pull/2426)
 - Remove the unused ErrorBody function by @nicholas-fedor in [#2422](https://github.com/nicholas-fedor/shoutrrr/pull/2422)
 - Unexport the generator's polling settings by @nicholas-fedor in [#2417](https://github.com/nicholas-fedor/shoutrrr/pull/2417)
 - Set Basic auth with SetBasicAuth by @nicholas-fedor in [#2413](https://github.com/nicholas-fedor/shoutrrr/pull/2413)
