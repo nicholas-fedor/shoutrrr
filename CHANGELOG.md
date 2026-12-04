@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Decode JSON replies straight from the response body by @nicholas-fedor in [#2435](https://github.com/nicholas-fedor/shoutrrr/pull/2435)
 - Keep send configs off the heap when syncing deprecated fields by @nicholas-fedor in [#2397](https://github.com/nicholas-fedor/shoutrrr/pull/2397)
 - Copy a send's config only when it has params by @nicholas-fedor in [#2395](https://github.com/nicholas-fedor/shoutrrr/pull/2395)
 - Build the User-Agent once by @nicholas-fedor in [#2387](https://github.com/nicholas-fedor/shoutrrr/pull/2387)
@@ -53,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency mkdocs-git-revision-date-localized-plugin to v1.7.4 by @renovate[bot] in [#2434](https://github.com/nicholas-fedor/shoutrrr/pull/2434)
 - Update alpine:3.25.0 docker digest to 6944791 by @renovate[bot] in [#2433](https://github.com/nicholas-fedor/shoutrrr/pull/2433)
 - Update alpine docker tag to v3.25.0 by @renovate[bot] in [#2430](https://github.com/nicholas-fedor/shoutrrr/pull/2430)
 - Update dependency idna to v3.21 by @renovate[bot] in [#2428](https://github.com/nicholas-fedor/shoutrrr/pull/2428)
