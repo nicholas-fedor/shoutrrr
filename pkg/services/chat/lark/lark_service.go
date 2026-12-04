@@ -288,25 +288,21 @@ func (s *Service) getRequestBody(message string, config *Config) *RequestBody {
 //
 // Parameters:
 //   - ctx: the context of the send, passed to its log records.
-//   - resp: the API response. At most [httpbody.MaxSize] bytes of its body are read.
+//   - resp: the API response. At most [httpbody.MaxSize]+1 bytes of its body
+//     are read.
 //
 // Returns:
 //   - error: [ErrSendFailed] for an error status or a nonzero code, or the
-//     error from reading or decoding the body, which wraps [httpbody.ErrTooLarge]
-//     for an oversized body.
+//     error from decoding the body, which wraps [httpbody.ErrTooLarge] for an
+//     oversized body.
 func (s *Service) handleResponse(ctx context.Context, resp *http.Response) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, resp.Status)
 	}
 
-	data, err := httpbody.Read(resp.Body, httpbody.MaxSize)
-	if err != nil {
-		return fmt.Errorf("reading response body: %w", err)
-	}
-
 	var response Response
-	if err := json.Unmarshal(data, &response, jsonopts.Default); err != nil {
-		return fmt.Errorf("unmarshaling response: %w", err)
+	if err := httpbody.DecodeJSON(resp.Body, &response); err != nil {
+		return fmt.Errorf("decoding response: %w", err)
 	}
 
 	if response.Code != 0 {

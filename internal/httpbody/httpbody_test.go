@@ -1,6 +1,7 @@
 package httpbody_test
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
+	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 )
 
 // countingReader counts the bytes read through it.
@@ -19,6 +21,12 @@ type countingReader struct {
 	r io.Reader
 	// n is the number of bytes read so far.
 	n int64
+}
+
+// named is the JSON value the DecodeJSON tests decode.
+type named struct {
+	// Name is the decoded name.
+	Name string `json:"name"`
 }
 
 // lastChunkReader returns all of its data with an error in a single read,
@@ -42,7 +50,7 @@ type closeRecorder struct {
 	closed bool
 }
 
-// errRead is the failure returned by the readers in TestReadError.
+// errRead is the failure returned by the failing readers in the tests.
 var errRead = errors.New("read failed")
 
 // Read reads from the wrapped reader and counts the bytes.
@@ -236,6 +244,183 @@ func TestReadError(t *testing.T) {
 			assert.Equal(t, tc.want, string(got))
 		})
 	}
+}
+
+// TestDecodeJSON verifies that a body is decoded up to the limit and that a
+// body over the limit fails as too large, both through a body from
+// [httpbody.Limit] and through a bare reader. A body from Limit is closed
+// afterwards without being read further.
+func TestDecodeJSON(t *testing.T) {
+	t.Parallel()
+
+	const value = `{"name":"shoutrrr"}`
+
+	padded := func(size int) string {
+		return value + strings.Repeat(" ", size-len(value))
+	}
+
+	tooLong := `{"name":"` + strings.Repeat("a", httpbody.MaxSize) + `"}`
+
+	tests := map[string]struct {
+		wantErr  error
+		body     string
+		want     string
+		wantRead int64
+		bare     bool
+	}{
+		"within the limit": {
+			wantErr:  nil,
+			body:     value,
+			want:     "shoutrrr",
+			wantRead: int64(len(value)),
+			bare:     false,
+		},
+		"at the limit": {
+			wantErr:  nil,
+			body:     padded(httpbody.MaxSize),
+			want:     "shoutrrr",
+			wantRead: httpbody.MaxSize,
+			bare:     false,
+		},
+		"whitespace past the limit": {
+			wantErr:  httpbody.ErrTooLarge,
+			body:     padded(httpbody.MaxSize + 1),
+			want:     "",
+			wantRead: httpbody.MaxSize + 1,
+			bare:     false,
+		},
+		"value past the limit": {
+			wantErr:  httpbody.ErrTooLarge,
+			body:     tooLong,
+			want:     "",
+			wantRead: httpbody.MaxSize + 1,
+			bare:     false,
+		},
+		"bare reader within the limit": {
+			wantErr:  nil,
+			body:     value,
+			want:     "shoutrrr",
+			wantRead: int64(len(value)),
+			bare:     true,
+		},
+		"bare reader past the limit": {
+			wantErr:  httpbody.ErrTooLarge,
+			body:     tooLong,
+			want:     "",
+			wantRead: httpbody.MaxSize + 1,
+			bare:     true,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body := &closeRecorder{r: strings.NewReader(tc.body), n: 0, closed: false}
+
+			var reader io.Reader = body
+
+			limited := httpbody.Limit(body, int64(len(tc.body)))
+			if !tc.bare {
+				reader = limited
+			}
+
+			var got named
+
+			err := httpbody.DecodeJSON(reader, &got)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got.Name)
+			}
+
+			assert.Equal(t, tc.wantRead, body.n)
+
+			if !tc.bare {
+				require.NoError(t, limited.Close())
+				assert.Equal(t, tc.wantRead, body.n)
+				assert.True(t, body.closed)
+			}
+		})
+	}
+}
+
+// TestDecodeJSONErrors verifies that a body that is not one JSON value fails
+// with the decoding error, and that a failed read is reported through it.
+func TestDecodeJSONErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		reader  io.Reader
+		wantErr error
+	}{
+		"empty body": {
+			reader:  strings.NewReader(""),
+			wantErr: nil,
+		},
+		"not JSON": {
+			reader:  strings.NewReader("<html>"),
+			wantErr: nil,
+		},
+		"two values": {
+			reader:  strings.NewReader(`{"name":"a"} {"name":"b"}`),
+			wantErr: nil,
+		},
+		"read error": {
+			reader:  io.MultiReader(strings.NewReader(`{"name":`), iotest.ErrReader(errRead)),
+			wantErr: errRead,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got named
+
+			err := httpbody.DecodeJSON(tc.reader, &got)
+
+			require.Error(t, err)
+			require.NotErrorIs(t, err, httpbody.ErrTooLarge)
+
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestDecodeJSONAllocations verifies that DecodeJSON allocates no more than
+// decoding the same body from [httpbody.Limit] directly, so it counts through
+// the limited body instead of wrapping it again. It cannot run in parallel,
+// since parallel tests would add their allocations to the count. It is skipped
+// under the race detector, which drops pooled decoders at random and so
+// changes the counts.
+func TestDecodeJSONAllocations(t *testing.T) { //nolint:paralleltest // Allocation counts need a quiet process.
+	if raceEnabled {
+		t.Skip("the race detector changes allocation counts")
+	}
+
+	const value = `{"name":"shoutrrr"}`
+
+	reader := strings.NewReader(value)
+
+	var got named
+
+	direct := testing.AllocsPerRun(100, func() {
+		reader.Reset(value)
+
+		_ = json.UnmarshalRead(httpbody.Limit(io.NopCloser(reader), int64(len(value))), &got, jsonopts.Default)
+	})
+
+	limited := testing.AllocsPerRun(100, func() {
+		reader.Reset(value)
+
+		_ = httpbody.DecodeJSON(httpbody.Limit(io.NopCloser(reader), int64(len(value))), &got)
+	})
+
+	assert.LessOrEqual(t, limited, direct)
 }
 
 // Read returns all of the data with the reader's error on the first call, and

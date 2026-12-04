@@ -217,6 +217,9 @@ Every service follows the same rules, so services behave alike for users and for
   `httpbody.Read` and decoding a reply read it to its end.
   Wrapping the body with `httpbody.Limit` right after the request caps every read, and its close reads the rest of a body whose declared length is within the limit.
   A body of unknown length is left to the transport, which reads what it can in the background, so reuse is best effort.
+- Decode a JSON reply with `httpbody.DecodeJSON` on the limited body, which decodes it without copying it into memory first.
+  Read the body with `httpbody.Read` instead when the service shows the body in an error, or decodes a provider error from the first `httpbody.MaxSize` bytes even of an oversized body.
+  Read it the same way when the service checks the raw bytes, such as whether a reply is JSON at all.
 - Restore the default client when `SetHTTPClient` receives nil.
   The holder uses a nil value of another client type as given, and turns a runtime panic from it into `types.ErrNilHTTPClient`.
 - Export no client fields, client interfaces, or client constructors.

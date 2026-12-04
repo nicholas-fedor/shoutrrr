@@ -1,6 +1,7 @@
 package jsonclient
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -31,8 +32,9 @@ type fuzzResponse struct {
 // FuzzParseResponse checks that a status outside 200 to 299 always fails with
 // an [Error] that matches [ErrUnexpectedStatus] and keeps the status and the
 // exact body, without decoding it. A status from 200 to 299 decodes exactly
-// what [json.Unmarshal] decodes, failing with an [Error] that keeps the
-// status, the body, and the decoding error when it fails. The seed corpus
+// what [json.Unmarshal] decodes. When decoding fails, the [Error] keeps the
+// status and the decoding error but not the body. That error is of the same
+// kind as the one [json.Unmarshal] returns. The seed corpus
 // covers valid, malformed, mistyped, and empty bodies with informational,
 // success, redirect, client error, and server error statuses.
 func FuzzParseResponse(f *testing.F) {
@@ -87,9 +89,15 @@ func FuzzParseResponse(f *testing.F) {
 			return
 		}
 
-		requireJSONError(t, err, status, body)
+		requireJSONError(t, err, status, "")
 		require.NotErrorIs(t, err, ErrUnexpectedStatus)
-		assert.EqualError(t, errors.Unwrap(err), wantErr.Error())
+
+		// A decode from a stream can locate a fault differently from a decode
+		// from bytes, depending on how the reads fall, so only the kind of
+		// error, syntactic or semantic, is compared.
+		_, wantSyntactic := errors.AsType[*jsontext.SyntacticError](wantErr)
+		_, gotSyntactic := errors.AsType[*jsontext.SyntacticError](err)
+		assert.Equal(t, wantSyntactic, gotSyntactic, "error %v differs in kind from %v", err, wantErr)
 	})
 }
 

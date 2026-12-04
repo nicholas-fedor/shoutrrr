@@ -442,9 +442,11 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - time.Duration: for a rate-limited request, the wait the homeserver
 //     asks for, from the Retry-After header or else retry_after_ms. It is
 //     negative for any other request, and for a 429 that gives no wait.
-//   - error: the Matrix API error for a status outside 200 to 299,
-//     [ErrUnexpectedStatus] for such a status without one, or the request,
-//     read, or decoding error. Reading stops at [httpbody.MaxSize].
+//   - error: for a status outside 200 to 299, the Matrix API error decoded
+//     from the first [httpbody.MaxSize] bytes of the body. Such a status
+//     without one gives [ErrUnexpectedStatus]. Otherwise it is the request,
+//     read, or decoding error. A 2xx body larger than [httpbody.MaxSize]
+//     fails to decode with [httpbody.ErrTooLarge].
 func (c *client) send(ctx context.Context, method, path string, body []byte, response any) (time.Duration, error) {
 	var reader io.Reader = http.NoBody
 	if body != nil {
@@ -475,14 +477,18 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 		return noRetry, fmt.Errorf("executing %s request: %w", method, redact.URLError(err))
 	}
 
+	res.Body = httpbody.Limit(res.Body, res.ContentLength)
 	defer func() { _ = res.Body.Close() }()
-
-	resBody, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
 
 	// A status outside 2xx, a redirect the HTTP client did not follow
 	// included, is reported from the first bytes of an oversized body.
 	accepted := res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices
-	if !accepted && (readErr == nil || errors.Is(readErr, httpbody.ErrTooLarge)) {
+	if !accepted {
+		resBody, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
+		if readErr != nil && !errors.Is(readErr, httpbody.ErrTooLarge) {
+			return noRetry, fmt.Errorf("reading %s response body: %w", method, readErr)
+		}
+
 		resError := &apiResError{}
 		err = json.Unmarshal(resBody, resError, jsonopts.Default)
 
@@ -512,12 +518,8 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 		return wait, resError
 	}
 
-	if readErr != nil {
-		return noRetry, fmt.Errorf("reading %s response body: %w", method, readErr)
-	}
-
-	if err = json.Unmarshal(resBody, response, jsonopts.Default); err != nil {
-		return noRetry, fmt.Errorf("unmarshaling %s response: %w", method, err)
+	if err = httpbody.DecodeJSON(res.Body, response); err != nil {
+		return noRetry, fmt.Errorf("decoding %s response: %w", method, err)
 	}
 
 	return noRetry, nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -80,17 +81,29 @@ func (s *Service) createRequest(
 
 // handleSendResults logs the timestamp of each send result in a successful
 // response and reports the recipients the sends could not reach. A response
-// that cannot be read is logged, because the API accepted the message.
+// that cannot be decoded is logged, because the API accepted the message.
 //
 // Parameters:
 //   - ctx: the context of the send, passed to its log records.
-//   - body: the raw response body.
+//   - body: the response body, read up to [httpbody.MaxSize]+1 bytes.
 //
 // Returns:
 //   - error: [ErrSendFailed] wrapping [ErrRecipientsFailed] with each failed
 //     recipient and its reason, or nil.
-func (s *Service) handleSendResults(ctx context.Context, body []byte) error {
-	results, err := parseSendResults(body)
+func (s *Service) handleSendResults(ctx context.Context, body io.Reader) error {
+	var results sendResults
+
+	err := httpbody.DecodeJSON(body, &results)
+
+	// A body cut off at the limit cannot be read for the per-recipient
+	// results.
+	if errors.Is(err, httpbody.ErrTooLarge) {
+		s.LogAttrs(ctx, slog.LevelWarn, "response too large, so the recipient results were not checked",
+			slog.Int(logging.KeyLimit, httpbody.MaxSize))
+
+		return nil
+	}
+
 	if err != nil {
 		s.LogAttrs(ctx, slog.LevelWarn, "response not parsed, so the recipient results were not checked",
 			slog.Any(logging.KeyError, err))
@@ -125,35 +138,6 @@ func (s *Service) handleSendResults(ctx context.Context, body []byte) error {
 	return nil
 }
 
-// parseSendResults reads the send results from a successful response: an
-// array with one result per signal-cli send, or a single result object.
-//
-// Parameters:
-//   - body: the raw response body.
-//
-// Returns:
-//   - []sendResult: the send results.
-//   - error: when the body is neither form.
-func parseSendResults(body []byte) ([]sendResult, error) {
-	body = bytes.TrimSpace(body)
-
-	if len(body) > 0 && body[0] == '{' {
-		var result sendResult
-		if err := json.Unmarshal(body, &result, jsonopts.Default); err != nil {
-			return nil, fmt.Errorf("decoding send result: %w", err)
-		}
-
-		return []sendResult{result}, nil
-	}
-
-	var results []sendResult
-	if err := json.Unmarshal(body, &results, jsonopts.Default); err != nil {
-		return nil, fmt.Errorf("decoding send results: %w", err)
-	}
-
-	return results, nil
-}
-
 // sendRequest executes the HTTP request and processes the response.
 //
 // Parameters:
@@ -163,7 +147,7 @@ func parseSendResults(body []byte) ([]sendResult, error) {
 // Returns:
 //   - error: if the request fails, returns a non-success status, or reports
 //     recipients it could not reach, nil otherwise. A success response that
-//     fails to read or exceeds [maxResponseBodySize] is logged without
+//     fails to decode or exceeds [httpbody.MaxSize] is logged without
 //     checking its recipient results.
 func (s *Service) sendRequest(req *http.Request, config *Config) error {
 	resp, err := s.sendClient(req.Context(), config).Do(req)
@@ -171,38 +155,21 @@ func (s *Service) sendRequest(req *http.Request, config *Config) error {
 		return fmt.Errorf("sending HTTP request: %w", redact.URLError(err))
 	}
 
+	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
 	defer func() { _ = resp.Body.Close() }()
 
-	accepted := resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		return s.handleSendResults(req.Context(), resp.Body)
+	}
 
 	body, err := httpbody.Read(resp.Body, httpbody.MaxSize)
 
 	truncated := errors.Is(err, httpbody.ErrTooLarge)
 	if err != nil && !truncated {
-		if accepted {
-			s.LogAttrs(req.Context(), slog.LevelWarn, "response not read, so the recipient results were not checked",
-				slog.Any(logging.KeyError, err))
-
-			return nil
-		}
-
 		return fmt.Errorf("reading response body: %w", err)
 	}
 
-	if !accepted {
-		return formatSendError(resp.StatusCode, body, truncated)
-	}
-
-	// The API accepted the message, but a cut body cannot be read for the
-	// per-recipient results.
-	if truncated {
-		s.LogAttrs(req.Context(), slog.LevelWarn, "response too large, so the recipient results were not checked",
-			slog.Int(logging.KeyLimit, httpbody.MaxSize))
-
-		return nil
-	}
-
-	return s.handleSendResults(req.Context(), body)
+	return formatSendError(resp.StatusCode, body, truncated)
 }
 
 // sendClient returns the client for a send. A send that skips certificate
@@ -244,11 +211,11 @@ func (s *Service) setAuthentication(req *http.Request, config *Config) {
 // Parameters:
 //   - statusCode: the HTTP status code
 //   - body: the raw response body
-//   - truncated: whether the body was cut at [maxResponseBodySize]
+//   - truncated: whether the body was cut at [httpbody.MaxSize] bytes
 //
 // Returns:
 //   - error: ErrSendFailed wrapped with status and API details, or with the
-//     trimmed body cut at [maxErrorBodySize]
+//     trimmed body cut at 4 KiB
 func formatSendError(statusCode int, body []byte, truncated bool) error {
 	suffix := ""
 	if truncated {

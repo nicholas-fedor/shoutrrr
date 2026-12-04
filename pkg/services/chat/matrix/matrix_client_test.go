@@ -284,8 +284,8 @@ func TestAPIRequestFailures(t *testing.T) {
 		{name: "error status without a Matrix error", reply: reply{status: http.StatusInternalServerError, body: "internal server error"}, wantErr: ErrUnexpectedStatus},
 		{name: "error status with JSON but no error code", reply: reply{status: http.StatusBadGateway, body: `{"error":"bad gateway"}`}, wantErr: ErrUnexpectedStatus},
 		{name: "redirect with a success body", reply: reply{status: http.StatusTemporaryRedirect, body: `{"access_token":"token"}`}, wantErr: ErrUnexpectedStatus},
-		{name: "invalid JSON", reply: ok("not valid json"), wantText: "unmarshaling"},
-		{name: "unreadable body", reply: reply{status: http.StatusOK, rawBody: errorReadCloser{}}, wantText: "reading"},
+		{name: "invalid JSON", reply: ok("not valid json"), wantText: "decoding"},
+		{name: "unreadable body", reply: reply{status: http.StatusOK, rawBody: errorReadCloser{}}, wantText: "decoding"},
 		{name: "unreadable error body", reply: reply{status: http.StatusInternalServerError, rawBody: errorReadCloser{}}, wantText: "reading"},
 		{
 			name: "oversized Matrix API error",
@@ -295,7 +295,7 @@ func TestAPIRequestFailures(t *testing.T) {
 			},
 			wantMessage: "invalid request",
 		},
-		{name: "oversized success body", reply: ok(`{}` + strings.Repeat(" ", httpbody.MaxSize)), wantErr: httpbody.ErrTooLarge, wantText: "reading"},
+		{name: "oversized success body", reply: ok(`{}` + strings.Repeat(" ", httpbody.MaxSize)), wantErr: httpbody.ErrTooLarge, wantText: "decoding"},
 	}
 
 	// methods lists a GET request without a body and a POST request with one.

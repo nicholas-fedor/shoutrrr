@@ -106,7 +106,8 @@ type Error struct {
 	// err is the underlying error, such as [ErrUnexpectedStatus] or the
 	// decoding error.
 	err error
-	// Body holds up to [httpbody.MaxSize] bytes of the response body.
+	// Body holds up to [httpbody.MaxSize] bytes of the body of a response
+	// whose status is outside 200 to 299. It is empty for a 2xx reply.
 	Body string
 	// StatusCode is the response status code.
 	StatusCode int
@@ -299,6 +300,7 @@ func Do(httpClient types.HTTPClient, req *http.Request, response any) error {
 		return fmt.Errorf("sending %s request: %w", req.Method, redact.URLError(err))
 	}
 
+	res.Body = httpbody.Limit(res.Body, res.ContentLength)
 	defer func() { _ = res.Body.Close() }()
 
 	return parseResponse(res, response)
@@ -534,48 +536,39 @@ func encodedBody[Body string | []byte](body Body) io.Reader {
 	return bytes.NewBuffer([]byte(body))
 }
 
-// parseResponse parses the HTTP response and unmarshals it into the provided object.
+// parseResponse decodes a reply with a status from 200 to 299 into response,
+// straight from its body, and fails any other status.
 //
 // Parameters:
-//   - res: the response. At most [httpbody.MaxSize] bytes of its body are read.
+//   - res: the response. At most [httpbody.MaxSize]+1 bytes of its body are
+//     read.
 //   - response: the value the JSON body is decoded into.
 //
 // Returns:
-//   - error: an [Error] holding the body read. It wraps [ErrUnexpectedStatus]
-//     for a status outside 200 to 299, without decoding the body. It also
-//     wraps the read error, which is [httpbody.ErrTooLarge] for a body larger
-//     than [httpbody.MaxSize], on any status. Otherwise it wraps the decoding
-//     error.
+//   - error: an [Error]. For a status outside 200 to 299 it wraps
+//     [ErrUnexpectedStatus] and holds up to [httpbody.MaxSize] bytes of the
+//     body, which is not decoded. For a 2xx reply it wraps the decoding
+//     error, or [httpbody.ErrTooLarge] for a body larger than
+//     [httpbody.MaxSize].
 func parseResponse(res *http.Response, response any) error {
-	body, err := httpbody.Read(res.Body, httpbody.MaxSize)
-
 	// A redirect the HTTP client did not follow never reached the endpoint,
 	// so only a 2xx status counts as an answer.
-	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		if err != nil {
-			err = fmt.Errorf("%w: %v: %w", ErrUnexpectedStatus, res.Status, err)
-		} else {
-			err = fmt.Errorf("%w: %v", ErrUnexpectedStatus, res.Status)
+	if res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices {
+		if err := httpbody.DecodeJSON(res.Body, response); err != nil {
+			return Error{StatusCode: res.StatusCode, Body: "", err: err}
 		}
+
+		return nil
 	}
 
-	if err == nil {
-		err = json.Unmarshal(body, response, jsonopts.Default)
-	}
-
+	body, err := httpbody.Read(res.Body, httpbody.MaxSize)
 	if err != nil {
-		if body == nil {
-			body = []byte{}
-		}
-
-		return Error{
-			StatusCode: res.StatusCode,
-			Body:       string(body),
-			err:        err,
-		}
+		err = fmt.Errorf("%w: %v: %w", ErrUnexpectedStatus, res.Status, err)
+	} else {
+		err = fmt.Errorf("%w: %v", ErrUnexpectedStatus, res.Status)
 	}
 
-	return nil
+	return Error{StatusCode: res.StatusCode, Body: string(body), err: err}
 }
 
 // encodeRequest encodes a request as JSON.

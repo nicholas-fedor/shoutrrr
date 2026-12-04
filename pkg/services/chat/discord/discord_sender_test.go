@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/discord/mocks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -769,8 +770,9 @@ func TestErrorBodyReasonFields(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			body, ok := readErrorBody(strings.NewReader(tt.body))
-			require.True(t, ok, "the body decodes")
+			var body errorBody
+
+			require.NoError(t, httpbody.DecodeJSON(strings.NewReader(tt.body), &body), "the body decodes")
 
 			assert.Equal(t, tt.want, body.reason())
 		})

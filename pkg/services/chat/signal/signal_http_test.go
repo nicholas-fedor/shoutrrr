@@ -3,6 +3,7 @@ package signal
 import (
 	"bytes"
 	"crypto/tls"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
+	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
@@ -89,11 +91,11 @@ func TestSendInvalidHost(t *testing.T) {
 	assert.NotContains(t, err.Error(), "bad host")
 }
 
-// TestParseSendResults verifies that a successful response is read as the
-// array of send results signal-cli-rest-api returns, or as a single result
-// object, with timestamps as quoted or plain numbers and any failed
-// recipients.
-func TestParseSendResults(t *testing.T) {
+// TestSendResultsUnmarshalJSONFrom verifies that a successful response is
+// decoded as the array of send results signal-cli-rest-api returns, or as a
+// single result object, with timestamps as quoted or plain numbers and any
+// failed recipients.
+func TestSendResultsUnmarshalJSONFrom(t *testing.T) {
 	t.Parallel()
 
 	// stamp returns a pointer to the timestamp n.
@@ -107,29 +109,37 @@ func TestParseSendResults(t *testing.T) {
 	tests := []struct {
 		name    string
 		body    string
-		want    []sendResult
+		want    sendResults
 		wantErr bool
 	}{
-		{name: "array", body: `[{"timestamp":"1760500000000"}]`, want: []sendResult{{Timestamp: stamp(1760500000000)}}},
+		{name: "array", body: `[{"timestamp":"1760500000000"}]`, want: sendResults{{Timestamp: stamp(1760500000000)}}},
 		{
 			name: "array with several results",
 			body: `[{"timestamp":"1760500000000"},{"timestamp":1760500000001}]`,
-			want: []sendResult{{Timestamp: stamp(1760500000000)}, {Timestamp: stamp(1760500000001)}},
+			want: sendResults{{Timestamp: stamp(1760500000000)}, {Timestamp: stamp(1760500000001)}},
 		},
-		{name: "empty array", body: `[]`, want: []sendResult{}},
-		{name: "object", body: ` {"timestamp":1760500000000}`, want: []sendResult{{Timestamp: stamp(1760500000000)}}},
-		{name: "zero", body: `[{"timestamp":"0"}]`, want: []sendResult{{Timestamp: stamp(0)}}},
-		{name: "missing timestamp", body: `[{}]`, want: []sendResult{{}}},
-		{name: "null timestamp", body: `[{"timestamp":null}]`, want: []sendResult{{}}},
+		{name: "empty array", body: `[]`, want: sendResults{}},
+		{name: "object", body: ` {"timestamp":1760500000000}`, want: sendResults{{Timestamp: stamp(1760500000000)}}},
+		{name: "zero", body: `[{"timestamp":"0"}]`, want: sendResults{{Timestamp: stamp(0)}}},
+		{name: "missing timestamp", body: `[{}]`, want: sendResults{{}}},
+		{name: "null timestamp", body: `[{"timestamp":null}]`, want: sendResults{{}}},
 		{
 			name: "failed recipients",
 			body: `[{"timestamp":"1760500000000","errors":{"recipients":[{"number":"+15551234567","uuid":"0b9f9c4e","reason":"UNREGISTERED_FAILURE"},{"username":"alice.01","reason":"RATE_LIMIT_FAILURE"}]}}]`,
-			want: []sendResult{{
+			want: sendResults{{
 				Timestamp: stamp(1760500000000),
 				Errors: &sendResultErrors{Recipients: []recipientFailure{
 					{Number: "+15551234567", UUID: "0b9f9c4e", Reason: "UNREGISTERED_FAILURE"},
 					{Username: "alice.01", Reason: "RATE_LIMIT_FAILURE"},
 				}},
+			}},
+		},
+		{
+			name: "object with failed recipients",
+			body: `{"timestamp":"1760500000000","errors":{"recipients":[{"username":"alice.01","reason":"RATE_LIMIT_FAILURE"}]}}`,
+			want: sendResults{{
+				Timestamp: stamp(1760500000000),
+				Errors:    &sendResultErrors{Recipients: []recipientFailure{{Username: "alice.01", Reason: "RATE_LIMIT_FAILURE"}}},
 			}},
 		},
 		{name: "timestamp not a number", body: `[{"timestamp":"soon"}]`, wantErr: true},
@@ -143,7 +153,9 @@ func TestParseSendResults(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			results, err := parseSendResults([]byte(tt.body))
+			var results sendResults
+
+			err := json.Unmarshal([]byte(tt.body), &results, jsonopts.Default)
 
 			if tt.wantErr {
 				require.Error(t, err)
@@ -202,7 +214,8 @@ func TestSendLogsResults(t *testing.T) {
 // successful response lists recipients that could not be reached, naming
 // each by number, username, or UUID with its reason, without logging the
 // send as successful, and that the requests for the other recipient types are
-// still sent.
+// still sent. The second response is a single result object, so failures
+// reported in that form fail the send too.
 func TestSendReportsFailedRecipients(t *testing.T) {
 	t.Parallel()
 
@@ -220,7 +233,7 @@ func TestSendReportsFailedRecipients(t *testing.T) {
 		},
 		cannedResponse{
 			statusCode: http.StatusCreated,
-			body:       `[{"timestamp":"1760500000001","errors":{"recipients":[{"username":"alice.01","reason":"RATE_LIMIT_FAILURE"}]}}]`,
+			body:       `{"timestamp":"1760500000001","errors":{"recipients":[{"username":"alice.01","reason":"RATE_LIMIT_FAILURE"}]}}`,
 		},
 	)
 	service.SetHTTPClient(client)
@@ -303,7 +316,7 @@ func TestSendBodyReadError(t *testing.T) {
 		{
 			name:       "success status",
 			statusCode: http.StatusCreated,
-			wantLog:    `WARN response not read, so the recipient results were not checked error="connection reset"` + "\n",
+			wantLog:    `WARN response not parsed, so the recipient results were not checked error="jsontext: read error: connection reset"` + "\n",
 		},
 		{name: "error status", statusCode: http.StatusBadRequest, wantErr: true},
 	}

@@ -3,7 +3,6 @@ package zulip
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -477,13 +475,9 @@ func (s *Service) fetchLimits(ctx context.Context, httpClient types.HTTPClient, 
 		return reg, false
 	}
 
-	body, err := httpbody.Read(res.Body, httpbody.MaxSize)
-	if err != nil {
-		return reg, false
-	}
-
-	if err := json.Unmarshal(body, &reg, jsonopts.Default); err != nil {
-		return reg, false
+	// A reply that fails to decode can still fill part of it.
+	if err := httpbody.DecodeJSON(res.Body, &reg); err != nil {
+		return registerResponse{}, false
 	}
 
 	return reg, true
