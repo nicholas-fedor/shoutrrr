@@ -595,7 +595,8 @@ func TestSendServerLimits(t *testing.T) {
 // TestSendDefaultLimits verifies that the default limits of 60 topic
 // characters and 10000 message characters apply when the register request
 // fails or its response has no usable limits, and that each send repeats a
-// failed register request. A response over [httpbody.MaxSize] counts as failed.
+// failed register request. A response over [httpbody.MaxSize] counts as failed,
+// and the queue it names is still deleted.
 func TestSendDefaultLimits(t *testing.T) {
 	t.Parallel()
 
@@ -605,27 +606,37 @@ func TestSendDefaultLimits(t *testing.T) {
 		name          string
 		response      cannedResponse
 		wantRegisters int
+		wantDeletes   int
 	}{
 		{
 			name:          "error status",
 			response:      cannedResponse{statusCode: http.StatusServiceUnavailable, body: `{"result":"error","max_message_length":5,"max_topic_length":5}`},
 			wantRegisters: 4,
+			wantDeletes:   0,
 		},
-		{name: "transport error", response: cannedResponse{err: errTransport}, wantRegisters: 4},
-		{name: "not JSON", response: cannedResponse{statusCode: http.StatusOK, body: "<html>"}, wantRegisters: 4},
+		{name: "transport error", response: cannedResponse{err: errTransport}, wantRegisters: 4, wantDeletes: 0},
+		{name: "not JSON", response: cannedResponse{statusCode: http.StatusOK, body: "<html>"}, wantRegisters: 4, wantDeletes: 0},
 		{
 			name: "body too large",
 			response: cannedResponse{
 				statusCode: http.StatusOK,
-				body:       `{"result":"success","max_message_length":5,"max_topic_length":5}` + strings.Repeat(" ", httpbody.MaxSize),
+				body: `{"result":"success","queue_id":"` + testQueueID + `","max_message_length":5,"max_topic_length":5}` +
+					strings.Repeat(" ", httpbody.MaxSize),
 			},
 			wantRegisters: 4,
+			wantDeletes:   4,
 		},
-		{name: "no limits", response: cannedResponse{statusCode: http.StatusOK, body: `{"result":"success","msg":""}`}, wantRegisters: 1},
+		{
+			name:          "no limits",
+			response:      cannedResponse{statusCode: http.StatusOK, body: `{"result":"success","msg":""}`},
+			wantRegisters: 1,
+			wantDeletes:   0,
+		},
 		{
 			name:          "zero limits",
 			response:      cannedResponse{statusCode: http.StatusOK, body: `{"result":"success","max_message_length":0,"max_topic_length":0}`},
 			wantRegisters: 1,
+			wantDeletes:   0,
 		},
 	}
 
@@ -648,6 +659,7 @@ func TestSendDefaultLimits(t *testing.T) {
 			require.NoError(t, service.Send("Hello", &types.Params{"topic": strings.Repeat("a", 60)}))
 
 			assert.Len(t, fake.registers, register.wantRegisters)
+			assert.Len(t, fake.deletes, register.wantDeletes)
 			assert.Len(t, fake.messages, 2)
 		})
 	}
