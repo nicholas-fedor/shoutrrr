@@ -9,10 +9,11 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// TestPartitionMessageLimits verifies that limits leaving no room for a chunk,
-// such as a chunk count, chunk size, or total size below 1, yield no chunks and
-// count every rune as omitted, and that a search distance longer than the chunk
-// size searches only within the chunk.
+// TestPartitionMessageLimits verifies how the limits bound the chunks. A chunk
+// count of one or two yields that many chunks and counts the rest as omitted.
+// Limits with a chunk count, chunk size, or total size below 1 yield no chunks
+// and count every rune as omitted. A search distance longer than the chunk size
+// searches only within the chunk.
 func TestPartitionMessageLimits(t *testing.T) {
 	t.Parallel()
 
@@ -27,6 +28,18 @@ func TestPartitionMessageLimits(t *testing.T) {
 			distance:    10,
 			wantTexts:   []string{"abc", "def", "gh", "ij"},
 			wantOmitted: 0,
+		},
+		"one chunk": {
+			limits:      types.MessageLimit{ChunkSize: 3, TotalChunkSize: 100, ChunkCount: 1},
+			distance:    2,
+			wantTexts:   []string{"abc"},
+			wantOmitted: 8,
+		},
+		"two chunks": {
+			limits:      types.MessageLimit{ChunkSize: 3, TotalChunkSize: 100, ChunkCount: 2},
+			distance:    2,
+			wantTexts:   []string{"abc", "def"},
+			wantOmitted: 5,
 		},
 		"zero chunk count": {
 			limits:      types.MessageLimit{ChunkSize: 3, TotalChunkSize: 100, ChunkCount: 0},

@@ -14,7 +14,7 @@ const (
 	benchChunkSize = 2000
 	// benchTotalChunkSize is the largest total of all chunks, in runes.
 	benchTotalChunkSize = 6000
-	// benchChunkCount is the most chunks, including the one kept for metadata.
+	// benchChunkCount is the most chunks in one message.
 	benchChunkCount = 10
 	// benchSearchDistance is how far back, in runes, a split looks for whitespace.
 	benchSearchDistance = 100

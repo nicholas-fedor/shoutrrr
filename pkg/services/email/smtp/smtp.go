@@ -21,10 +21,9 @@ import (
 
 // Service sends notifications to given email addresses via SMTP.
 type Service struct {
-	// Standard provides logging and other base service behavior.
+	// Standard provides logging, the named message templates for the plain
+	// and HTML parts, and other base service behavior.
 	standard.Standard
-	// Templater provides named message templates for plain and HTML parts.
-	standard.Templater
 
 	// Config holds SMTP server, authentication, and message options.
 	Config *Config

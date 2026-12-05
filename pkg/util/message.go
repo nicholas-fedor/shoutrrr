@@ -17,8 +17,8 @@ const ellipsis = " [...]"
 // readability. It searches backwards up to distance runes from the chunk boundary
 // to find a suitable split point, and never further than the chunk's own start.
 //
-// Limits that leave no room for a chunk, a chunk count, chunk size, or total
-// size below 1, yield no chunks and count every rune as omitted.
+// It makes at most ChunkCount chunks. Limits with a chunk count, chunk size, or
+// total size below 1 yield no chunks and count every rune as omitted.
 //
 // Parameters:
 //   - input: The string to partition into chunks.
@@ -33,16 +33,17 @@ func PartitionMessage(
 	limits types.MessageLimit,
 	distance int,
 ) ([]types.MessageItem, int) {
-	runes := []rune(input)
-
 	if input == "" || limits.ChunkCount < 1 || limits.ChunkSize < 1 || limits.TotalChunkSize < 1 {
-		return []types.MessageItem{}, len(runes)
+		return []types.MessageItem{}, utf8.RuneCountInString(input)
 	}
 
-	items := make([]types.MessageItem, 0, limits.ChunkCount-1)
-	chunkOffset := 0
+	runes := []rune(input)
 	maxTotal := min(len(runes), limits.TotalChunkSize)
-	maxCount := limits.ChunkCount - 1
+	maxCount := min(limits.ChunkCount, maxTotal)
+	// Splits at whitespace can make more chunks than this, which append then
+	// makes room for.
+	items := make([]types.MessageItem, 0, min(maxCount, maxTotal/limits.ChunkSize+1))
+	chunkOffset := 0
 	// A search longer than the chunk would read before the chunk's start.
 	distance = min(distance, limits.ChunkSize)
 
