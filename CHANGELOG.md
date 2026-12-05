@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Split messages without unused limits or blank items by @nicholas-fedor in [#2450](https://github.com/nicholas-fedor/shoutrrr/pull/2450)
 - Split long plain messages only at spaces by @nicholas-fedor in [#2444](https://github.com/nicholas-fedor/shoutrrr/pull/2444)
 - Fix the templater race and remove unused failures by @nicholas-fedor in [#2441](https://github.com/nicholas-fedor/shoutrrr/pull/2441)
 - Close router nil, queue, and Route gaps by @nicholas-fedor in [#2438](https://github.com/nicholas-fedor/shoutrrr/pull/2438)
