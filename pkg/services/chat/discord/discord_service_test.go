@@ -635,6 +635,27 @@ func TestCreateItemsFromPlain(t *testing.T) {
 	})
 }
 
+// TestPlainItemsWordBoundaries verifies that a long message is cut into chunks
+// only at spaces, also where it passes the total size of one request. A
+// six-letter word and a space, repeated, put a word across the 6000th
+// character.
+func TestPlainItemsWordBoundaries(t *testing.T) {
+	t.Parallel()
+
+	message := strings.TrimSpace(strings.Repeat("abcdef ", 3*TotalChunkSize/7))
+
+	items := plainItems(message, false)
+
+	texts := make([]string, 0, len(items))
+	for _, item := range items {
+		assert.LessOrEqual(t, utf8.RuneCountInString(item.Text), ChunkSize)
+
+		texts = append(texts, item.Text)
+	}
+
+	assert.Equal(t, message, strings.Join(texts, " "), "every chunk ends at a space, which is left out")
+}
+
 // TestPlainItemsBatchLimit verifies that the batches of a plain message fit
 // Discord's total text limit once the title and each embed's level footer are
 // counted, and that no text is shortened to fit.

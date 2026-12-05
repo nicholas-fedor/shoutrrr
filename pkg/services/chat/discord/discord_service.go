@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -69,10 +70,11 @@ type sendState struct {
 const (
 	// ChunkSize is the maximum size of a single message chunk.
 	ChunkSize = 2000
-	// TotalChunkSize is the maximum total size of all chunks.
+	// TotalChunkSize is the most text, in characters, that the embeds of one
+	// request hold together.
 	TotalChunkSize = 6000
-	// ChunkCount is the maximum number of chunks allowed.
-	ChunkCount = 10
+	// ChunkCount is the most message items one request holds.
+	ChunkCount = MaxEmbeds
 	// MaxSearchRunes is the maximum number of runes to search for a split
 	// position.
 	MaxSearchRunes = 100
@@ -83,11 +85,12 @@ const (
 	HooksBaseURL = "https://discord.com/api/v10/webhooks"
 )
 
-// limits are the chunk limits for splitting a plain message into items.
+// limits split a whole plain message into items with no total size or item
+// count, since a send groups the items into requests.
 var limits = types.MessageLimit{
 	ChunkSize:      ChunkSize,
-	TotalChunkSize: TotalChunkSize,
-	ChunkCount:     ChunkCount,
+	TotalChunkSize: math.MaxInt,
+	ChunkCount:     math.MaxInt,
 }
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -611,26 +614,19 @@ func plainItems(plain string, splitLines bool) []types.MessageItem {
 		lineLimits := limits
 		lineLimits.ChunkSize = maxEmbedDescription
 
-		return slices.Concat(util.MessageItemsFromLines(plain, lineLimits)...)
-	}
-
-	var items []types.MessageItem
-
-	for {
-		chunks, omitted := util.PartitionMessage(plain, limits, MaxSearchRunes)
-
-		for _, chunk := range chunks {
-			if strings.TrimSpace(chunk.Text) != "" {
-				items = append(items, chunk)
-			}
+		// The limits cover the whole message, so the lines come back as one
+		// batch, or none when every line is blank.
+		if batches := util.MessageItemsFromLines(plain, lineLimits); len(batches) > 0 {
+			return batches[0]
 		}
 
-		if omitted == 0 {
-			return items
-		}
-
-		// PartitionMessage reports the omitted text in runes, so slice by runes.
-		runes := []rune(plain)
-		plain = string(runes[len(runes)-omitted:])
+		return nil
 	}
+
+	// The limits cover the whole message, so no text is omitted.
+	chunks, _ := util.PartitionMessage(plain, limits, MaxSearchRunes)
+
+	return slices.DeleteFunc(chunks, func(chunk types.MessageItem) bool {
+		return strings.TrimSpace(chunk.Text) == ""
+	})
 }
