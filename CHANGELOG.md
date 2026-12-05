@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix the templater race and remove unused failures by @nicholas-fedor in [#2441](https://github.com/nicholas-fedor/shoutrrr/pull/2441)
 - Close router nil, queue, and Route gaps by @nicholas-fedor in [#2438](https://github.com/nicholas-fedor/shoutrrr/pull/2438)
 - Write config URL paths with a leading slash by @nicholas-fedor in [#2424](https://github.com/nicholas-fedor/shoutrrr/pull/2424)
 - Unexport the Bot API client by @nicholas-fedor in [#2415](https://github.com/nicholas-fedor/shoutrrr/pull/2415)
