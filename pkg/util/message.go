@@ -1,6 +1,7 @@
 package util
 
 import (
+	"math/bits"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,14 +12,29 @@ import (
 // ellipsis is the suffix appended to truncated strings.
 const ellipsis = " [...]"
 
+// Rune counting finds runes by their UTF-8 continuation bytes, which have the
+// bit pattern 10xxxxxx.
+const (
+	// wordSize is how many bytes rune counting reads at once.
+	wordSize = 8
+	// continuationMask selects the top two bits of a byte.
+	continuationMask = 0xC0
+	// continuationPattern is the top two bits of a continuation byte.
+	continuationPattern = 0x80
+	// continuationBits marks the top bit of each byte in a word.
+	continuationBits = 0x8080808080808080
+)
+
 // PartitionMessage splits input into chunks that fit within the specified limits.
 //
 // The function attempts to split at word boundaries (spaces or newlines) to improve
 // readability. It searches backwards up to distance runes from the chunk boundary
 // to find a suitable split point, and never further than the chunk's own start.
+// The last chunk at the total size is cut exactly there, without a search.
 //
 // It makes at most ChunkCount chunks. Limits with a chunk count, chunk size, or
-// total size below 1 yield no chunks and count every rune as omitted.
+// total size below 1 yield no chunks and count every rune as omitted. Each byte
+// of input that is not valid UTF-8 becomes U+FFFD in the chunks.
 //
 // Parameters:
 //   - input: The string to partition into chunks.
@@ -37,59 +53,74 @@ func PartitionMessage(
 		return []types.MessageItem{}, utf8.RuneCountInString(input)
 	}
 
-	runes := []rune(input)
-	maxTotal := min(len(runes), limits.TotalChunkSize)
+	input = replaceInvalidBytes(input)
+	runeCount := countRunes(input)
+	maxTotal := min(runeCount, limits.TotalChunkSize)
 	maxCount := min(limits.ChunkCount, maxTotal)
 	// Splits at whitespace can make more chunks than this, which append then
 	// makes room for.
 	items := make([]types.MessageItem, 0, min(maxCount, maxTotal/limits.ChunkSize+1))
-	chunkOffset := 0
 	// A search longer than the chunk would read before the chunk's start.
 	distance = min(distance, limits.ChunkSize)
 
+	// Each chunk starts at chunkStart runes, which is chunkByte bytes in.
+	chunkStart, chunkByte := 0, 0
+
 	for range maxCount {
-		// Default chunkEnd is the maximum chunk size from current offset.
-		chunkEnd := chunkOffset + limits.ChunkSize
-		// Default next chunk starts immediately after this one.
-		nextChunkStart := chunkEnd
+		chunkEnd := chunkStart + limits.ChunkSize
 
 		if chunkEnd >= maxTotal {
-			// The remaining content fits within limits; use all remaining runes.
-			chunkEnd = maxTotal
-			nextChunkStart = maxTotal
-		} else {
-			// Search backwards for a whitespace to split at a word boundary.
-			for r := range distance {
-				rp := chunkEnd - r
-				if runes[rp] == '\n' || runes[rp] == ' ' {
-					// Found a suitable split point at this whitespace.
-					chunkEnd = rp
-					// Skip the whitespace in the next chunk.
-					nextChunkStart = chunkEnd + 1
+			// The rest of the text within the total size fits in this chunk.
+			endByte := len(input)
+			if maxTotal < runeCount {
+				endByte = runeOffset(input, chunkByte, maxTotal-chunkStart)
+			}
 
-					break
-				}
+			//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
+			items = append(items, types.MessageItem{Text: input[chunkByte:endByte]})
+			chunkStart = maxTotal
+
+			break
+		}
+
+		endByte := runeOffset(input, chunkByte, limits.ChunkSize)
+		nextStart, nextByte := chunkEnd, endByte
+
+		// Search backwards for a whitespace to split at a word boundary.
+		// A space or line break is one byte, and no byte of a longer rune
+		// equals either.
+		for r, split := 0, endByte; r < distance; r++ {
+			if input[split] == '\n' || input[split] == ' ' {
+				// Split here and skip the whitespace in the next chunk.
+				endByte, nextByte, nextStart = split, split+1, chunkEnd-r+1
+
+				break
+			}
+
+			split--
+			for isContinuation(input[split]) {
+				split--
 			}
 		}
 
 		//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
-		items = append(items, types.MessageItem{
-			Text: string(runes[chunkOffset:chunkEnd]),
-		})
+		items = append(items, types.MessageItem{Text: input[chunkByte:endByte]})
 
-		chunkOffset = nextChunkStart
-		if chunkOffset >= maxTotal {
+		// A split at the space right after the chunk can end the text.
+		chunkStart, chunkByte = nextStart, nextByte
+		if chunkStart >= maxTotal {
 			break
 		}
 	}
 
-	return items, len(runes) - chunkOffset
+	return items, runeCount - chunkStart
 }
 
 // Ellipsis truncates text to maxLength runes, appending an ellipsis if truncated.
 //
 // Truncation happens on rune boundaries, so multi-byte characters are never split.
 // When maxLength is too short to fit the ellipsis, the text is truncated without it.
+// Each byte of shortened text that is not valid UTF-8 becomes U+FFFD.
 //
 // Parameters:
 //   - text: The string to potentially truncate.
@@ -99,16 +130,36 @@ func PartitionMessage(
 //   - The original text if it fits within maxLength, otherwise the truncated text,
 //     with " [...]" appended when it fits.
 func Ellipsis(text string, maxLength int) string {
-	runes := []rune(text)
-	if len(runes) <= maxLength {
+	// Text holds at least one byte per rune, so a short text needs no count.
+	if len(text) <= maxLength {
 		return text
 	}
 
-	if maxLength <= len(ellipsis) {
-		return string(runes[:max(maxLength, 0)])
+	if maxLength <= 0 {
+		return ""
 	}
 
-	return string(runes[:maxLength-len(ellipsis)]) + ellipsis
+	keep, suffix := maxLength, ""
+	if maxLength > len(ellipsis) {
+		keep, suffix = maxLength-len(ellipsis), ellipsis
+	}
+
+	// Ranging over text reads each invalid byte as one rune, as a rune
+	// conversion does. cut is the byte offset after the first keep runes.
+	count, cut := 0, 0
+	for offset := range text {
+		if count == keep {
+			cut = offset
+		}
+
+		if count == maxLength {
+			return replaceInvalidBytes(text[:cut]) + suffix
+		}
+
+		count++
+	}
+
+	return text
 }
 
 // TitledMessage returns a message with its title on its own line before it.
@@ -208,4 +259,115 @@ func isBlank(line string) bool {
 	}
 
 	return true
+}
+
+// countRunes returns the number of runes in text. It counts the bytes that
+// start a rune, eight at a time.
+//
+// Parameters:
+//   - text: valid UTF-8.
+//
+// Returns:
+//   - int: the number of runes.
+func countRunes(text string) int {
+	count, offset := len(text), 0
+
+	for ; offset+wordSize <= len(text); offset += wordSize {
+		count -= continuations(text, offset)
+	}
+
+	for ; offset < len(text); offset++ {
+		if isContinuation(text[offset]) {
+			count--
+		}
+	}
+
+	return count
+}
+
+// runeOffset returns the byte offset that lies count runes after offset,
+// skipping eight bytes at a time while they hold no more rune starts than
+// remain to skip.
+//
+// Parameters:
+//   - text: valid UTF-8 holding at least count runes after offset.
+//   - offset: the byte offset of a rune boundary to start from.
+//   - count: the number of runes to move past.
+//
+// Returns:
+//   - int: the byte offset of the rune boundary count runes on.
+func runeOffset(text string, offset, count int) int {
+	for offset+wordSize <= len(text) {
+		starts := wordSize - continuations(text, offset)
+		if starts > count {
+			break
+		}
+
+		count -= starts
+		offset += wordSize
+	}
+
+	// The last word skipped may end inside a rune it counted.
+	for offset < len(text) && isContinuation(text[offset]) {
+		offset++
+	}
+
+	for ; count > 0; count-- {
+		offset++
+
+		for offset < len(text) && isContinuation(text[offset]) {
+			offset++
+		}
+	}
+
+	return offset
+}
+
+// continuations returns how many of the eight bytes at offset in text are
+// UTF-8 continuation bytes, which have the bit pattern 10xxxxxx.
+//
+// Parameters:
+//   - text: text holding at least eight bytes from offset.
+//   - offset: the byte offset of the first byte.
+//
+// Returns:
+//   - int: the number of continuation bytes, from 0 to 8.
+func continuations(text string, offset int) int {
+	word := text[offset : offset+wordSize]
+	//nolint:mnd // Each shift places one of the eight bytes in a little-endian word.
+	bytes := uint64(word[0]) | uint64(word[1])<<8 | uint64(word[2])<<16 | uint64(word[3])<<24 |
+		uint64(word[4])<<32 | uint64(word[5])<<40 | uint64(word[6])<<48 | uint64(word[7])<<56
+
+	// A byte is a continuation byte when its top bit is set and the bit
+	// below it is clear.
+	return bits.OnesCount64(bytes &^ (bytes << 1) & continuationBits)
+}
+
+// isContinuation reports whether b is a UTF-8 continuation byte, one with the
+// bit pattern 10xxxxxx.
+//
+// Parameters:
+//   - b: the byte to check.
+//
+// Returns:
+//   - bool: true when b continues a rune that an earlier byte starts.
+func isContinuation(b byte) bool {
+	return b&continuationMask == continuationPattern
+}
+
+// replaceInvalidBytes returns text with each byte that is not valid UTF-8
+// replaced by U+FFFD, as converting it to runes does. The results then match
+// a rune conversion's, and the rune counting by continuation bytes holds.
+//
+// Parameters:
+//   - text: the text to check.
+//
+// Returns:
+//   - string: text itself when it is valid UTF-8, otherwise its replacement.
+func replaceInvalidBytes(text string) string {
+	if utf8.ValidString(text) {
+		return text
+	}
+
+	return string([]rune(text))
 }
