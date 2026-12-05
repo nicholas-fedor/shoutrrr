@@ -1,10 +1,12 @@
 package standard
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -120,4 +122,39 @@ func TestTemplaterGetTemplate(t *testing.T) {
 	tpl, found = templater.GetTemplate("other")
 	assert.Nil(t, tpl)
 	assert.False(t, found)
+}
+
+// TestTemplaterConcurrentUse verifies that templates can be set and read from
+// several goroutines at once, as a service reads its templates on each send
+// while its owner sets them. The race detector reports the map if it is
+// shared without a lock.
+func TestTemplaterConcurrentUse(t *testing.T) {
+	t.Parallel()
+
+	const goroutines = 8
+
+	templater := &Templater{}
+	ids := [goroutines]string{}
+	errs := [goroutines]error{}
+
+	var waitGroup sync.WaitGroup
+
+	for i := range goroutines {
+		waitGroup.Go(func() {
+			ids[i] = fmt.Sprintf("template %d", i)
+			errs[i] = templater.SetTemplateString(ids[i], "{{.message}}")
+
+			_, found := templater.GetTemplate(ids[i])
+			assert.True(t, found, "template %d was not found after its set", i)
+		})
+	}
+
+	waitGroup.Wait()
+
+	for i := range goroutines {
+		require.NoError(t, errs[i])
+
+		_, kept := templater.GetTemplate(ids[i])
+		assert.True(t, kept, "template %d was lost by a later set", i)
+	}
 }

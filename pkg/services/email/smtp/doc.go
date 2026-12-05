@@ -123,7 +123,7 @@
 //
 //   - The package uses [smtp.Client] from net/smtp for SMTP operations.
 //   - It supports multipart email messages (plain text and HTML) using a randomly generated boundary.
-//   - The [Service] struct implements the shoutrrr [standard.Standard] and [standard.Templater] interfaces for logging and message templating.
+//   - The [Service] struct embeds [standard.Standard] for logging and message templating.
 //   - The package handles plus signs (`+`) in email addresses correctly. Reading a URL turns them into spaces, and the package restores them.
 //   - Each address must be one RFC 5322 address. Reading a URL and each send
 //     return [ErrInvalidAddress] for one that is not. A local name without a

@@ -8,6 +8,6 @@ type MessageLimit struct {
 	// message.
 	TotalChunkSize int
 
-	// Maximum number of chunks (including the last chunk for meta data)
+	// ChunkCount is the maximum number of chunks in one message.
 	ChunkCount int
 }

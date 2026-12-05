@@ -21,6 +21,6 @@ type Standard struct {
 //
 // Returns:
 //   - [types.DefaultSendTimeout].
-func (Standard) ServiceTimeout(*types.Params) time.Duration {
+func (*Standard) ServiceTimeout(*types.Params) time.Duration {
 	return types.DefaultSendTimeout
 }

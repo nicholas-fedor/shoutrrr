@@ -2,8 +2,8 @@
 //
 // The standard package offers reusable components that notification services can embed
 // to implement common functionality required by the Shoutrrr framework. Rather than
-// implementing logging, templating, and error handling from scratch, services can embed
-// the Standard type to get these capabilities out of the box.
+// implementing logging and templating from scratch, services can embed the Standard
+// type to get these capabilities out of the box.
 //
 // # Overview
 //
@@ -13,8 +13,8 @@
 //   - Logger: Standard logging implementation for services
 //   - Templater: Template management using Go's text/template package
 //
-// In addition, the package provides utility types and functions for error handling
-// and configuration management that are commonly needed across different services.
+// In addition, EnumlessConfig gives a service config without enum fields its
+// Enums method.
 //
 // # Usage
 //
@@ -26,10 +26,10 @@
 //	}
 //
 // This gives the Service access to all logging and templating methods through
-// composition. The Standard type implements the types.StdLogger and types.Templater
-// interfaces required by the shoutrrr.Service interface. Its ServiceTimeout
-// reports types.DefaultSendTimeout; override that method when a service's own
-// limit is longer.
+// composition. *Standard has the SetLogger and template methods that
+// types.Service requires. It also implements types.ServiceTimeout and reports
+// types.DefaultSendTimeout. Override that method when a service's own limit is
+// longer.
 //
 // # Key Types
 //
@@ -39,7 +39,6 @@
 // to include all standard functionality in a single embed:
 //
 //	var service Service
-//	service.Standard = standard.Standard{}
 //	service.SetLogger(logger)
 //	service.Debug(ctx, "service initialized")
 //
@@ -50,7 +49,7 @@
 // attributes. LogAttrs logs one with slog.Attr values, which allocate nothing
 // when the record is dropped. A types.SlogLogger receives the records in its
 // slog logger, and any other types.StdLogger receives each one as a line of
-// text. The deprecated Log and Logf write text to the logger as it is:
+// text:
 //
 //	logger := &standard.Logger{}
 //	logger.SetLogger(myLogger)
@@ -62,7 +61,8 @@
 // ## Templater
 //
 // Templater provides template management using Go's text/template package. Services
-// can use it to store and retrieve templates by ID:
+// can use it to store and retrieve templates by ID. It is safe to use from
+// several goroutines, so templates can be set while sends read them:
 //
 //	templater := &standard.Templater{}
 //	templater.SetTemplateString("welcome", "Hello, {{.Name}}!")
@@ -77,27 +77,6 @@
 //	err := templater.SetTemplateString("my-template", "Template content")
 //	err := templater.SetTemplateFile("my-template", "/path/to/template.txt")
 //
-// # Error Handling
-//
-// The package provides failure types and helper functions for common error scenarios:
-//
-//	const (
-//	    FailTestSetup  failures.FailureID = -1  // Test setup errors
-//	    FailParseURL   failures.FailureID = -2  // URL parsing errors
-//	    FailServiceInit failures.FailureID = -3 // Service initialization errors
-//	    FailUnknown    failures.FailureID = 0   // Default/unknown errors
-//	)
-//
-// The Failure function creates a Failure instance with a specific failure ID:
-//
-//	fail := standard.Failure(standard.FailParseURL, err, "invalid URL format")
-//
-// The IsTestSetupFailure helper checks if a failure is due to test setup issues:
-//
-//	if msg, isSetupFailure := standard.IsTestSetupFailure(fail); isSetupFailure {
-//	    // Handle test setup failure
-//	}
-//
 // # Configuration
 //
 // EnumlessConfig provides a minimal implementation of types.ServiceConfig for
@@ -108,19 +87,9 @@
 //	    // service-specific config fields
 //	}
 //
-//	func (c *Config) Enums() map[string]types.EnumFormatter {
-//	    return map[string]types.EnumFormatter{}  // Empty - no enum fields
-//	}
-//
 // # Examples
 //
 // ## Basic Service Setup
-//
-//	func NewService() *Service {
-//	    return &Service{
-//	        Standard: standard.Standard{},
-//	    }
-//	}
 //
 //	func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error {
 //	    s.SetLogger(logger)
@@ -130,35 +99,18 @@
 //
 // ## Using Templates
 //
-//	func (s *Service) Send(ctx context.Context, params *types.Params) error {
-//	    // Load template if not already present
-//	    if _, found := s.GetTemplate("message"); !found {
-//	        s.SetTemplateString("message", "Title: {{.Title}}\n{{.Body}}")
+//	func (s *Service) Send(message string, params *types.Params) error {
+//	    tpl, found := s.GetTemplate("message")
+//	    if !found {
+//	        return s.sendToProvider(message)
 //	    }
 //
-//	    // Render template
-//	    tpl, _ := s.GetTemplate("message")
 //	    var buf bytes.Buffer
 //	    if err := tpl.Execute(&buf, params); err != nil {
-//	        return standard.Failure(standard.FailUnknown, err)
+//	        return fmt.Errorf("executing template: %w", err)
 //	    }
 //
 //	    return s.sendToProvider(buf.String())
-//	}
-//
-// ## Error Handling
-//
-//	func (s *Service) parseURL(rawURL string) (*url.URL, error) {
-//	    parsed, err := url.Parse(rawURL)
-//	    if err != nil {
-//	        return nil, standard.Failure(standard.FailParseURL, err)
-//	    }
-//
-//	    if parsed.Host == "" {
-//	        return nil, standard.Failure(standard.FailParseURL, errors.New("empty host"))
-//	    }
-//
-//	    return parsed, nil
 //	}
 //
 // # Integration with Services
@@ -174,9 +126,9 @@
 //
 // By embedding standard.Standard, services automatically get:
 //
-//   - Logging via Log() and Logf() methods
-//   - Template management via GetTemplate(), SetTemplateString(), SetTemplateFile()
-//   - Integration with shoutrrr's service discovery and URL parsing
+//   - Leveled logging via Debug, Info, Warn, and LogAttrs
+//   - Template management via GetTemplate, SetTemplateString, and SetTemplateFile
+//   - The default send budget via ServiceTimeout
 //
 // This approach promotes code reuse and consistency across different notification
 // service implementations while allowing each service to focus on its specific
