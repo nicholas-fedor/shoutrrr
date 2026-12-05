@@ -8,7 +8,8 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// Message splitting limits matching Discord's, the service that splits messages.
+// Message splitting limits for the benchmarks. The chunk size is Discord's,
+// and the total and count are small enough that the longest message is cut.
 const (
 	// benchChunkSize is the largest chunk, in runes.
 	benchChunkSize = 2000
