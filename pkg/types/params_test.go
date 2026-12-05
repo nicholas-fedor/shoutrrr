@@ -665,27 +665,3 @@ func TestFileStruct(t *testing.T) {
 		assert.Empty(t, f.Data)
 	})
 }
-
-// TestMessageLimitStruct verifies the zero value and field assignment of
-// [MessageLimit].
-func TestMessageLimitStruct(t *testing.T) {
-	t.Parallel()
-
-	t.Run("zero value", func(t *testing.T) {
-		t.Parallel()
-
-		ml := MessageLimit{}
-		assert.Equal(t, 0, ml.ChunkSize)
-		assert.Equal(t, 0, ml.TotalChunkSize)
-		assert.Equal(t, 0, ml.ChunkCount)
-	})
-
-	t.Run("populated values", func(t *testing.T) {
-		t.Parallel()
-
-		ml := MessageLimit{ChunkSize: 100, TotalChunkSize: 1000, ChunkCount: 10}
-		assert.Equal(t, 100, ml.ChunkSize)
-		assert.Equal(t, 1000, ml.TotalChunkSize)
-		assert.Equal(t, 10, ml.ChunkCount)
-	})
-}

@@ -13,16 +13,17 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// FuzzMessageItemsFromLines checks that batching keeps every line with text exactly
-// once and in order, keeps each batch within its limits, and never emits invalid
-// UTF-8. For any input and limits, invalid UTF-8 included, the batches match
-// batches grown one append at a time.
+// FuzzMessageItemsFromLines checks that each line with text becomes one item,
+// in order, truncated as Ellipsis truncates it, for any input and limit,
+// invalid UTF-8 included. A line whose text or truncated text is blank, as
+// strings.TrimSpace reads it, makes no item.
 //
 // The seed corpus covers:
 //   - ASCII and multi-byte text.
-//   - Lines longer than the chunk size.
+//   - Lines longer than the limit.
 //   - Empty lines and lines of only whitespace.
 //   - Invalid bytes, in a line that is cut and one that is not.
+//   - Limits of zero and of two, which can leave a cut line blank.
 func FuzzMessageItemsFromLines(f *testing.F) {
 	for _, seed := range []string{
 		"",
@@ -33,72 +34,40 @@ func FuzzMessageItemsFromLines(f *testing.F) {
 		strings.Repeat("x", 50) + "\nshort",
 		"bad \xff\nbytes \xfe " + strings.Repeat("y", 30),
 	} {
-		f.Add(seed, 20, 30, 3)
+		f.Add(seed, 20)
+		f.Add(seed, 2)
+		f.Add(seed, 0)
 	}
 
-	f.Fuzz(func(t *testing.T, plain string, chunkSize, totalSize, chunkCount int) {
-		limits := types.MessageLimit{ChunkSize: chunkSize, TotalChunkSize: totalSize, ChunkCount: chunkCount}
-		require.Equal(t, messageItemsFromLinesAppend(plain, limits), MessageItemsFromLines(plain, limits),
-			"batches of %q with limits %+v differ from the batches grown one append at a time", plain, limits)
-
-		if chunkSize < 1 || chunkSize > 200 || totalSize < chunkSize || totalSize > 2000 ||
-			chunkCount < 1 || chunkCount > 20 || !utf8.ValidString(plain) {
-			return
-		}
-
-		var want []string
+	f.Fuzz(func(t *testing.T, plain string, maxLength int) {
+		want := []string{}
 
 		for line := range strings.SplitSeq(plain, "\n") {
 			line = strings.TrimSuffix(line, "\r")
-			if strings.TrimSpace(line) != "" {
-				want = append(want, Ellipsis(line, chunkSize))
+			if shortened := Ellipsis(line, maxLength); strings.TrimSpace(line) != "" && strings.TrimSpace(shortened) != "" {
+				want = append(want, shortened)
 			}
 		}
 
-		var got []string
-
-		for _, batch := range MessageItemsFromLines(plain, limits) {
-			if len(batch) == 0 || len(batch) > chunkCount {
-				t.Fatalf("batch has %d items, want 1 to %d", len(batch), chunkCount)
-			}
-
-			total := 0
-
-			for _, item := range batch {
-				if !utf8.ValidString(item.Text) {
-					t.Fatalf("item %q is not valid UTF-8", item.Text)
-				}
-
-				total += utf8.RuneCountInString(item.Text)
-				got = append(got, item.Text)
-			}
-
-			if len(batch) > 1 && total > totalSize {
-				t.Fatalf("batch holds %d runes, want at most %d", total, totalSize)
-			}
-		}
-
-		if strings.Join(got, "\n") != strings.Join(want, "\n") || len(got) != len(want) {
-			t.Fatalf("lines = %q, want %q", got, want)
-		}
+		require.Equal(t, want, itemTexts(MessageItemsFromLines(plain, maxLength)), "items of %q with limit %d", plain, maxLength)
 	})
 }
 
-// FuzzPartitionMessage checks that partitioning keeps every chunk within its
-// limits, never emits an empty chunk or invalid UTF-8, and only drops a single
-// space or newline at each split, so the chunks, their separators, and the
-// omitted runes rebuild the input. Limits that leave no room for a chunk yield
-// no chunks and omit every rune. For any input, invalid UTF-8 included, the
-// chunks and the omitted count match a split of the input's runes.
+// FuzzPartitionMessage checks that, for any input, invalid UTF-8 included,
+// the chunks match a split of the input's runes without its chunks of only
+// whitespace. For valid UTF-8, the split keeps every chunk within the chunk
+// size, never emits an empty chunk, and only drops a single space or newline
+// at each split, so its chunks and their separators rebuild the input. A chunk
+// size below 1 yields no chunks.
 //
 // The seed corpus covers:
 //   - ASCII with and without whitespace.
 //   - Multi-byte text and newlines.
 //   - Invalid bytes.
-//   - ASCII and multi-byte input longer than the total size.
-//   - Chunks that reach the total size.
+//   - ASCII and multi-byte input of several chunks.
+//   - Runs of whitespace longer than a chunk.
 //   - A search distance longer than the chunk size.
-//   - Limits of zero.
+//   - A chunk size of zero.
 func FuzzPartitionMessage(f *testing.F) {
 	for _, seed := range []string{
 		"",
@@ -109,49 +78,38 @@ func FuzzPartitionMessage(f *testing.F) {
 		strings.Repeat("世界 こんにちは 안녕 ", 8),
 		"line one\nline two\nline three\n\n\nline four",
 		"bad \xff bytes\xfe here \xc3 and \xe4\xb8 cut",
+		"abc" + strings.Repeat(" ", 30) + "def\n\n\n\t\u3000 ",
 	} {
-		f.Add(seed, 10, 50, 4, 5)
-		f.Add(seed, 3, 50, 4, 20)
-		f.Add(seed, 20, 50, 4, 5)
-		f.Add(seed, 0, 0, 0, 0)
+		f.Add(seed, 10, 5)
+		f.Add(seed, 3, 20)
+		f.Add(seed, 20, 5)
+		f.Add(seed, 0, 0)
 	}
 
-	f.Fuzz(func(t *testing.T, input string, chunkSize, totalSize, chunkCount, distance int) {
-		if chunkSize < -5 || chunkSize > 200 || totalSize < -5 || totalSize > 2000 ||
-			chunkCount < -5 || chunkCount > 20 || distance < -5 || distance > 400 {
+	f.Fuzz(func(t *testing.T, input string, chunkSize, distance int) {
+		if chunkSize < -5 || chunkSize > 200 || distance < -5 || distance > 400 {
 			t.Skip()
 		}
 
-		limits := types.MessageLimit{ChunkSize: chunkSize, TotalChunkSize: totalSize, ChunkCount: chunkCount}
-		items, omitted := PartitionMessage(input, limits, distance)
+		chunks := partitionMessageRunes(input, chunkSize, distance)
+		want := slices.DeleteFunc(slices.Clone(chunks), func(chunk types.MessageItem) bool {
+			return strings.TrimSpace(chunk.Text) == ""
+		})
+		require.Equal(t, want, PartitionMessage(input, chunkSize, distance), "chunks differ from the rune version")
 
-		wantItems, wantOmitted := partitionMessageRunes(input, limits, distance)
-		require.Equal(t, wantItems, items, "chunks differ from the rune version")
-		require.Equal(t, wantOmitted, omitted, "omitted count differs from the rune version")
-
-		if !utf8.ValidString(input) {
+		if !utf8.ValidString(input) || chunkSize < 1 {
 			return
 		}
-
-		if chunkSize < 1 || totalSize < 1 || chunkCount < 1 {
-			return
-		}
-
-		require.LessOrEqual(t, len(items), chunkCount, "too many chunks")
 
 		runes := []rune(input)
 		// ends holds the offsets where the last chunk can end, since a chunk
 		// may follow a skipped space or newline or start with its own.
 		ends := []int{0}
-		total := 0
 
-		for i, item := range items {
+		for i, item := range chunks {
 			chunk := []rune(item.Text)
 			require.NotEmpty(t, chunk, "chunk %d is empty", i)
 			require.LessOrEqual(t, len(chunk), chunkSize, "chunk %d %q is too long", i, item.Text)
-			require.True(t, utf8.ValidString(item.Text), "chunk %d %q is not valid UTF-8", i, item.Text)
-
-			total += len(chunk)
 
 			var next []int
 
@@ -166,14 +124,7 @@ func FuzzPartitionMessage(f *testing.F) {
 			ends = next
 		}
 
-		require.LessOrEqual(t, total, totalSize, "the chunks hold too many runes")
-
-		rests := make([]int, 0, len(ends))
-		for _, start := range splitStarts(runes, ends, len(items) > 0) {
-			rests = append(rests, len(runes)-start)
-		}
-
-		assert.Contains(t, rests, omitted, "omitted does not count the runes after the last chunk of %q", input)
+		assert.Contains(t, splitStarts(runes, ends, len(chunks) > 0), len(runes), "the chunks leave out the end of %q", input)
 	})
 }
 
@@ -207,10 +158,6 @@ func FuzzEllipsis(f *testing.F) {
 		require.Equal(t, ellipsisRunes(text, maxLength), got,
 			"Ellipsis(%q, %d) differs from the rune version", text, maxLength)
 
-		shortened, count := shorten(text, maxLength)
-		require.Equal(t, got, shortened, "shorten(%q, %d) differs from Ellipsis", text, maxLength)
-		require.Equal(t, utf8.RuneCountInString(shortened), count, "shorten(%q, %d) miscounts %q", text, maxLength, shortened)
-
 		if !utf8.ValidString(text) || utf8.RuneCountInString(text) <= maxLength {
 			return
 		}
@@ -231,8 +178,8 @@ func FuzzEllipsis(f *testing.F) {
 	})
 }
 
-// splitStarts returns the offsets where the next chunk or the omitted runes can
-// start after chunks ending at ends: each end itself and, after a split, the
+// splitStarts returns the offsets where the next chunk or the end of the text
+// can start after chunks ending at ends: each end itself and, after a split, the
 // offset past a space or newline at that end, without duplicates.
 //
 // Parameters:
@@ -258,34 +205,32 @@ func splitStarts(runes []rune, ends []int, split bool) []int {
 }
 
 // partitionMessageRunes splits input as PartitionMessage does, working on the
-// input converted to runes. FuzzPartitionMessage compares PartitionMessage
-// with it.
+// input converted to runes, and keeps chunks of only whitespace.
+// FuzzPartitionMessage compares PartitionMessage with it.
 //
 // Parameters:
 //   - input: the text to split.
-//   - limits: the chunk size, total size, and chunk count.
+//   - chunkSize: the most runes in a chunk.
 //   - distance: how many runes back a split looks for a space or line break.
 //
 // Returns:
 //   - []types.MessageItem: the chunks.
-//   - int: the number of runes left out.
-func partitionMessageRunes(input string, limits types.MessageLimit, distance int) ([]types.MessageItem, int) {
-	if input == "" || limits.ChunkCount < 1 || limits.ChunkSize < 1 || limits.TotalChunkSize < 1 {
-		return []types.MessageItem{}, utf8.RuneCountInString(input)
+func partitionMessageRunes(input string, chunkSize, distance int) []types.MessageItem {
+	if chunkSize < 1 {
+		return []types.MessageItem{}
 	}
 
 	runes := []rune(input)
-	maxTotal := min(len(runes), limits.TotalChunkSize)
 	items := []types.MessageItem{}
 	chunkOffset := 0
-	distance = min(distance, limits.ChunkSize)
+	distance = min(distance, chunkSize)
 
-	for range min(limits.ChunkCount, maxTotal) {
-		chunkEnd := chunkOffset + limits.ChunkSize
+	for chunkOffset < len(runes) {
+		chunkEnd := chunkOffset + chunkSize
 		nextChunkStart := chunkEnd
 
-		if chunkEnd >= maxTotal {
-			chunkEnd, nextChunkStart = maxTotal, maxTotal
+		if chunkEnd >= len(runes) {
+			chunkEnd, nextChunkStart = len(runes), len(runes)
 		} else {
 			for r := range distance {
 				if rp := chunkEnd - r; runes[rp] == '\n' || runes[rp] == ' ' {
@@ -297,14 +242,10 @@ func partitionMessageRunes(input string, limits types.MessageLimit, distance int
 		}
 
 		items = append(items, types.MessageItem{Text: string(runes[chunkOffset:chunkEnd])})
-
 		chunkOffset = nextChunkStart
-		if chunkOffset >= maxTotal {
-			break
-		}
 	}
 
-	return items, len(runes) - chunkOffset
+	return items
 }
 
 // ellipsisRunes shortens text as Ellipsis does, working on the text converted
@@ -327,51 +268,6 @@ func ellipsisRunes(text string, maxLength int) string {
 	}
 
 	return string(runes[:maxLength-len(ellipsis)]) + ellipsis
-}
-
-// messageItemsFromLinesAppend batches plain as MessageItemsFromLines does,
-// growing each batch one append at a time and counting each line after it is
-// shortened. FuzzMessageItemsFromLines compares MessageItemsFromLines with it.
-//
-// Parameters:
-//   - plain: the input text containing newline-separated lines.
-//   - limits: the message limits for chunking.
-//
-// Returns:
-//   - [][]types.MessageItem: the batches of message items.
-func messageItemsFromLinesAppend(plain string, limits types.MessageLimit) [][]types.MessageItem {
-	batches := make([][]types.MessageItem, 0)
-
-	var (
-		items       []types.MessageItem
-		totalLength int
-	)
-
-	for line := range strings.SplitSeq(plain, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if isBlank(line) {
-			continue
-		}
-
-		line = Ellipsis(line, limits.ChunkSize)
-		lineLength := utf8.RuneCountInString(line)
-
-		if len(items) > 0 &&
-			(len(items) == limits.ChunkCount || totalLength+lineLength > limits.TotalChunkSize) {
-			batches = append(batches, items)
-			items = nil
-			totalLength = 0
-		}
-
-		items = append(items, types.MessageItem{Text: line})
-		totalLength += lineLength
-	}
-
-	if len(items) > 0 {
-		batches = append(batches, items)
-	}
-
-	return batches
 }
 
 // FuzzValidateHostToken checks that ValidateHostToken accepts a token exactly

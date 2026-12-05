@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"math"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -84,14 +82,6 @@ const (
 	// milliseconds.
 	HooksBaseURL = "https://discord.com/api/v10/webhooks"
 )
-
-// limits split a whole plain message into items with no total size or item
-// count, since a send groups the items into requests.
-var limits = types.MessageLimit{
-	ChunkSize:      ChunkSize,
-	TotalChunkSize: math.MaxInt,
-	ChunkCount:     math.MaxInt,
-}
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -596,9 +586,8 @@ func CreateItemsFromPlain(plain string, splitLines bool) [][]types.MessageItem {
 // holds up to 4096 characters, so a longer line is shortened to that length.
 // Without them, the text is split into chunks of at most [ChunkSize]
 // characters, at a space or line break near the limit when there is one, and
-// that space or line break is left out. Discord treats text of only
-// whitespace as empty, so blank lines and chunks are left out, and a message
-// of only whitespace gives no items.
+// that space or line break is left out. Blank lines and chunks are left out,
+// so a message of only whitespace gives no items.
 //
 // Parameters:
 //   - plain: the message text.
@@ -609,22 +598,8 @@ func CreateItemsFromPlain(plain string, splitLines bool) [][]types.MessageItem {
 //     whitespace.
 func plainItems(plain string, splitLines bool) []types.MessageItem {
 	if splitLines {
-		lineLimits := limits
-		lineLimits.ChunkSize = maxEmbedDescription
-
-		// The limits cover the whole message, so the lines come back as one
-		// batch, or none when every line is blank.
-		if batches := util.MessageItemsFromLines(plain, lineLimits); len(batches) > 0 {
-			return batches[0]
-		}
-
-		return nil
+		return util.MessageItemsFromLines(plain, maxEmbedDescription)
 	}
 
-	// The limits cover the whole message, so no text is omitted.
-	chunks, _ := util.PartitionMessage(plain, limits, MaxSearchRunes)
-
-	return slices.DeleteFunc(chunks, func(chunk types.MessageItem) bool {
-		return strings.TrimSpace(chunk.Text) == ""
-	})
+	return util.PartitionMessage(plain, ChunkSize, MaxSearchRunes)
 }

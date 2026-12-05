@@ -78,7 +78,6 @@
 //     leveled records to it.
 //   - CustomURLConfig: Interface for configurations that support custom URL
 //     resolution.
-//   - MessageLimit: Defines limits for message content.
 //
 // The types in this package are designed to be used by both service
 // implementers and consumers of the shoutrrr library, providing a consistent
