@@ -121,7 +121,7 @@ func TestProcessEmbedFields(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			author, image, thumbnail, fields := processEmbedFields(tt.fields)
+			author, image, thumbnail, fields := processEmbedFields(tt.fields, make([]embedField, 0, len(tt.fields)), &embedAuthor{})
 
 			assert.Equal(t, tt.wantAuthor, author)
 			assert.Equal(t, tt.wantImage, image)
@@ -352,7 +352,8 @@ func TestCreatePayloadFromItemsOverBudget(t *testing.T) {
 
 // TestFitEmbed verifies that an embed over its budget gives up characters in
 // order, from its fields, description, author name, and footer, and keeps an
-// author or footer it shortens only while it still has text.
+// author or footer it shortens only while it still has text. It returns the
+// length of the embed it leaves.
 func TestFitEmbed(t *testing.T) {
 	t.Parallel()
 
@@ -387,9 +388,10 @@ func TestFitEmbed(t *testing.T) {
 			t.Parallel()
 
 			embed := newTestEmbed()
-			fitEmbed(&embed, tt.budget)
+			length := fitEmbed(&embed, embedLength(&embed), tt.budget)
 
 			assert.Equal(t, tt.want, embed)
+			assert.Equal(t, embedLength(&tt.want), length, "the returned length counts the shortened embed")
 		})
 	}
 }

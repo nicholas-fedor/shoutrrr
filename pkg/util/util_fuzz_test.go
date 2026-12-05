@@ -15,8 +15,14 @@ import (
 
 // FuzzMessageItemsFromLines checks that batching keeps every line with text exactly
 // once and in order, keeps each batch within its limits, and never emits invalid
-// UTF-8. Seeds hold ASCII and multi-byte text and lines longer than the chunk
-// size. Others hold empty lines and lines of only whitespace.
+// UTF-8. For any input and limits, invalid UTF-8 included, the batches match
+// batches grown one append at a time.
+//
+// The seed corpus covers:
+//   - ASCII and multi-byte text.
+//   - Lines longer than the chunk size.
+//   - Empty lines and lines of only whitespace.
+//   - Invalid bytes, in a line that is cut and one that is not.
 func FuzzMessageItemsFromLines(f *testing.F) {
 	for _, seed := range []string{
 		"",
@@ -25,17 +31,20 @@ func FuzzMessageItemsFromLines(f *testing.F) {
 		"a\r\n\r\n \t\nb",
 		"世界\nこんにちは\n안녕",
 		strings.Repeat("x", 50) + "\nshort",
+		"bad \xff\nbytes \xfe " + strings.Repeat("y", 30),
 	} {
 		f.Add(seed, 20, 30, 3)
 	}
 
 	f.Fuzz(func(t *testing.T, plain string, chunkSize, totalSize, chunkCount int) {
+		limits := types.MessageLimit{ChunkSize: chunkSize, TotalChunkSize: totalSize, ChunkCount: chunkCount}
+		require.Equal(t, messageItemsFromLinesAppend(plain, limits), MessageItemsFromLines(plain, limits),
+			"batches of %q with limits %+v differ from the batches grown one append at a time", plain, limits)
+
 		if chunkSize < 1 || chunkSize > 200 || totalSize < chunkSize || totalSize > 2000 ||
 			chunkCount < 1 || chunkCount > 20 || !utf8.ValidString(plain) {
-			t.Skip()
+			return
 		}
-
-		limits := types.MessageLimit{ChunkSize: chunkSize, TotalChunkSize: totalSize, ChunkCount: chunkCount}
 
 		var want []string
 
@@ -198,6 +207,10 @@ func FuzzEllipsis(f *testing.F) {
 		require.Equal(t, ellipsisRunes(text, maxLength), got,
 			"Ellipsis(%q, %d) differs from the rune version", text, maxLength)
 
+		shortened, count := shorten(text, maxLength)
+		require.Equal(t, got, shortened, "shorten(%q, %d) differs from Ellipsis", text, maxLength)
+		require.Equal(t, utf8.RuneCountInString(shortened), count, "shorten(%q, %d) miscounts %q", text, maxLength, shortened)
+
 		if !utf8.ValidString(text) || utf8.RuneCountInString(text) <= maxLength {
 			return
 		}
@@ -314,6 +327,51 @@ func ellipsisRunes(text string, maxLength int) string {
 	}
 
 	return string(runes[:maxLength-len(ellipsis)]) + ellipsis
+}
+
+// messageItemsFromLinesAppend batches plain as MessageItemsFromLines does,
+// growing each batch one append at a time and counting each line after it is
+// shortened. FuzzMessageItemsFromLines compares MessageItemsFromLines with it.
+//
+// Parameters:
+//   - plain: the input text containing newline-separated lines.
+//   - limits: the message limits for chunking.
+//
+// Returns:
+//   - [][]types.MessageItem: the batches of message items.
+func messageItemsFromLinesAppend(plain string, limits types.MessageLimit) [][]types.MessageItem {
+	batches := make([][]types.MessageItem, 0)
+
+	var (
+		items       []types.MessageItem
+		totalLength int
+	)
+
+	for line := range strings.SplitSeq(plain, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if isBlank(line) {
+			continue
+		}
+
+		line = Ellipsis(line, limits.ChunkSize)
+		lineLength := utf8.RuneCountInString(line)
+
+		if len(items) > 0 &&
+			(len(items) == limits.ChunkCount || totalLength+lineLength > limits.TotalChunkSize) {
+			batches = append(batches, items)
+			items = nil
+			totalLength = 0
+		}
+
+		items = append(items, types.MessageItem{Text: line})
+		totalLength += lineLength
+	}
+
+	if len(items) > 0 {
+		batches = append(batches, items)
+	}
+
+	return batches
 }
 
 // FuzzValidateHostToken checks that ValidateHostToken accepts a token exactly

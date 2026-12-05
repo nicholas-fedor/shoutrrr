@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -484,4 +485,53 @@ func TestIsBlank(t *testing.T) {
 		assert.False(t, isBlank(line), "%q", line)
 		assert.NotEmpty(t, strings.TrimSpace(line), "%q", line)
 	}
+}
+
+// TestShorten verifies that shorten returns the text Ellipsis returns, with
+// its rune count, for text that fits, text that is cut with and without the
+// ellipsis, and invalid bytes, which count as one rune each.
+func TestShorten(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		text      string
+		maxLength int
+		want      string
+		wantCount int
+	}{
+		{name: "fits in bytes", text: "Hello", maxLength: 10, want: "Hello", wantCount: 5},
+		{name: "fits in runes", text: "Hello世界", maxLength: 8, want: "Hello世界", wantCount: 7},
+		{name: "cut with the ellipsis", text: "Hello World", maxLength: 10, want: "Hell [...]", wantCount: 10},
+		{name: "cut without the ellipsis", text: "世界世界", maxLength: 3, want: "世界世", wantCount: 3},
+		{name: "zero limit", text: "Hello", maxLength: 0, want: "", wantCount: 0},
+		{name: "invalid bytes that fit", text: "a\xffb\xfe", maxLength: 4, want: "a\xffb\xfe", wantCount: 4},
+		{name: "invalid bytes beyond the byte length", text: "\xff世界", maxLength: 3, want: "\xff世界", wantCount: 3},
+		{name: "invalid bytes cut", text: "\xff\xfe\xfd\xfc", maxLength: 2, want: "��", wantCount: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, count := shorten(tt.text, tt.maxLength)
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantCount, count)
+		})
+	}
+}
+
+// TestMessageItemsFromLinesBatchCapacity verifies that appending to a batch
+// leaves the next batch as it is, although the batches share one array.
+func TestMessageItemsFromLinesBatchCapacity(t *testing.T) {
+	t.Parallel()
+
+	limits := types.MessageLimit{ChunkSize: 10, TotalChunkSize: 100, ChunkCount: 2}
+
+	batches := MessageItemsFromLines("a\nb\nc\nd", limits)
+	require.Len(t, batches, 2)
+
+	_ = append(batches[0], types.MessageItem{Text: "appended"})
+
+	assert.Equal(t, "c", batches[1][0].Text)
 }

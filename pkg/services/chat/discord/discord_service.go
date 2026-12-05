@@ -361,12 +361,11 @@ func (s *Service) prepareSend(params *types.Params) (*sendState, error) {
 // sendBatches sends the message items in batches that each fit one Discord
 // message.
 //
-// A batch holds at most [MaxEmbeds] embeds, and their text stays within
-// [TotalChunkSize] characters, counting the title on the first and each
-// embed's footer. Items that fit in one batch go out as one message, where a
-// single plain item is sent as the message content. Otherwise every batch is
-// sent as embeds, so a batch of one plain item matches the others and gets
-// the embed length limit. A failed batch does not stop the batches after it.
+// A single plain item goes in the message content when it fits there after
+// the send's mentions. Otherwise the items go as embeds, in batches of at
+// most [MaxEmbeds] whose text stays within [TotalChunkSize] characters,
+// counting the title on the first and each embed's footer. A failed batch
+// does not stop the batches after it.
 //
 // Parameters:
 //   - ctx: bounds the requests and their retries.
@@ -374,48 +373,42 @@ func (s *Service) prepareSend(params *types.Params) (*sendState, error) {
 //   - items: the message items to send.
 //
 // Returns:
-//   - error: the send's failures joined. A send that the context ends reports
-//     the context's error once.
+//   - error: [ErrEmptyMessage] for no items or a single plain item without
+//     text, or the send's failures joined. A send that the context ends
+//     reports the context's error once.
 func (s *Service) sendBatches(ctx context.Context, send *sendState, items []types.MessageItem) error {
+	// A single plain item without text fails even when the mentions would
+	// send it as an embed.
+	if sendsAsContent(items, send.config.Title) {
+		payload, err := contentPayload(&items[0])
+		if err != nil {
+			return fmt.Errorf("creating payload: %w", err)
+		}
+
+		if send.sendsAsContent(items) {
+			return s.sendPayload(ctx, send, &payload, items)
+		}
+	}
+
 	batches := batchItems(items, send.config.Title, send.config.LevelColors())
-	if len(batches) <= 1 {
-		return s.sendMessage(ctx, send, items)
+
+	switch len(batches) {
+	case 0:
+		return fmt.Errorf("creating payload: %w", ErrEmptyMessage)
+	case 1:
+		payload := createEmbedPayload(batches[0])
+
+		return s.sendPayload(ctx, send, &payload, batches[0].items)
+	default:
+		send.multipleRequests = true
+
+		return httpclient.SendItems(ctx, batches, httpclient.SharedDeadline,
+			func(ctx context.Context, batch embedBatch) error {
+				payload := createEmbedPayload(batch)
+
+				return s.sendPayload(ctx, send, &payload, batch.items)
+			})
 	}
-
-	send.multipleRequests = true
-
-	return httpclient.SendItems(ctx, batches, httpclient.SharedDeadline,
-		func(ctx context.Context, batch []types.MessageItem) error {
-			payload := createEmbedPayload(batch, send.config.Title, send.config.LevelColors())
-
-			return s.sendPayload(ctx, send, &payload, batch)
-		})
-}
-
-// sendMessage sends the message items to Discord as a single message.
-//
-// The request is multipart when an item carries a file. A single plain item
-// goes in the message content when it fits there after the send's mentions,
-// and in an embed otherwise.
-//
-// Parameters:
-//   - ctx: bounds the request and its retries.
-//   - send: the config and webhook URL for this send.
-//   - items: the message items to send.
-//
-// Returns:
-//   - error: the payload or send failure, or nil on success.
-func (s *Service) sendMessage(ctx context.Context, send *sendState, items []types.MessageItem) error {
-	payload, err := CreatePayloadFromItems(items, send.config.Title, send.config.LevelColors())
-	if err != nil {
-		return fmt.Errorf("creating payload: %w", err)
-	}
-
-	if payload.Content != "" && !send.sendsAsContent(items) {
-		payload = createEmbedPayload(items, send.config.Title, send.config.LevelColors())
-	}
-
-	return s.sendPayload(ctx, send, &payload, items)
 }
 
 // sendPayload sends payload with the configured username and avatar, as
@@ -535,7 +528,8 @@ func (s *sendState) sendsAsContent(items []types.MessageItem) bool {
 	return sendsAsContent(items, s.config.Title) && s.mentions.fits(items[0].Text)
 }
 
-// batchItems groups items into batches that each fit one Discord message.
+// batchItems groups items into batches that each fit one Discord message,
+// with the embed built from each item.
 //
 // A batch holds at most [MaxEmbeds] items, and their embeds stay within
 // [TotalChunkSize] characters with the title counted on the first. An item
@@ -548,32 +542,29 @@ func (s *sendState) sendsAsContent(items []types.MessageItem) bool {
 //   - colors: the embed color for each message level.
 //
 // Returns:
-//   - [][]types.MessageItem: the batches in order, or none for no items.
-func batchItems(items []types.MessageItem, title string, colors [types.MessageLevelCount]uint) [][]types.MessageItem {
-	budget := TotalChunkSize - utf8.RuneCountInString(util.Ellipsis(title, maxEmbedTitle))
+//   - []embedBatch: the batches in order, or none for no items.
+func batchItems(items []types.MessageItem, title string, colors [types.MessageLevelCount]uint) []embedBatch {
+	title = util.Ellipsis(title, maxEmbedTitle)
+	titleLength := utf8.RuneCountInString(title)
+	all := newEmbedBatch(items, colors)
 
-	var (
-		batches [][]types.MessageItem
-		total   int
-	)
+	// Each batch holds up to MaxEmbeds items, so the count is exact unless the
+	// total splits a batch early.
+	batches := make([]embedBatch, 0, (len(items)+MaxEmbeds-1)/MaxEmbeds)
 
-	batch := make([]types.MessageItem, 0, MaxEmbeds)
+	start, total := 0, titleLength
 
-	for i := range items {
-		embed := newEmbed(&items[i], colors)
-		length := embedLength(&embed)
-
-		if len(batch) == MaxEmbeds || (len(batch) > 0 && total+length > budget) {
-			batches = append(batches, batch)
-			batch, total = make([]types.MessageItem, 0, MaxEmbeds), 0
+	for i, length := range all.lengths {
+		if size := i - start; size == MaxEmbeds || (size > 0 && total+length > TotalChunkSize) {
+			batches = append(batches, all.cut(start, i, title))
+			start, total = i, titleLength
 		}
 
-		batch = append(batch, items[i])
 		total += length
 	}
 
-	if len(batch) > 0 {
-		batches = append(batches, batch)
+	if len(items) > start {
+		batches = append(batches, all.cut(start, len(items), title))
 	}
 
 	return batches
@@ -589,7 +580,14 @@ func batchItems(items []types.MessageItem, title string, colors [types.MessageLe
 //   - [][]types.MessageItem: the message items, grouped by request, or none
 //     for a message of only whitespace.
 func CreateItemsFromPlain(plain string, splitLines bool) [][]types.MessageItem {
-	return batchItems(plainItems(plain, splitLines), "", [types.MessageLevelCount]uint{})
+	batches := batchItems(plainItems(plain, splitLines), "", [types.MessageLevelCount]uint{})
+
+	items := make([][]types.MessageItem, len(batches))
+	for i, batch := range batches {
+		items[i] = batch.items
+	}
+
+	return items
 }
 
 // plainItems splits plain text into message items, in order.

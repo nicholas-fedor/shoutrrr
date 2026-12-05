@@ -113,17 +113,17 @@ func newFailingClient(t *testing.T, err error) *mocks.MockHTTPClient {
 // client and logs to the test output.
 //
 // Parameters:
-//   - t: the test.
+//   - tb: the test or benchmark.
 //   - client: the HTTP client, or nil for a service that must not send.
 //
 // Returns:
 //   - *Service: the service.
-func newTestService(t *testing.T, client types.HTTPClient) *Service {
-	t.Helper()
+func newTestService(tb testing.TB, client types.HTTPClient) *Service {
+	tb.Helper()
 
 	config := &Config{WebhookID: "123456789", Token: "test-token"}
 	service := &Service{Config: config, HTTPClient: client, pkr: format.NewPropKeyResolver(config)}
-	service.SetLogger(log.New(t.Output(), "", 0))
+	service.SetLogger(log.New(tb.Output(), "", 0))
 
 	return service
 }
@@ -694,7 +694,7 @@ func TestPlainItemsBatchLimit(t *testing.T) {
 			var sent int
 
 			for _, batch := range batches {
-				payload := createEmbedPayload(batch, tt.title, colors)
+				payload := createEmbedPayload(batch)
 
 				total := 0
 				for i := range payload.Embeds {
@@ -789,4 +789,22 @@ func TestSendChecksConfig(t *testing.T) {
 			require.ErrorIs(t, tt.send(t.Context(), service), ErrInvalidWebhookID)
 		})
 	}
+}
+
+// TestCreateItemsFromPlainBatchCapacity verifies that appending to a batch
+// leaves the next batch as it is, although the batches share one array.
+func TestCreateItemsFromPlainBatchCapacity(t *testing.T) {
+	t.Parallel()
+
+	lines := make([]string, MaxEmbeds+1)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i)
+	}
+
+	batches := CreateItemsFromPlain(strings.Join(lines, "\n"), true)
+	require.Len(t, batches, 2)
+
+	_ = append(batches[0], types.MessageItem{Text: "appended"})
+
+	assert.Equal(t, lines[MaxEmbeds], batches[1][0].Text)
 }
