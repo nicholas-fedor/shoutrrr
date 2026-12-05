@@ -79,9 +79,17 @@ func FuzzMessageItemsFromLines(f *testing.F) {
 // limits, never emits an empty chunk or invalid UTF-8, and only drops a single
 // space or newline at each split, so the chunks, their separators, and the
 // omitted runes rebuild the input. Limits that leave no room for a chunk yield
-// no chunks and omit every rune. The seed corpus covers ASCII with and without
-// whitespace, multi-byte text, newlines, input longer than the total size, a
-// search distance longer than the chunk size, and limits of zero.
+// no chunks and omit every rune. For any input, invalid UTF-8 included, the
+// chunks and the omitted count match a split of the input's runes.
+//
+// The seed corpus covers:
+//   - ASCII with and without whitespace.
+//   - Multi-byte text and newlines.
+//   - Invalid bytes.
+//   - ASCII and multi-byte input longer than the total size.
+//   - Chunks that reach the total size.
+//   - A search distance longer than the chunk size.
+//   - Limits of zero.
 func FuzzPartitionMessage(f *testing.F) {
 	for _, seed := range []string{
 		"",
@@ -89,27 +97,34 @@ func FuzzPartitionMessage(f *testing.F) {
 		"lorem ipsum dolor sit amet consectetur adipiscing elit",
 		strings.Repeat("x", 120),
 		"世界 こんにちは 안녕 世界 こんにちは 안녕",
+		strings.Repeat("世界 こんにちは 안녕 ", 8),
 		"line one\nline two\nline three\n\n\nline four",
+		"bad \xff bytes\xfe here \xc3 and \xe4\xb8 cut",
 	} {
 		f.Add(seed, 10, 50, 4, 5)
 		f.Add(seed, 3, 50, 4, 20)
+		f.Add(seed, 20, 50, 4, 5)
 		f.Add(seed, 0, 0, 0, 0)
 	}
 
 	f.Fuzz(func(t *testing.T, input string, chunkSize, totalSize, chunkCount, distance int) {
 		if chunkSize < -5 || chunkSize > 200 || totalSize < -5 || totalSize > 2000 ||
-			chunkCount < -5 || chunkCount > 20 || distance < -5 || distance > 400 ||
-			!utf8.ValidString(input) {
+			chunkCount < -5 || chunkCount > 20 || distance < -5 || distance > 400 {
 			t.Skip()
 		}
 
 		limits := types.MessageLimit{ChunkSize: chunkSize, TotalChunkSize: totalSize, ChunkCount: chunkCount}
 		items, omitted := PartitionMessage(input, limits, distance)
 
-		if chunkSize < 1 || totalSize < 1 || chunkCount < 1 {
-			require.Empty(t, items, "limits without room yielded chunks")
-			require.Equal(t, utf8.RuneCountInString(input), omitted, "limits without room must omit every rune")
+		wantItems, wantOmitted := partitionMessageRunes(input, limits, distance)
+		require.Equal(t, wantItems, items, "chunks differ from the rune version")
+		require.Equal(t, wantOmitted, omitted, "omitted count differs from the rune version")
 
+		if !utf8.ValidString(input) {
+			return
+		}
+
+		if chunkSize < 1 || totalSize < 1 || chunkCount < 1 {
 			return
 		}
 
@@ -153,10 +168,12 @@ func FuzzPartitionMessage(f *testing.F) {
 	})
 }
 
-// FuzzEllipsis checks that shortened text stays within the limit as a rune prefix
-// of the input, with the ellipsis only when the limit leaves room for it, and that
-// text within the limit comes back unchanged. The seed corpus covers ASCII,
-// multi-byte text, and limits around the ellipsis length, including negative ones.
+// FuzzEllipsis checks that Ellipsis gives the same result as shortening the
+// text's runes, for any text and limit, invalid UTF-8 included. Shortened valid
+// text stays within the limit as a rune prefix of the input, with the ellipsis
+// only when the limit leaves room for it. The seed corpus
+// covers ASCII, multi-byte text, invalid bytes, and limits around the ellipsis
+// length, including negative ones.
 func FuzzEllipsis(f *testing.F) {
 	for _, seed := range []struct {
 		text      string
@@ -169,21 +186,19 @@ func FuzzEllipsis(f *testing.F) {
 		{"hello world", 7},
 		{"世界こんにちは안녕하세요", 8},
 		{"truncate me", -1},
+		{"bad \xff bytes \xfe", 20},
+		{"bad \xff bytes \xfe here", 10},
+		{"bad \xff bytes \xfe here and more", 12},
 	} {
 		f.Add(seed.text, seed.maxLength)
 	}
 
 	f.Fuzz(func(t *testing.T, text string, maxLength int) {
-		if !utf8.ValidString(text) {
-			t.Skip()
-		}
-
 		got := Ellipsis(text, maxLength)
-		runes := []rune(text)
+		require.Equal(t, ellipsisRunes(text, maxLength), got,
+			"Ellipsis(%q, %d) differs from the rune version", text, maxLength)
 
-		if len(runes) <= maxLength {
-			assert.Equal(t, text, got, "text within the limit must come back unchanged")
-
+		if !utf8.ValidString(text) || utf8.RuneCountInString(text) <= maxLength {
 			return
 		}
 
@@ -227,6 +242,78 @@ func splitStarts(runes []rune, ends []int, split bool) []int {
 
 	// An end one past the previous end repeats its separator offset.
 	return slices.Compact(starts)
+}
+
+// partitionMessageRunes splits input as PartitionMessage does, working on the
+// input converted to runes. FuzzPartitionMessage compares PartitionMessage
+// with it.
+//
+// Parameters:
+//   - input: the text to split.
+//   - limits: the chunk size, total size, and chunk count.
+//   - distance: how many runes back a split looks for a space or line break.
+//
+// Returns:
+//   - []types.MessageItem: the chunks.
+//   - int: the number of runes left out.
+func partitionMessageRunes(input string, limits types.MessageLimit, distance int) ([]types.MessageItem, int) {
+	if input == "" || limits.ChunkCount < 1 || limits.ChunkSize < 1 || limits.TotalChunkSize < 1 {
+		return []types.MessageItem{}, utf8.RuneCountInString(input)
+	}
+
+	runes := []rune(input)
+	maxTotal := min(len(runes), limits.TotalChunkSize)
+	items := []types.MessageItem{}
+	chunkOffset := 0
+	distance = min(distance, limits.ChunkSize)
+
+	for range min(limits.ChunkCount, maxTotal) {
+		chunkEnd := chunkOffset + limits.ChunkSize
+		nextChunkStart := chunkEnd
+
+		if chunkEnd >= maxTotal {
+			chunkEnd, nextChunkStart = maxTotal, maxTotal
+		} else {
+			for r := range distance {
+				if rp := chunkEnd - r; runes[rp] == '\n' || runes[rp] == ' ' {
+					chunkEnd, nextChunkStart = rp, rp+1
+
+					break
+				}
+			}
+		}
+
+		items = append(items, types.MessageItem{Text: string(runes[chunkOffset:chunkEnd])})
+
+		chunkOffset = nextChunkStart
+		if chunkOffset >= maxTotal {
+			break
+		}
+	}
+
+	return items, len(runes) - chunkOffset
+}
+
+// ellipsisRunes shortens text as Ellipsis does, working on the text converted
+// to runes. FuzzEllipsis compares Ellipsis with it.
+//
+// Parameters:
+//   - text: the text to shorten.
+//   - maxLength: the longest result, in runes.
+//
+// Returns:
+//   - string: the text, or its shortened form.
+func ellipsisRunes(text string, maxLength int) string {
+	runes := []rune(text)
+	if len(runes) <= maxLength {
+		return text
+	}
+
+	if maxLength <= len(ellipsis) {
+		return string(runes[:max(maxLength, 0)])
+	}
+
+	return string(runes[:maxLength-len(ellipsis)]) + ellipsis
 }
 
 // FuzzValidateHostToken checks that ValidateHostToken accepts a token exactly
