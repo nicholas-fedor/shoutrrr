@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update module golang.org/x/crypto to v0.60.0 by @renovate[bot] in [#2440](https://github.com/nicholas-fedor/shoutrrr/pull/2440)
 - Update dependency mkdocs-git-revision-date-localized-plugin to v1.7.4 by @renovate[bot] in [#2434](https://github.com/nicholas-fedor/shoutrrr/pull/2434)
 - Update alpine:3.25.0 docker digest to 6944791 by @renovate[bot] in [#2433](https://github.com/nicholas-fedor/shoutrrr/pull/2433)
 - Update alpine docker tag to v3.25.0 by @renovate[bot] in [#2430](https://github.com/nicholas-fedor/shoutrrr/pull/2430)
