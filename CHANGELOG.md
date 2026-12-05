@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Split and shorten messages without rune conversions by @nicholas-fedor in [#2446](https://github.com/nicholas-fedor/shoutrrr/pull/2446)
 - Decode JSON replies straight from the response body by @nicholas-fedor in [#2435](https://github.com/nicholas-fedor/shoutrrr/pull/2435)
 - Keep send configs off the heap when syncing deprecated fields by @nicholas-fedor in [#2397](https://github.com/nicholas-fedor/shoutrrr/pull/2397)
 - Copy a send's config only when it has params by @nicholas-fedor in [#2395](https://github.com/nicholas-fedor/shoutrrr/pull/2395)
