@@ -1,9 +1,32 @@
 package discord
 
 import (
+	"context"
+	"io"
+	"log"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
+
+// acceptingClient answers every request with 204 No Content without reading
+// its body, so a send benchmark measures the service's own work.
+type acceptingClient struct{}
+
+// Do answers the request with 204 No Content.
+//
+// Parameters:
+//   - req: the request, which is not read.
+//
+// Returns:
+//   - *http.Response: a 204 No Content response with an empty body.
+//   - error: always nil.
+func (acceptingClient) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+}
 
 // BenchmarkPlainItems measures splitting a plain message into items without
 // split lines. The messages repeat a six-letter word and a space. They range
@@ -27,5 +50,69 @@ func BenchmarkPlainItems(b *testing.B) {
 				plainItems(bm.message, false)
 			}
 		})
+	}
+}
+
+// BenchmarkSendItems measures a rich send through a client that accepts every
+// request, from batching the items to encoding each request. Each item has a
+// text, a level, a timestamp, two fields, and an author, as a container update
+// notification does. Three items take one request, and thirty take three.
+func BenchmarkSendItems(b *testing.B) {
+	// sends lists the item counts by name.
+	sends := []struct {
+		name  string
+		count int
+	}{
+		{name: "one request", count: 3},
+		{name: "three requests", count: 30},
+	}
+
+	for _, send := range sends {
+		items := make([]types.MessageItem, send.count)
+		for i := range items {
+			items[i] = types.MessageItem{
+				Text:      strings.Repeat("container updated ", 20),
+				Level:     types.Info,
+				Timestamp: time.Unix(1700000000, 0),
+				Fields: []types.Field{
+					{Key: "Image", Value: "nginx:latest"},
+					{Key: "Host", Value: "host-01"},
+					{Key: "embed_author_name", Value: "Watchtower"},
+				},
+				File: nil,
+			}
+		}
+
+		service := newTestService(b, acceptingClient{})
+		service.SetLogger(log.New(io.Discard, "", 0))
+
+		b.Run(send.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				if err := service.SendItemsContext(context.Background(), items, nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSendLines measures a plain send that sends each of its 200 lines
+// as an embed, through a client that accepts every request.
+func BenchmarkSendLines(b *testing.B) {
+	message := strings.Repeat("lorem ipsum dolor sit amet\n", 200)
+	service := newTestService(b, acceptingClient{})
+	service.SetLogger(log.New(io.Discard, "", 0))
+	service.Config.SplitLines = true
+
+	params := types.Params{"title": "Updates"}
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		if err := service.SendContext(context.Background(), message, &params); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

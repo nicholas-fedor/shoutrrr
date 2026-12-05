@@ -12,6 +12,12 @@ import (
 // ellipsis is the suffix appended to truncated strings.
 const ellipsis = " [...]"
 
+// maxReservedLines is the most lines that batching reserves item room for
+// before it reads them. Blank lines are counted but make no items, so the cap
+// keeps a message of mostly line breaks from reserving about 80 bytes for
+// each of them.
+const maxReservedLines = 1024
+
 // Rune counting finds runes by their UTF-8 continuation bytes, which have the
 // bit pattern 10xxxxxx.
 const (
@@ -135,31 +141,9 @@ func Ellipsis(text string, maxLength int) string {
 		return text
 	}
 
-	if maxLength <= 0 {
-		return ""
-	}
+	shortened, _ := shorten(text, maxLength)
 
-	keep, suffix := maxLength, ""
-	if maxLength > len(ellipsis) {
-		keep, suffix = maxLength-len(ellipsis), ellipsis
-	}
-
-	// Ranging over text reads each invalid byte as one rune, as a rune
-	// conversion does. cut is the byte offset after the first keep runes.
-	count, cut := 0, 0
-	for offset := range text {
-		if count == keep {
-			cut = offset
-		}
-
-		if count == maxLength {
-			return replaceInvalidBytes(text[:cut]) + suffix
-		}
-
-		count++
-	}
-
-	return text
+	return shortened
 }
 
 // TitledMessage returns a message with its title on its own line before it.
@@ -198,12 +182,22 @@ func TitledMessage(title, message string) string {
 // Returns:
 //   - A slice of message item batches, where each batch is a slice of MessageItem.
 func MessageItemsFromLines(plain string, limits types.MessageLimit) [][]types.MessageItem {
-	batches := make([][]types.MessageItem, 0)
-
 	var (
-		items       []types.MessageItem
+		// items holds every batch's items in order. It starts with room for
+		// an item per line, for up to 1024 lines. The batches are cut out of
+		// it at the end, so the slice of batches is made at its exact length.
+		items = make([]types.MessageItem, 0, min(strings.Count(plain, "\n")+1, maxReservedLines))
+		// endsBuf holds where each batch ends in items while there are at
+		// most eight batches, as most messages make.
+		endsBuf [8]int
+		// batchStart is where the current batch starts in items.
+		batchStart int
+		// totalLength is the runes of the current batch.
 		totalLength int
 	)
+
+	// ends lists where each batch ends in items.
+	ends := endsBuf[:0]
 
 	for line := range strings.SplitSeq(plain, "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -211,15 +205,13 @@ func MessageItemsFromLines(plain string, limits types.MessageLimit) [][]types.Me
 			continue
 		}
 
-		line = Ellipsis(line, limits.ChunkSize)
-		lineLength := utf8.RuneCountInString(line)
+		line, lineLength := shorten(line, limits.ChunkSize)
 
-		if len(items) > 0 &&
-			(len(items) == limits.ChunkCount || totalLength+lineLength > limits.TotalChunkSize) {
+		if batchSize := len(items) - batchStart; batchSize > 0 &&
+			(batchSize == limits.ChunkCount || totalLength+lineLength > limits.TotalChunkSize) {
 			// The current batch is full, so start a new one.
-			batches = append(batches, items)
-			items = nil
-			totalLength = 0
+			ends = append(ends, len(items))
+			batchStart, totalLength = len(items), 0
 		}
 
 		//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
@@ -230,8 +222,18 @@ func MessageItemsFromLines(plain string, limits types.MessageLimit) [][]types.Me
 		totalLength += lineLength
 	}
 
-	if len(items) > 0 {
-		batches = append(batches, items)
+	if len(items) > batchStart {
+		ends = append(ends, len(items))
+	}
+
+	batches := make([][]types.MessageItem, len(ends))
+
+	start := 0
+	for i, end := range ends {
+		// A batch's capacity ends with it, so appending to one cannot change
+		// the next.
+		batches[i] = items[start:end:end]
+		start = end
 	}
 
 	return batches
@@ -259,6 +261,51 @@ func isBlank(line string) bool {
 	}
 
 	return true
+}
+
+// shorten returns the text truncated as [Ellipsis] truncates it, with the
+// number of runes in the result.
+//
+// Parameters:
+//   - text: the string to potentially truncate.
+//   - maxLength: the maximum length in runes.
+//
+// Returns:
+//   - string: the text, truncated as [Ellipsis] truncates it.
+//   - int: the number of runes in that text, each byte that is not valid
+//     UTF-8 counting as one.
+func shorten(text string, maxLength int) (string, int) {
+	// Text holds at least one byte per rune, so a short text needs no cut.
+	if len(text) <= maxLength {
+		return text, utf8.RuneCountInString(text)
+	}
+
+	if maxLength <= 0 {
+		return "", 0
+	}
+
+	keep, suffix := maxLength, ""
+	if maxLength > len(ellipsis) {
+		keep, suffix = maxLength-len(ellipsis), ellipsis
+	}
+
+	// Ranging over text reads each invalid byte as one rune, as a rune
+	// conversion does. cut is the byte offset after the first keep runes.
+	count, cut := 0, 0
+	for offset := range text {
+		if count == keep {
+			cut = offset
+		}
+
+		if count == maxLength {
+			// The kept runes and the suffix make exactly maxLength runes.
+			return replaceInvalidBytes(text[:cut]) + suffix, maxLength
+		}
+
+		count++
+	}
+
+	return text, count
 }
 
 // countRunes returns the number of runes in text. It counts the bytes that
