@@ -4,37 +4,22 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// Message splitting limits for the benchmarks. The chunk size is Discord's,
-// and the total and count are small enough that the longest message is cut.
+// Message splitting sizes for the benchmarks, Discord's chunk size and search
+// distance.
 const (
 	// benchChunkSize is the largest chunk, in runes.
 	benchChunkSize = 2000
-	// benchTotalChunkSize is the largest total of all chunks, in runes.
-	benchTotalChunkSize = 6000
-	// benchChunkCount is the most chunks in one message.
-	benchChunkCount = 10
 	// benchSearchDistance is how far back, in runes, a split looks for whitespace.
 	benchSearchDistance = 100
 )
 
-// benchLimits are the message limits the splitting benchmarks use.
-var benchLimits = types.MessageLimit{
-	ChunkSize:      benchChunkSize,
-	TotalChunkSize: benchTotalChunkSize,
-	ChunkCount:     benchChunkCount,
-}
-
 // benchMessages lists messages by name: one that fits in a single chunk, one
-// that needs several, one longer than the total limit, and one of multibyte
-// runes.
+// that needs several, and one of multibyte runes.
 var benchMessages = []struct{ name, text string }{
 	{name: "short", text: "Backup finished on host-01 in 42 seconds."},
 	{name: "multiple", text: strings.Repeat("lorem ipsum dolor sit amet ", 200)},
-	{name: "truncated", text: strings.Repeat("lorem ipsum dolor sit amet ", 400)},
 	{name: "multibyte", text: strings.Repeat("世界 こんにちは 안녕 ", 400)},
 }
 
@@ -46,14 +31,14 @@ func BenchmarkPartitionMessage(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = PartitionMessage(message.text, benchLimits, benchSearchDistance)
+				_ = PartitionMessage(message.text, benchChunkSize, benchSearchDistance)
 			}
 		})
 	}
 }
 
-// BenchmarkMessageItemsFromLines measures grouping the lines of a message into
-// batches of items.
+// BenchmarkMessageItemsFromLines measures making an item from each line of a
+// message.
 func BenchmarkMessageItemsFromLines(b *testing.B) {
 	for _, message := range benchMessages {
 		lines := strings.ReplaceAll(message.text, " ", "\n")
@@ -62,7 +47,7 @@ func BenchmarkMessageItemsFromLines(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = MessageItemsFromLines(lines, benchLimits)
+				_ = MessageItemsFromLines(lines, benchChunkSize)
 			}
 		})
 	}

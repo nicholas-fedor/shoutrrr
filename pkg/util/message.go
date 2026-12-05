@@ -12,10 +12,14 @@ import (
 // ellipsis is the suffix appended to truncated strings.
 const ellipsis = " [...]"
 
-// maxReservedLines is the most lines that batching reserves item room for
-// before it reads them. Blank lines are counted but make no items, so the cap
-// keeps a message of mostly line breaks from reserving about 80 bytes for
-// each of them.
+// maxReservedChunkFactor caps the chunks [PartitionMessage] reserves room
+// for, as a multiple of the chunks a text cut only at the chunk size makes.
+const maxReservedChunkFactor = 2
+
+// maxReservedLines is the most lines that [MessageItemsFromLines] reserves
+// item room for before it reads them. Blank lines are counted but make no
+// items, so the cap keeps a message of mostly line breaks from reserving
+// about 80 bytes for each of them.
 const maxReservedLines = 1024
 
 // Rune counting finds runes by their UTF-8 continuation bytes, which have the
@@ -31,65 +35,56 @@ const (
 	continuationBits = 0x8080808080808080
 )
 
-// PartitionMessage splits input into chunks that fit within the specified limits.
+// PartitionMessage splits input into chunks of at most chunkSize runes, in
+// order.
 //
-// The function attempts to split at word boundaries (spaces or newlines) to improve
-// readability. It searches backwards up to distance runes from the chunk boundary
-// to find a suitable split point, and never further than the chunk's own start.
-// The last chunk at the total size is cut exactly there, without a search.
-//
-// It makes at most ChunkCount chunks. Limits with a chunk count, chunk size, or
-// total size below 1 yield no chunks and count every rune as omitted. Each byte
-// of input that is not valid UTF-8 becomes U+FFFD in the chunks.
+// It splits at a space or line break when one lies within distance runes
+// before a chunk's end, and never searches before the chunk's own start. The
+// space or line break it splits at is left out, and so are chunks of only
+// whitespace, so input of only whitespace gives none. Each byte of input that
+// is not valid UTF-8 becomes U+FFFD in the chunks.
 //
 // Parameters:
-//   - input: The string to partition into chunks.
-//   - limits: The message limits containing ChunkSize, TotalChunkSize, and ChunkCount.
-//   - distance: The maximum number of runes to search backwards for a whitespace character.
+//   - input: the text to split.
+//   - chunkSize: the most runes in a chunk.
+//   - distance: the most runes to search back from a chunk's end for a space
+//     or line break.
 //
 // Returns:
-//   - A slice of MessageItem containing the partitioned chunks.
-//   - The number of runes that were omitted (exceeded limits).
-func PartitionMessage(
-	input string,
-	limits types.MessageLimit,
-	distance int,
-) ([]types.MessageItem, int) {
-	if input == "" || limits.ChunkCount < 1 || limits.ChunkSize < 1 || limits.TotalChunkSize < 1 {
-		return []types.MessageItem{}, utf8.RuneCountInString(input)
+//   - []types.MessageItem: the chunks, or none for input without text or a
+//     chunk size below 1.
+func PartitionMessage(input string, chunkSize, distance int) []types.MessageItem {
+	if input == "" || chunkSize < 1 {
+		return []types.MessageItem{}
 	}
 
 	input = replaceInvalidBytes(input)
 	runeCount := countRunes(input)
-	maxTotal := min(runeCount, limits.TotalChunkSize)
-	maxCount := min(limits.ChunkCount, maxTotal)
-	// Splits at whitespace can make more chunks than this, which append then
-	// makes room for.
-	items := make([]types.MessageItem, 0, min(maxCount, maxTotal/limits.ChunkSize+1))
 	// A search longer than the chunk would read before the chunk's start.
-	distance = min(distance, limits.ChunkSize)
+	distance = max(min(distance, chunkSize), 0)
+	// Every chunk but the last moves past the whole chunk, or past a split
+	// found at most distance-1 runes before its end and the space or line
+	// break there. Either way it moves at least minStep runes, so the chunks
+	// fit this capacity. A search almost as long as the chunk would reserve a
+	// slot for every other rune, so the capacity is capped.
+	minStep := min(chunkSize, chunkSize-(distance-1)+1)
+	evenCount := runeCount/chunkSize + 1
+	items := make([]types.MessageItem, 0, min(runeCount/minStep+1, maxReservedChunkFactor*evenCount))
 
 	// Each chunk starts at chunkStart runes, which is chunkByte bytes in.
 	chunkStart, chunkByte := 0, 0
 
-	for range maxCount {
-		chunkEnd := chunkStart + limits.ChunkSize
-
-		if chunkEnd >= maxTotal {
-			// The rest of the text within the total size fits in this chunk.
-			endByte := len(input)
-			if maxTotal < runeCount {
-				endByte = runeOffset(input, chunkByte, maxTotal-chunkStart)
-			}
-
-			//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
-			items = append(items, types.MessageItem{Text: input[chunkByte:endByte]})
-			chunkStart = maxTotal
+	// A split at the space right after a chunk can end the text.
+	for chunkStart < runeCount {
+		if runeCount-chunkStart <= chunkSize {
+			// The rest of the text fits in this chunk.
+			items = appendText(items, input[chunkByte:])
 
 			break
 		}
 
-		endByte := runeOffset(input, chunkByte, limits.ChunkSize)
+		chunkEnd := chunkStart + chunkSize
+		endByte := runeOffset(input, chunkByte, chunkSize)
 		nextStart, nextByte := chunkEnd, endByte
 
 		// Search backwards for a whitespace to split at a word boundary.
@@ -109,17 +104,11 @@ func PartitionMessage(
 			}
 		}
 
-		//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
-		items = append(items, types.MessageItem{Text: input[chunkByte:endByte]})
-
-		// A split at the space right after the chunk can end the text.
+		items = appendText(items, input[chunkByte:endByte])
 		chunkStart, chunkByte = nextStart, nextByte
-		if chunkStart >= maxTotal {
-			break
-		}
 	}
 
-	return items, runeCount - chunkStart
+	return items
 }
 
 // Ellipsis truncates text to maxLength runes, appending an ellipsis if truncated.
@@ -129,21 +118,43 @@ func PartitionMessage(
 // Each byte of shortened text that is not valid UTF-8 becomes U+FFFD.
 //
 // Parameters:
-//   - text: The string to potentially truncate.
-//   - maxLength: The maximum length in runes.
+//   - text: the string to potentially truncate.
+//   - maxLength: the maximum length in runes.
 //
 // Returns:
-//   - The original text if it fits within maxLength, otherwise the truncated text,
-//     with " [...]" appended when it fits.
+//   - string: the original text if it fits within maxLength, otherwise the
+//     truncated text, with " [...]" appended when it fits.
 func Ellipsis(text string, maxLength int) string {
 	// Text holds at least one byte per rune, so a short text needs no count.
 	if len(text) <= maxLength {
 		return text
 	}
 
-	shortened, _ := shorten(text, maxLength)
+	if maxLength <= 0 {
+		return ""
+	}
 
-	return shortened
+	keep, suffix := maxLength, ""
+	if maxLength > len(ellipsis) {
+		keep, suffix = maxLength-len(ellipsis), ellipsis
+	}
+
+	// Ranging over text reads each invalid byte as one rune, as a rune
+	// conversion does. cut is the byte offset after the first keep runes.
+	count, cut := 0, 0
+	for offset := range text {
+		if count == keep {
+			cut = offset
+		}
+
+		if count == maxLength {
+			return replaceInvalidBytes(text[:cut]) + suffix
+		}
+
+		count++
+	}
+
+	return text
 }
 
 // TitledMessage returns a message with its title on its own line before it.
@@ -167,37 +178,23 @@ func TitledMessage(title, message string) string {
 	return title + "\n" + message
 }
 
-// MessageItemsFromLines creates batches of MessageItem from newline-separated text.
+// MessageItemsFromLines creates a MessageItem for each line of
+// newline-separated text, in order.
 //
-// This function splits the input by newlines and creates batches that respect
-// the chunk count and total chunk size limits, measured in runes. The "\r" that
-// a CRLF line break leaves at the end of a line is dropped. Blank lines and
-// lines of only whitespace are skipped. Lines that exceed ChunkSize are
-// truncated with an ellipsis.
+// The "\r" that a CRLF line break leaves at the end of a line is dropped.
+// Blank lines and lines of only whitespace are skipped. Lines longer than
+// maxLength runes are truncated with an ellipsis, as [Ellipsis] truncates
+// them, and a line whose truncated text holds only whitespace, as every line
+// does for a maxLength below 1, is skipped too.
 //
 // Parameters:
-//   - plain: The input text containing newline-separated lines.
-//   - limits: The message limits for chunking (ChunkSize, TotalChunkSize, ChunkCount).
+//   - plain: the input text containing newline-separated lines.
+//   - maxLength: the most runes in a line.
 //
 // Returns:
-//   - A slice of message item batches, where each batch is a slice of MessageItem.
-func MessageItemsFromLines(plain string, limits types.MessageLimit) [][]types.MessageItem {
-	var (
-		// items holds every batch's items in order. It starts with room for
-		// an item per line, for up to 1024 lines. The batches are cut out of
-		// it at the end, so the slice of batches is made at its exact length.
-		items = make([]types.MessageItem, 0, min(strings.Count(plain, "\n")+1, maxReservedLines))
-		// endsBuf holds where each batch ends in items while there are at
-		// most eight batches, as most messages make.
-		endsBuf [8]int
-		// batchStart is where the current batch starts in items.
-		batchStart int
-		// totalLength is the runes of the current batch.
-		totalLength int
-	)
-
-	// ends lists where each batch ends in items.
-	ends := endsBuf[:0]
+//   - []types.MessageItem: an item for each line with text.
+func MessageItemsFromLines(plain string, maxLength int) []types.MessageItem {
+	items := make([]types.MessageItem, 0, min(strings.Count(plain, "\n")+1, maxReservedLines))
 
 	for line := range strings.SplitSeq(plain, "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -205,38 +202,39 @@ func MessageItemsFromLines(plain string, limits types.MessageLimit) [][]types.Me
 			continue
 		}
 
-		line, lineLength := shorten(line, limits.ChunkSize)
-
-		if batchSize := len(items) - batchStart; batchSize > 0 &&
-			(batchSize == limits.ChunkCount || totalLength+lineLength > limits.TotalChunkSize) {
-			// The current batch is full, so start a new one.
-			ends = append(ends, len(items))
-			batchStart, totalLength = len(items), 0
+		// A cut can leave text of only whitespace, as every cut does for a
+		// limit below 1. A blank line is skipped before the cut, since its cut
+		// text could end in the ellipsis.
+		if len(line) > maxLength {
+			if line = Ellipsis(line, maxLength); isBlank(line) {
+				continue
+			}
 		}
 
 		//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
-		items = append(items, types.MessageItem{
-			Text: line,
-		})
-
-		totalLength += lineLength
+		items = append(items, types.MessageItem{Text: line})
 	}
 
-	if len(items) > batchStart {
-		ends = append(ends, len(items))
+	return items
+}
+
+// appendText appends a chunk holding text to items unless text holds only
+// whitespace.
+//
+// Parameters:
+//   - items: the items so far.
+//   - text: the item text.
+//
+// Returns:
+//   - []types.MessageItem: items, with the new item when text holds more than
+//     whitespace.
+func appendText(items []types.MessageItem, text string) []types.MessageItem {
+	if isBlank(text) {
+		return items
 	}
 
-	batches := make([][]types.MessageItem, len(ends))
-
-	start := 0
-	for i, end := range ends {
-		// A batch's capacity ends with it, so appending to one cannot change
-		// the next.
-		batches[i] = items[start:end:end]
-		start = end
-	}
-
-	return batches
+	//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
+	return append(items, types.MessageItem{Text: text})
 }
 
 // isBlank reports whether line holds only whitespace, as [strings.TrimSpace]
@@ -261,51 +259,6 @@ func isBlank(line string) bool {
 	}
 
 	return true
-}
-
-// shorten returns the text truncated as [Ellipsis] truncates it, with the
-// number of runes in the result.
-//
-// Parameters:
-//   - text: the string to potentially truncate.
-//   - maxLength: the maximum length in runes.
-//
-// Returns:
-//   - string: the text, truncated as [Ellipsis] truncates it.
-//   - int: the number of runes in that text, each byte that is not valid
-//     UTF-8 counting as one.
-func shorten(text string, maxLength int) (string, int) {
-	// Text holds at least one byte per rune, so a short text needs no cut.
-	if len(text) <= maxLength {
-		return text, utf8.RuneCountInString(text)
-	}
-
-	if maxLength <= 0 {
-		return "", 0
-	}
-
-	keep, suffix := maxLength, ""
-	if maxLength > len(ellipsis) {
-		keep, suffix = maxLength-len(ellipsis), ellipsis
-	}
-
-	// Ranging over text reads each invalid byte as one rune, as a rune
-	// conversion does. cut is the byte offset after the first keep runes.
-	count, cut := 0, 0
-	for offset := range text {
-		if count == keep {
-			cut = offset
-		}
-
-		if count == maxLength {
-			// The kept runes and the suffix make exactly maxLength runes.
-			return replaceInvalidBytes(text[:cut]) + suffix, maxLength
-		}
-
-		count++
-	}
-
-	return text, count
 }
 
 // countRunes returns the number of runes in text. It counts the bytes that

@@ -1,6 +1,4 @@
 go test fuzz v1
 string("0000000 ")
 int(7)
-int(107)
-int(10)
 int(4)
