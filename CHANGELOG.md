@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Remove discord.CreateItemsFromPlain and types.FieldsFromMap by @nicholas-fedor in [#2452](https://github.com/nicholas-fedor/shoutrrr/pull/2452)
 - Build encoded JSON requests with jsonclient by @nicholas-fedor in [#2431](https://github.com/nicholas-fedor/shoutrrr/pull/2431)
 - Build JSON requests with jsonclient.NewRequest by @nicholas-fedor in [#2426](https://github.com/nicholas-fedor/shoutrrr/pull/2426)
 - Remove the unused ErrorBody function by @nicholas-fedor in [#2422](https://github.com/nicholas-fedor/shoutrrr/pull/2422)
