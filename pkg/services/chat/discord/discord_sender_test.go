@@ -135,12 +135,22 @@ func statusResponse(status int, header http.Header) *http.Response {
 	}
 }
 
-// newJSONPreparer returns a JSON request preparer with a small payload.
+// newJSONRequest returns a JSON POST with a small payload, whose body a retry
+// can replay.
+//
+// Parameters:
+//   - tb: the test that owns the request.
+//   - ctx: the context of the request.
 //
 // Returns:
-//   - *JSONRequestPreparer: the preparer.
-func newJSONPreparer() *JSONRequestPreparer {
-	return &JSONRequestPreparer{payload: []byte(`{"content":"test"}`)}
+//   - *http.Request: the request.
+func newJSONRequest(tb testing.TB, ctx context.Context) *http.Request {
+	tb.Helper()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example.com", strings.NewReader(`{"content":"test"}`))
+	require.NoError(tb, err)
+
+	return req
 }
 
 // newRecordingSleeper returns a mock sleeper that expects exactly calls waits
@@ -236,62 +246,11 @@ func TestDefaultHTTPClientDo(t *testing.T) {
 	})
 }
 
-// TestJSONRequestPreparer verifies that the JSON preparers build a JSON POST
-// with their body sent as it is. The request carries the body's length and can
-// replay it for a retry. Building a request does not check the context.
-func TestJSONRequestPreparer(t *testing.T) {
-	t.Parallel()
-
-	body := `{"content":"test message"}`
-
-	// tests lists each JSON preparer holding body.
-	tests := []struct {
-		preparer RequestPreparer
-		name     string
-	}{
-		{name: "encoded payload", preparer: &JSONRequestPreparer{payload: []byte(body)}},
-		{name: "raw JSON", preparer: &rawJSONRequestPreparer{body: body}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			req, err := tt.preparer.PrepareRequest(t.Context(), testWebhookURL)
-			require.NoError(t, err)
-
-			assert.Equal(t, http.MethodPost, req.Method)
-			assert.Equal(t, testWebhookURL, req.URL.String())
-			assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
-			assert.Equal(t, int64(len(body)), req.ContentLength)
-
-			sent, err := io.ReadAll(req.Body)
-			require.NoError(t, err)
-			assert.Equal(t, body, string(sent))
-
-			require.NotNil(t, req.GetBody)
-
-			replay, err := req.GetBody()
-			require.NoError(t, err)
-
-			replayed, err := io.ReadAll(replay)
-			require.NoError(t, err)
-			assert.Equal(t, body, string(replayed))
-
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-
-			_, err = tt.preparer.PrepareRequest(ctx, testWebhookURL)
-			require.NoError(t, err, "building a request does not check the context")
-		})
-	}
-}
-
-// TestMultipartRequestPreparer verifies that the multipart preparer builds a
-// POST whose form holds the payload as its first part and then a part for each
+// TestNewMultipartRequest verifies that the multipart request is a POST
+// whose form holds the payload as its first part and then a part for each
 // file, in order, with the exact headers and content of each part. The body's
 // length is set on the request.
-func TestMultipartRequestPreparer(t *testing.T) {
+func TestNewMultipartRequest(t *testing.T) {
 	t.Parallel()
 
 	payloadPart := formPart{
@@ -328,9 +287,7 @@ func TestMultipartRequestPreparer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			preparer := &MultipartRequestPreparer{payload: &WebhookPayload{Content: "test message"}, files: tt.files}
-
-			req, err := preparer.PrepareRequest(t.Context(), testWebhookURL)
+			req, err := newMultipartRequest(t.Context(), testWebhookURL, &webhookPayload{Content: "test message"}, tt.files)
 			require.NoError(t, err)
 
 			assert.Equal(t, http.MethodPost, req.Method)
@@ -408,7 +365,7 @@ func TestSendWithRetryResults(t *testing.T) {
 			client := mocks.NewMockHTTPClient(t)
 			client.EXPECT().Do(mock.Anything).Return(tt.resp, tt.err).Once()
 
-			_, err := sendWithRetry(t.Context(), newJSONPreparer(), "http://example.com", client, mocks.NewMockSleeper(t), nil)
+			_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, mocks.NewMockSleeper(t), nil)
 
 			if tt.wantErr == nil && tt.wantText == "" {
 				require.NoError(t, err)
@@ -443,7 +400,7 @@ func TestSendWithRetryReadsReply(t *testing.T) {
 		Body:       body,
 	}, nil).Once()
 
-	_, err := sendWithRetry(t.Context(), newJSONPreparer(), "http://example.com", client, mocks.NewMockSleeper(t), nil)
+	_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, mocks.NewMockSleeper(t), nil)
 	require.NoError(t, err)
 
 	assert.True(t, body.drainedAtClose, "the body is read to its end before it is closed")
@@ -484,7 +441,7 @@ func TestSendWithRetryReadsRetriedReply(t *testing.T) {
 				assert.True(t, body.drainedAtClose, "the body is read to its end and closed before the wait")
 			}).Return().Once()
 
-			_, err := sendWithRetry(t.Context(), newJSONPreparer(), "http://example.com", client, sleeper, nil)
+			_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
 			require.NoError(t, err)
 		})
 	}
@@ -515,7 +472,6 @@ func TestSendWithRetryMayHaveCreated(t *testing.T) {
 	// result to expect.
 	tests := []struct {
 		name   string
-		url    string
 		expect func(client *mocks.MockHTTPClient)
 		sleeps int
 		want   bool
@@ -608,7 +564,6 @@ func TestSendWithRetryMayHaveCreated(t *testing.T) {
 			expect: func(c *mocks.MockHTTPClient) { c.EXPECT().Do(mock.Anything).Return(nil, refused).Times(4) },
 			sleeps: 3,
 		},
-		{name: "request that cannot be built", url: "://bad", expect: func(*mocks.MockHTTPClient) {}},
 	}
 
 	for _, tt := range tests {
@@ -623,12 +578,7 @@ func TestSendWithRetryMayHaveCreated(t *testing.T) {
 				sleeper.EXPECT().Sleep(mock.Anything).Return().Times(tt.sleeps)
 			}
 
-			requestURL := tt.url
-			if requestURL == "" {
-				requestURL = "http://example.com"
-			}
-
-			mayHaveCreated, _ := sendWithRetry(t.Context(), newJSONPreparer(), requestURL, client, sleeper, nil)
+			mayHaveCreated, _ := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
 			assert.Equal(t, tt.want, mayHaveCreated)
 		})
 	}
@@ -792,7 +742,7 @@ func TestSendWithRetryRateLimitRetryAfter(t *testing.T) {
 		sleeper := mocks.NewMockSleeper(t)
 		sleeper.EXPECT().Sleep(time.Second).Return().Once()
 
-		_, err := sendWithRetry(t.Context(), newJSONPreparer(), "http://example.com", client, sleeper, nil)
+		_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
 		require.NoError(t, err)
 	})
 }
@@ -810,7 +760,7 @@ func TestSendWithRetryMaxRetriesExceeded(t *testing.T) {
 
 		sleeper, waits := newRecordingSleeper(t, maxRetries)
 
-		_, err := sendWithRetry(t.Context(), newJSONPreparer(), "http://example.com", client, sleeper, nil)
+		_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
 		require.ErrorIs(t, err, ErrMaxRetries)
 		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}, *waits)
 	})
@@ -830,7 +780,7 @@ func TestSendWithRetryRateLimitedUntilMaxRetries(t *testing.T) {
 
 		sleeper, waits := newRecordingSleeper(t, maxRetries)
 
-		_, err := sendWithRetry(t.Context(), newJSONPreparer(), "http://example.com", client, sleeper, nil)
+		_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
 		require.ErrorIs(t, err, ErrMaxRetries)
 		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}, *waits)
 	})
@@ -870,7 +820,7 @@ func TestSendWithRetryRateLimitTooLong(t *testing.T) {
 				client.EXPECT().Do(mock.Anything).Return(statusResponse(http.StatusTooManyRequests, http.Header{"Retry-After": []string{tt.retryAfter}}), nil).Once()
 
 				// The sleeper has no expectations, so a wait fails the test.
-				_, err := sendWithRetry(ctx, newJSONPreparer(), "http://example.com", client, mocks.NewMockSleeper(t), nil)
+				_, err := sendWithRetry(ctx, newJSONRequest(t, ctx), client, mocks.NewMockSleeper(t), nil)
 
 				require.ErrorIs(t, err, ErrRateLimited)
 				assert.Contains(t, err.Error(), "rate limited by Discord")
@@ -1538,28 +1488,14 @@ func TestHandleServerError(t *testing.T) {
 	}
 }
 
-// TestPrepareRequestRedactsUnparsableURL verifies that both request preparers
-// report an unparsable webhook URL without the token in the error.
-func TestPrepareRequestRedactsUnparsableURL(t *testing.T) {
+// TestNewMultipartRequestRedactsUnparsableURL verifies that the multipart
+// request reports an unparsable webhook URL without the token in the error.
+func TestNewMultipartRequestRedactsUnparsableURL(t *testing.T) {
 	t.Parallel()
 
-	const postURL = testHooksBaseURL + "/123/SECRETtoken%zz"
+	_, err := newMultipartRequest(t.Context(), testHooksBaseURL+"/123/SECRETtoken%zz", &webhookPayload{Content: "message"}, nil)
 
-	// preparers lists the request preparers under test.
-	preparers := map[string]RequestPreparer{
-		"JSON":      newJSONPreparer(),
-		"multipart": &MultipartRequestPreparer{payload: &WebhookPayload{Content: "message"}, files: nil},
-	}
-
-	for name, preparer := range preparers {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := preparer.PrepareRequest(t.Context(), postURL)
-
-			_, isURLErr := errors.AsType[*url.Error](err)
-			require.True(t, isURLErr, "error %v is not a *url.Error", err)
-			assert.NotContains(t, err.Error(), "SECRETtoken")
-		})
-	}
+	_, isURLErr := errors.AsType[*url.Error](err)
+	require.True(t, isURLErr, "error %v is not a *url.Error", err)
+	assert.NotContains(t, err.Error(), "SECRETtoken")
 }

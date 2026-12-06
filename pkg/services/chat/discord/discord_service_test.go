@@ -285,8 +285,8 @@ func TestSendLevelColor(t *testing.T) {
 //   - params: the send params.
 //
 // Returns:
-//   - WebhookPayload: the decoded payload of the single request.
-func sendPlainForTest(t *testing.T, query string, params types.Params) WebhookPayload {
+//   - webhookPayload: the decoded payload of the single request.
+func sendPlainForTest(t *testing.T, query string, params types.Params) webhookPayload {
 	t.Helper()
 
 	client, recorder := newAcceptingClient(t, 1)
@@ -300,7 +300,7 @@ func sendPlainForTest(t *testing.T, query string, params types.Params) WebhookPa
 
 	require.NoError(t, service.Send("Message", &params))
 
-	var payload WebhookPayload
+	var payload webhookPayload
 	require.NoError(t, json.Unmarshal([]byte(recorder.requests[0].body), &payload))
 
 	return payload

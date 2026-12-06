@@ -63,8 +63,6 @@
 //   - Params: A string map for providing additional variables to service
 //     templates, with helper methods for setting and retrieving common
 //     parameters like title, message, and level.
-//   - ServiceOpts: Interface describing service options including verbosity,
-//     logging, and properties.
 //   - ConfigQueryResolver: Interface for getting, setting, and listing service
 //     config query fields.
 //
