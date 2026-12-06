@@ -95,6 +95,13 @@ func PartitionMessage(input string, chunkSize, distance int) []types.MessageItem
 				// Split here and skip the whitespace in the next chunk.
 				endByte, nextByte, nextStart = split, split+1, chunkEnd-r+1
 
+				// The "\r" of a CRLF line break is left out too. The search
+				// stops before the chunk's first rune, so the byte before the
+				// split is in the chunk.
+				if input[split] == '\n' && input[split-1] == '\r' {
+					endByte--
+				}
+
 				break
 			}
 

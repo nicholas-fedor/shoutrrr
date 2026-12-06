@@ -56,13 +56,16 @@ func FuzzMessageItemsFromLines(f *testing.F) {
 // FuzzPartitionMessage checks that, for any input, invalid UTF-8 included,
 // the chunks match a split of the input's runes without its chunks of only
 // whitespace. For valid UTF-8, the split keeps every chunk within the chunk
-// size, never emits an empty chunk, and only drops a single space or newline
-// at each split, so its chunks and their separators rebuild the input. A chunk
+// size, emits an empty chunk only for the "\r" of a CRLF line break it splits
+// at, and only drops a single space, newline, or CRLF line break at each
+// split, so its chunks and their separators rebuild the input. A chunk
 // size below 1 yields no chunks.
 //
 // The seed corpus covers:
 //   - ASCII with and without whitespace.
-//   - Multi-byte text and newlines.
+//   - Multi-byte text, newlines, and CRLF line breaks.
+//   - Carriage returns and CRLF line breaks in chunks of one rune, which
+//     match the text at many offsets.
 //   - Invalid bytes.
 //   - ASCII and multi-byte input of several chunks.
 //   - Runs of whitespace longer than a chunk.
@@ -77,6 +80,7 @@ func FuzzPartitionMessage(f *testing.F) {
 		"世界 こんにちは 안녕 世界 こんにちは 안녕",
 		strings.Repeat("世界 こんにちは 안녕 ", 8),
 		"line one\nline two\nline three\n\n\nline four",
+		"line one\r\nline two\r\nline three\r\n\r\nline four\r\n",
 		"bad \xff bytes\xfe here \xc3 and \xe4\xb8 cut",
 		"abc" + strings.Repeat(" ", 30) + "def\n\n\n\t\u3000 ",
 	} {
@@ -85,6 +89,8 @@ func FuzzPartitionMessage(f *testing.F) {
 		f.Add(seed, 20, 5)
 		f.Add(seed, 0, 0)
 	}
+
+	f.Add(strings.Repeat("\r\n\r", 32), 1, 1)
 
 	f.Fuzz(func(t *testing.T, input string, chunkSize, distance int) {
 		if chunkSize < -5 || chunkSize > 200 || distance < -5 || distance > 400 {
@@ -103,17 +109,22 @@ func FuzzPartitionMessage(f *testing.F) {
 
 		runes := []rune(input)
 		// ends holds the offsets where the last chunk can end, since a chunk
-		// may follow a skipped space or newline or start with its own.
+		// may follow a skipped separator or start with its own whitespace.
 		ends := []int{0}
 
 		for i, item := range chunks {
 			chunk := []rune(item.Text)
-			require.NotEmpty(t, chunk, "chunk %d is empty", i)
 			require.LessOrEqual(t, len(chunk), chunkSize, "chunk %d %q is too long", i, item.Text)
 
 			var next []int
 
 			for _, start := range splitStarts(runes, ends, i > 0) {
+				// An empty chunk can only be the "\r" that a split leaves out
+				// of a CRLF line break.
+				if len(chunk) == 0 && !isCRLF(runes, start) {
+					continue
+				}
+
 				if start+len(chunk) <= len(runes) && string(runes[start:start+len(chunk)]) == item.Text {
 					next = append(next, start+len(chunk))
 				}
@@ -180,7 +191,8 @@ func FuzzEllipsis(f *testing.F) {
 
 // splitStarts returns the offsets where the next chunk or the end of the text
 // can start after chunks ending at ends: each end itself and, after a split, the
-// offset past a space or newline at that end, without duplicates.
+// offset past a space, newline, or CRLF line break at that end, without
+// duplicates.
 //
 // Parameters:
 //   - runes: the partitioned input.
@@ -195,13 +207,37 @@ func splitStarts(runes []rune, ends []int, split bool) []int {
 	for _, end := range ends {
 		starts = append(starts, end)
 
-		if split && end < len(runes) && (runes[end] == ' ' || runes[end] == '\n') {
+		if !split || end >= len(runes) {
+			continue
+		}
+
+		switch {
+		case runes[end] == ' ' || runes[end] == '\n':
 			starts = append(starts, end+1)
+		case isCRLF(runes, end):
+			starts = append(starts, end+2)
+		default:
 		}
 	}
 
-	// An end one past the previous end repeats its separator offset.
+	// The offset past a CRLF line break can pass the next end, so the offsets
+	// are sorted before repeats are dropped. Repeats left in would double the
+	// offsets with each chunk that matches at both.
+	slices.Sort(starts)
+
 	return slices.Compact(starts)
+}
+
+// isCRLF reports whether a CRLF line break starts at offset in runes.
+//
+// Parameters:
+//   - runes: the partitioned input.
+//   - offset: the offset to check.
+//
+// Returns:
+//   - bool: true when runes holds "\r\n" at offset.
+func isCRLF(runes []rune, offset int) bool {
+	return offset+1 < len(runes) && runes[offset] == '\r' && runes[offset+1] == '\n'
 }
 
 // partitionMessageRunes splits input as PartitionMessage does, working on the
@@ -235,6 +271,10 @@ func partitionMessageRunes(input string, chunkSize, distance int) []types.Messag
 			for r := range distance {
 				if rp := chunkEnd - r; runes[rp] == '\n' || runes[rp] == ' ' {
 					chunkEnd, nextChunkStart = rp, rp+1
+
+					if runes[rp] == '\n' && runes[rp-1] == '\r' {
+						chunkEnd--
+					}
 
 					break
 				}
