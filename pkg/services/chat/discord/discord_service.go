@@ -560,26 +560,6 @@ func batchItems(items []types.MessageItem, title string, colors [types.MessageLe
 	return batches
 }
 
-// CreateItemsFromPlain converts plain text into MessageItems suitable for Discord's webhook payload.
-//
-// Parameters:
-//   - plain: the message text.
-//   - splitLines: whether to send each line as its own embed.
-//
-// Returns:
-//   - [][]types.MessageItem: the message items, grouped by request, or none
-//     for a message of only whitespace.
-func CreateItemsFromPlain(plain string, splitLines bool) [][]types.MessageItem {
-	batches := batchItems(plainItems(plain, splitLines), "", [types.MessageLevelCount]uint{})
-
-	items := make([][]types.MessageItem, len(batches))
-	for i, batch := range batches {
-		items[i] = batch.items
-	}
-
-	return items
-}
-
 // plainItems splits plain text into message items, in order.
 //
 // With split lines, each line becomes an item for an embed whose description

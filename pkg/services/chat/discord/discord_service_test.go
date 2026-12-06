@@ -550,23 +550,23 @@ func TestSendItemsContextBatchesCanceled(t *testing.T) {
 	})
 }
 
-// TestCreateItemsFromPlain verifies that plain text is split into chunks or
-// lines, batched, and kept whole and in order.
-func TestCreateItemsFromPlain(t *testing.T) {
+// TestPlainItems verifies that plain text is split into Discord's chunks or
+// lines and kept whole and in order, and that whitespace makes no item.
+func TestPlainItems(t *testing.T) {
 	t.Parallel()
 
 	t.Run("short message", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, [][]types.MessageItem{{{Text: "Short message"}}}, CreateItemsFromPlain("Short message", false))
+		assert.Equal(t, []types.MessageItem{{Text: "Short message"}}, plainItems("Short message", false))
 	})
 
 	t.Run("split lines", func(t *testing.T) {
 		t.Parallel()
 
 		assert.Equal(t,
-			[][]types.MessageItem{{{Text: "Line 1"}, {Text: "Line 2"}, {Text: "Line 3"}}},
-			CreateItemsFromPlain("Line 1\nLine 2\nLine 3", true),
+			[]types.MessageItem{{Text: "Line 1"}, {Text: "Line 2"}, {Text: "Line 3"}},
+			plainItems("Line 1\nLine 2\nLine 3", true),
 		)
 	})
 
@@ -574,11 +574,10 @@ func TestCreateItemsFromPlain(t *testing.T) {
 		t.Parallel()
 
 		message := strings.Repeat("a", ChunkSize+100)
-		result := CreateItemsFromPlain(message, false)
+		items := plainItems(message, false)
 
-		require.Len(t, result, 1)
-		require.Len(t, result[0], 2)
-		assert.Equal(t, message, result[0][0].Text+result[0][1].Text)
+		require.Len(t, items, 2)
+		assert.Equal(t, message, items[0].Text+items[1].Text)
 	})
 
 	t.Run("exactly one chunk", func(t *testing.T) {
@@ -586,31 +585,25 @@ func TestCreateItemsFromPlain(t *testing.T) {
 
 		message := strings.Repeat("a", ChunkSize)
 
-		assert.Equal(t, [][]types.MessageItem{{{Text: message}}}, CreateItemsFromPlain(message, false))
+		assert.Equal(t, []types.MessageItem{{Text: message}}, plainItems(message, false))
 	})
 
 	t.Run("only whitespace", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Empty(t, CreateItemsFromPlain("", false))
-		assert.Empty(t, CreateItemsFromPlain(" \n\t", false))
+		assert.Empty(t, plainItems("", false))
+		assert.Empty(t, plainItems(" \n\t", false))
+		assert.Empty(t, plainItems(" \n\t", true))
 	})
 
-	t.Run("whitespace after a full batch", func(t *testing.T) {
+	t.Run("trailing whitespace", func(t *testing.T) {
 		t.Parallel()
 
-		message := strings.Repeat("a", TotalChunkSize)
+		message := strings.Repeat("a", ChunkSize)
 
-		assert.Equal(t,
-			CreateItemsFromPlain(message, false),
-			CreateItemsFromPlain(message+"\n\n\n", false),
-			"the whitespace left over after a full batch makes no batch of its own",
-		)
-		assert.Equal(t,
-			[][]types.MessageItem{{{Text: strings.Repeat("a", ChunkSize)}}},
-			CreateItemsFromPlain(strings.Repeat("a", ChunkSize)+"      ", false),
-			"a chunk of only whitespace is left out of its batch",
-		)
+		assert.Equal(t, []types.MessageItem{{Text: message}}, plainItems(message+"      ", false),
+			"a chunk of only whitespace is left out")
+		assert.Equal(t, plainItems(message, false), plainItems(message+"\n\n\n", false))
 	})
 
 	t.Run("long multi-byte message", func(t *testing.T) {
@@ -624,15 +617,36 @@ func TestCreateItemsFromPlain(t *testing.T) {
 		plain := string(runes)
 
 		var joined strings.Builder
-
-		for _, batch := range CreateItemsFromPlain(plain, false) {
-			for _, item := range batch {
-				joined.WriteString(item.Text)
-			}
+		for _, item := range plainItems(plain, false) {
+			joined.WriteString(item.Text)
 		}
 
 		assert.Equal(t, plain, joined.String())
 	})
+}
+
+// TestBatchItemsOrder verifies that batching keeps every item exactly once and
+// in order across batches. The items grow from 100 to 1650 characters, so the
+// first batch ends at 10 embeds and later ones end at the total size.
+func TestBatchItemsOrder(t *testing.T) {
+	t.Parallel()
+
+	items := make([]types.MessageItem, 3*MaxEmbeds+2)
+	for i := range items {
+		items[i] = types.MessageItem{Text: strings.Repeat("x", 100+50*i), Level: types.Info}
+	}
+
+	batches := batchItems(items, "Updates", (&Config{}).LevelColors())
+	require.Greater(t, len(batches), 2)
+	require.Len(t, batches[0].items, MaxEmbeds)
+	require.Less(t, len(batches[1].items), MaxEmbeds)
+
+	var got []types.MessageItem
+	for _, batch := range batches {
+		got = append(got, batch.items...)
+	}
+
+	assert.Equal(t, items, got)
 }
 
 // TestPlainItemsWordBoundaries verifies that a long message is cut into chunks
@@ -791,9 +805,9 @@ func TestSendChecksConfig(t *testing.T) {
 	}
 }
 
-// TestCreateItemsFromPlainBatchCapacity verifies that appending to a batch
-// leaves the next batch as it is, although the batches share one array.
-func TestCreateItemsFromPlainBatchCapacity(t *testing.T) {
+// TestBatchItemsCapacity verifies that appending to a batch's items leaves
+// the next batch as it is, although the batches share one array.
+func TestBatchItemsCapacity(t *testing.T) {
 	t.Parallel()
 
 	lines := make([]string, MaxEmbeds+1)
@@ -801,10 +815,10 @@ func TestCreateItemsFromPlainBatchCapacity(t *testing.T) {
 		lines[i] = "line " + strconv.Itoa(i)
 	}
 
-	batches := CreateItemsFromPlain(strings.Join(lines, "\n"), true)
+	batches := batchItems(plainItems(strings.Join(lines, "\n"), true), "", (&Config{}).LevelColors())
 	require.Len(t, batches, 2)
 
-	_ = append(batches[0], types.MessageItem{Text: "appended"})
+	_ = append(batches[0].items, types.MessageItem{Text: "appended"})
 
-	assert.Equal(t, lines[MaxEmbeds], batches[1][0].Text)
+	assert.Equal(t, lines[MaxEmbeds], batches[1].items[0].Text)
 }

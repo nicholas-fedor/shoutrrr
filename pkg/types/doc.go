@@ -48,7 +48,7 @@
 //   - MessageLevel: Denotes the urgency/severity of a message (Unknown, Debug,
 //     Info, Warning, Error). Params.SetLevel and Params.Level provide a
 //     convention for passing severity through the send pipeline.
-//   - Field: Key/value pairs for extra data in log messages.
+//   - Field: Key and value pairs of extra data on a message item.
 //   - File: Represents file attachments for messages.
 //   - TargetError: Wraps a send failure with the service URL/ID that produced it,
 //     enabling callers to identify which target failed in a multi-target send.
