@@ -24,7 +24,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // HTTPClient defines the interface for HTTP operations.
@@ -57,46 +56,6 @@ type DefaultHTTPClient struct {
 	// client sends the requests, with [defaultHTTPTimeout] as its timeout, or
 	// is nil to send through a new client with that timeout.
 	client *http.Client
-}
-
-// RequestPreparer defines the interface for preparing HTTP requests.
-type RequestPreparer interface {
-	// PrepareRequest creates a POST request to requestURL.
-	//
-	// A send prepares one request and sends a copy of it for each retry.
-	// The request's body must therefore be replayable through its GetBody,
-	// which [http.NewRequestWithContext] sets for a byte buffer, a byte reader,
-	// or a string reader.
-	//
-	// Parameters:
-	//   - ctx: the context of the request.
-	//   - requestURL: the webhook URL.
-	//
-	// Returns:
-	//   - *http.Request: the request.
-	//   - error: the failure building the request.
-	PrepareRequest(ctx context.Context, requestURL string) (*http.Request, error)
-}
-
-// JSONRequestPreparer prepares JSON requests.
-type JSONRequestPreparer struct {
-	// payload is the JSON request body.
-	payload []byte
-}
-
-// rawJSONRequestPreparer prepares a JSON request whose body is JSON the caller
-// wrote, sent as it is.
-type rawJSONRequestPreparer struct {
-	// body is the JSON request body.
-	body string
-}
-
-// MultipartRequestPreparer prepares multipart/form-data requests.
-type MultipartRequestPreparer struct {
-	// payload is sent as JSON in the payload_json form field.
-	payload *WebhookPayload
-	// files are sent as the files[n] form parts, in order.
-	files []types.File
 }
 
 // errorBody is the JSON body of a Discord error response, such as
@@ -239,54 +198,23 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// PrepareRequest creates a JSON POST request.
+// newMultipartRequest creates a multipart POST request with the payload in
+// the payload_json field as JSON and each file in a files[n] part.
 //
 // Parameters:
 //   - ctx: the context of the request.
 //   - requestURL: the webhook URL.
-//
-// Returns:
-//   - *http.Request: the request, with the payload as its body.
-//   - error: the failure creating the request, with the URL redacted.
-func (p *JSONRequestPreparer) PrepareRequest(
-	ctx context.Context,
-	requestURL string,
-) (*http.Request, error) {
-	return jsonclient.NewEncodedRequest(ctx, http.MethodPost, requestURL, p.payload)
-}
-
-// PrepareRequest creates a JSON POST request with the caller's JSON as its
-// body.
-//
-// Parameters:
-//   - ctx: the context of the request.
-//   - requestURL: the webhook URL.
-//
-// Returns:
-//   - *http.Request: the request, with the JSON as its body.
-//   - error: the failure creating the request, with the URL redacted.
-func (p *rawJSONRequestPreparer) PrepareRequest(
-	ctx context.Context,
-	requestURL string,
-) (*http.Request, error) {
-	return jsonclient.NewEncodedRequest(ctx, http.MethodPost, requestURL, p.body)
-}
-
-// PrepareRequest creates a multipart POST request.
-//
-// The payload goes in the payload_json field as JSON, and each file in
-// a files[n] part.
-//
-// Parameters:
-//   - ctx: the context of the request.
-//   - requestURL: the webhook URL.
+//   - payload: the webhook payload.
+//   - files: the files to attach, in the order of the payload's attachments.
 //
 // Returns:
 //   - *http.Request: the request, with the multipart form as its body.
 //   - error: the failure encoding the form or creating the request.
-func (p *MultipartRequestPreparer) PrepareRequest(
+func newMultipartRequest(
 	ctx context.Context,
 	requestURL string,
+	payload *webhookPayload,
+	files []types.File,
 ) (*http.Request, error) {
 	var body bytes.Buffer
 
@@ -298,7 +226,7 @@ func (p *MultipartRequestPreparer) PrepareRequest(
 		return nil, fmt.Errorf("creating payload_json field: %w", err)
 	}
 
-	err = json.MarshalWrite(part, p.payload, jsonopts.Default)
+	err = json.MarshalWrite(part, payload, jsonopts.Default)
 	if err != nil {
 		return nil, fmt.Errorf("marshaling payload to JSON: %w", err)
 	}
@@ -307,13 +235,13 @@ func (p *MultipartRequestPreparer) PrepareRequest(
 	// file's data is then copied into the form once, with no reallocation at
 	// the size of the files.
 	size := 0
-	for _, file := range p.files {
+	for _, file := range files {
 		size += len(file.Name) + len(file.Data) + filePartOverhead
 	}
 
 	body.Grow(size)
 
-	for i, file := range p.files {
+	for i, file := range files {
 		part, err = writer.CreateFormFile("files["+strconv.Itoa(i)+"]", file.Name)
 		if err != nil {
 			return nil, fmt.Errorf("creating form file for %s: %w", file.Name, err)
@@ -552,9 +480,11 @@ func handleServerError(
 //
 // Parameters:
 //   - ctx: bounds the requests and the waits between them.
-//   - preparer: creates the request once. The send sets its User-Agent, and
-//     each retry sends a copy of it.
-//   - requestURL: the webhook URL.
+//   - req: the request, built with ctx, which bounds its first attempt. The
+//     send sets its User-Agent, and each retry sends a copy of it, so its body
+//     must be replayable through its GetBody, which
+//     [http.NewRequestWithContext] sets for a byte buffer, a byte reader, or a
+//     string reader.
 //   - httpClient: sends the requests.
 //   - sleeper: waits between attempts.
 //   - reply: receives the message Discord created, or is nil when the send
@@ -571,18 +501,12 @@ func handleServerError(
 //     Otherwise the request or wait failure.
 func sendWithRetry(
 	ctx context.Context,
-	preparer RequestPreparer,
-	requestURL string,
+	req *http.Request,
 	httpClient types.HTTPClient,
 	sleeper Sleeper,
 	reply *createdMessage,
 ) (bool, error) {
 	startTime := time.Now()
-
-	req, err := preparer.PrepareRequest(ctx, requestURL)
-	if err != nil {
-		return false, fmt.Errorf("preparing request: %w", err)
-	}
 
 	req.Header.Set("User-Agent", meta.UserAgent())
 
@@ -601,6 +525,7 @@ func sendWithRetry(
 		}
 
 		if attempt > 0 {
+			var err error
 			if req, err = retryRequest(ctx, req); err != nil {
 				return mayHaveCreated, err
 			}

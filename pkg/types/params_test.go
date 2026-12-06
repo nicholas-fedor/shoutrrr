@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestParseMessageLevel verifies that [ParseMessageLevel] matches level
+// TestParseMessageLevel verifies that parseMessageLevel matches level
 // names in any case and rejects other input.
 func TestParseMessageLevel(t *testing.T) {
 	t.Parallel()
@@ -41,7 +41,7 @@ func TestParseMessageLevel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, found := ParseMessageLevel(tt.input)
+			got, found := parseMessageLevel(tt.input)
 			assert.Equal(t, tt.expected, got)
 			assert.Equal(t, tt.found, found)
 		})
@@ -91,7 +91,7 @@ func TestMessageLevelConstants(t *testing.T) {
 	assert.Equal(t, 5, MessageLevelCount)
 }
 
-// TestMessageLevelStringRoundTrip verifies that [ParseMessageLevel] parses
+// TestMessageLevelStringRoundTrip verifies that parseMessageLevel parses
 // the name of each level back to that level.
 func TestMessageLevelStringRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -101,7 +101,7 @@ func TestMessageLevelStringRoundTrip(t *testing.T) {
 		t.Run(level.String(), func(t *testing.T) {
 			t.Parallel()
 
-			parsed, found := ParseMessageLevel(level.String())
+			parsed, found := parseMessageLevel(level.String())
 			assert.True(t, found)
 			assert.Equal(t, level, parsed)
 		})

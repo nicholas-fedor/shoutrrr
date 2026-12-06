@@ -72,9 +72,7 @@ func FuzzCreateEmbedPayload(f *testing.F) {
 		embedTitle := util.Ellipsis(title, maxEmbedTitle)
 		want := createEmbedPayloadCounting(items, embedTitle, colors)
 
-		all := newEmbedBatch(items, colors)
-		got := createEmbedPayload(all.cut(0, len(items), embedTitle))
-		require.Equal(t, want, got)
+		require.Equal(t, want, embedPayload(items, embedTitle, colors))
 	})
 }
 
@@ -88,8 +86,8 @@ func FuzzCreateEmbedPayload(f *testing.F) {
 //   - colors: the embed color for each message level.
 //
 // Returns:
-//   - WebhookPayload: the payload.
-func createEmbedPayloadCounting(items []types.MessageItem, title string, colors [types.MessageLevelCount]uint) WebhookPayload {
+//   - webhookPayload: the payload.
+func createEmbedPayloadCounting(items []types.MessageItem, title string, colors [types.MessageLevelCount]uint) webhookPayload {
 	embeds := make([]embedItem, 0, len(items))
 
 	for i := range items {
@@ -132,5 +130,5 @@ func createEmbedPayloadCounting(items []types.MessageItem, title string, colors 
 		remaining = max(remaining-embedLength(embed), 0)
 	}
 
-	return WebhookPayload{Embeds: embeds, Attachments: nil}
+	return webhookPayload{Embeds: embeds, Attachments: nil}
 }

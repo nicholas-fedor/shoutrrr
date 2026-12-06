@@ -24,7 +24,7 @@ func (p Params) Level() (MessageLevel, bool) {
 		return Unknown, false
 	}
 
-	return ParseMessageLevel(levelStr)
+	return parseMessageLevel(levelStr)
 }
 
 // SetLevel sets the "level" param to the string representation of the MessageLevel.

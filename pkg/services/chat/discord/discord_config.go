@@ -187,10 +187,16 @@ func (c *Config) mentions() (mentionSet, error) {
 }
 
 // postURL builds the webhook URL of a config that passes the checks described
-// on [Config], as [CreatePostURLFromConfig] describes it.
+// on [Config].
+//
+// The webhook ID, token, and thread ID are trimmed of surrounding whitespace.
+// The token is path-escaped, so it cannot change the URL's path or start its
+// query.
 //
 // Returns:
-//   - string: the webhook URL.
+//   - string: the webhook URL under [HooksBaseURL] with wait=true, plus a
+//     thread_id query parameter when the config sets a thread ID that is not
+//     blank.
 func (c *Config) postURL() string {
 	// A valid webhook ID and thread ID are all digits, so only the token needs
 	// escaping.
@@ -301,28 +307,6 @@ func (c *Config) validate() error {
 	}
 
 	return nil
-}
-
-// CreatePostURLFromConfig builds a POST URL from the Discord configuration.
-//
-// The webhook ID, token, and thread ID are trimmed of surrounding whitespace.
-// The token is path-escaped, so it cannot change the URL's path or start its
-// query.
-//
-// Parameters:
-//   - config: the configuration with the webhook ID, token, and thread ID.
-//
-// Returns:
-//   - string: the webhook URL under [HooksBaseURL] with wait=true, plus a
-//     thread_id query parameter when the config sets a thread ID that is not
-//     blank. It is empty for a config that fails the checks described on
-//     [Config].
-func CreatePostURLFromConfig(config *Config) string {
-	if config.validate() != nil {
-		return ""
-	}
-
-	return config.postURL()
 }
 
 // isSnowflake reports whether id is a Discord snowflake, a number of up to 64

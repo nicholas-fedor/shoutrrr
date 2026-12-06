@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // Service implements a Discord notification service.
@@ -168,9 +170,12 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer cancel()
 
 	if send.config.JSON {
-		preparer := &rawJSONRequestPreparer{body: message}
+		req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, send.postURL, message)
+		if err != nil {
+			return fmt.Errorf("preparing request: %w", err)
+		}
 
-		if _, err = sendWithRetry(ctx, preparer, send.postURL, s.client.Prefer(s.HTTPClient), s.Sleeper, nil); err != nil {
+		if _, err = sendWithRetry(ctx, req, s.client.Prefer(s.HTTPClient), s.Sleeper, nil); err != nil {
 			return fmt.Errorf("sending JSON message: %w", err)
 		}
 
@@ -418,7 +423,7 @@ func (s *Service) sendBatches(ctx context.Context, send *sendState, items []type
 func (s *Service) sendPayload(
 	ctx context.Context,
 	send *sendState,
-	payload *WebhookPayload,
+	payload *webhookPayload,
 	items []types.MessageItem,
 ) error {
 	if send.threadUnknown {
@@ -439,17 +444,26 @@ func (s *Service) sendPayload(
 		}
 	}
 
-	var preparer RequestPreparer
+	var (
+		req *http.Request
+		err error
+	)
 
 	if len(files) > 0 {
-		preparer = &MultipartRequestPreparer{payload: payload, files: files}
+		req, err = newMultipartRequest(ctx, send.postURL, payload, files)
 	} else {
-		payloadBytes, err := json.Marshal(payload, jsonopts.Default)
+		var payloadBytes []byte
+
+		payloadBytes, err = json.Marshal(payload, jsonopts.Default)
 		if err != nil {
 			return fmt.Errorf("marshaling payload to JSON: %w", err)
 		}
 
-		preparer = &JSONRequestPreparer{payload: payloadBytes}
+		req, err = jsonclient.NewEncodedRequest(ctx, http.MethodPost, send.postURL, payloadBytes)
+	}
+
+	if err != nil {
+		return fmt.Errorf("preparing request: %w", err)
 	}
 
 	// Only a send whose later requests go into the new thread needs the reply
@@ -459,7 +473,7 @@ func (s *Service) sendPayload(
 		reply = &createdMessage{ChannelID: ""}
 	}
 
-	mayHaveCreated, err := sendWithRetry(ctx, preparer, send.postURL, s.client.Prefer(s.HTTPClient), s.Sleeper, reply)
+	mayHaveCreated, err := sendWithRetry(ctx, req, s.client.Prefer(s.HTTPClient), s.Sleeper, reply)
 	send.finishRequest(reply, mayHaveCreated)
 
 	return err

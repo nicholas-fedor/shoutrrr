@@ -72,7 +72,7 @@ func (lvl MessageLevel) String() string {
 	return messageLevelStrings[lvl]
 }
 
-// ParseMessageLevel parses a string into a MessageLevel.
+// parseMessageLevel parses a string into a MessageLevel.
 //
 // The match is case-insensitive. If the input does not match a known level
 // name, then Unknown is returned with false.
@@ -83,7 +83,7 @@ func (lvl MessageLevel) String() string {
 // Returns:
 //   - MessageLevel: the parsed level.
 //   - bool: true if the parse succeeded.
-func ParseMessageLevel(s string) (MessageLevel, bool) {
+func parseMessageLevel(s string) (MessageLevel, bool) {
 	for i, name := range messageLevelStrings {
 		if strings.EqualFold(name, s) {
 			return MessageLevel(i), true

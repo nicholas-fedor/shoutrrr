@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -136,47 +135,101 @@ func TestProcessEmbedFields(t *testing.T) {
 	}
 }
 
-// TestCreatePayloadFromItemsPlainContent verifies that a single item without a
-// title, level, timestamp, fields, or file becomes plain content.
-func TestCreatePayloadFromItemsPlainContent(t *testing.T) {
+// embedPayload builds the embed payload of all the items in one batch, with
+// the title on the first embed.
+//
+// Parameters:
+//   - items: the message items.
+//   - title: the title of the first embed.
+//   - colors: the embed color for each message level.
+//
+// Returns:
+//   - webhookPayload: the payload.
+func embedPayload(items []types.MessageItem, title string, colors [types.MessageLevelCount]uint) webhookPayload {
+	all := newEmbedBatch(items, colors)
+
+	return createEmbedPayload(all.cut(0, len(items), title))
+}
+
+// TestSendsAsContent verifies that only a single item of at most [ChunkSize]
+// characters, without a title, level, timestamp, embed fields, or file, goes
+// out as plain content.
+func TestSendsAsContent(t *testing.T) {
 	t.Parallel()
 
-	// tests lists items that should stay plain content.
+	// tests lists items and a title with whether they go out as content.
 	tests := []struct {
-		name string
-		item types.MessageItem
+		name  string
+		title string
+		items []types.MessageItem
+		want  bool
 	}{
-		{name: "plain text", item: types.MessageItem{Text: "Simple message"}},
-		{name: "zero timestamp", item: types.MessageItem{Text: "Message with zero timestamp", Timestamp: time.Time{}}},
-		{name: "unknown level", item: types.MessageItem{Text: "Message with unknown level", Level: types.Unknown}},
+		{name: "plain text", items: []types.MessageItem{{Text: "Simple message"}}, want: true},
+		{name: "unknown level", items: []types.MessageItem{{Text: "message", Level: types.Unknown}}, want: true},
+		{name: "text at the chunk size", items: []types.MessageItem{{Text: strings.Repeat("é", ChunkSize)}}, want: true},
+		{name: "text past the chunk size", items: []types.MessageItem{{Text: strings.Repeat("é", ChunkSize+1)}}},
+		{name: "title", title: "Title", items: []types.MessageItem{{Text: "message"}}},
+		{name: "level", items: []types.MessageItem{{Text: "message", Level: types.Info}}},
+		{name: "level out of range", items: []types.MessageItem{{Text: "message", Level: types.MessageLevel(10)}}},
+		{name: "timestamp", items: []types.MessageItem{{Text: "message", Timestamp: time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC)}}},
+		{name: "embed fields", items: []types.MessageItem{{Text: "message", Fields: []types.Field{{Key: "regular_field", Value: "value"}}}}},
+		{name: "file", items: []types.MessageItem{{Text: "message", File: &types.File{Name: "a.txt", Data: []byte("a")}}}},
+		{name: "two items", items: []types.MessageItem{{Text: "first"}, {Text: "second"}}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			payload, err := CreatePayloadFromItems([]types.MessageItem{tt.item}, "", testLevelColors)
-			require.NoError(t, err)
-
-			assert.Equal(t, tt.item.Text, payload.Content)
-			assert.Empty(t, payload.Embeds)
-			assert.Empty(t, payload.Attachments)
+			assert.Equal(t, tt.want, sendsAsContent(tt.items, tt.title))
 		})
 	}
 }
 
-// TestCreatePayloadFromItemsEmbeds verifies that a title, level, timestamp,
-// embed fields, or file turns items into embeds with the matching parts.
-func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
+// TestContentPayload verifies that an item's text becomes the message
+// content, and that text that is empty or only whitespace is rejected, since
+// Discord rejects such content as empty.
+func TestContentPayload(t *testing.T) {
+	t.Parallel()
+
+	// tests lists item texts with the error each should produce.
+	tests := []struct {
+		wantErr error
+		name    string
+		text    string
+	}{
+		{name: "text", text: "Simple message"},
+		{name: "empty", text: "", wantErr: ErrEmptyMessage},
+		{name: "space", text: " ", wantErr: ErrEmptyMessage},
+		{name: "line break and tab", text: "\n\t", wantErr: ErrEmptyMessage},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			payload, err := contentPayload(&types.MessageItem{Text: tt.text})
+			require.ErrorIs(t, err, tt.wantErr)
+
+			if tt.wantErr == nil {
+				assert.Equal(t, webhookPayload{Content: tt.text}, payload)
+			}
+		})
+	}
+}
+
+// TestCreateEmbedPayload verifies that each embed carries its item's title,
+// level color and footer, timestamp, and embed fields.
+func TestCreateEmbedPayload(t *testing.T) {
 	t.Parallel()
 
 	t.Run("title", func(t *testing.T) {
 		t.Parallel()
 
-		payload, err := CreatePayloadFromItems([]types.MessageItem{{Text: "Message with title"}}, "Test Title", testLevelColors)
-		require.NoError(t, err)
+		items := []types.MessageItem{{Text: "Message with title"}}
 
-		assert.Empty(t, payload.Content)
+		payload := embedPayload(items, "Test Title", testLevelColors)
+
 		require.Len(t, payload.Embeds, 1)
 		assert.Equal(t, "Test Title", payload.Embeds[0].Title)
 		assert.Equal(t, "Message with title", payload.Embeds[0].Content)
@@ -185,10 +238,10 @@ func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
 	t.Run("level", func(t *testing.T) {
 		t.Parallel()
 
-		payload, err := CreatePayloadFromItems([]types.MessageItem{{Text: "Info message", Level: types.Info}}, "", testLevelColors)
-		require.NoError(t, err)
+		items := []types.MessageItem{{Text: "Info message", Level: types.Info}}
 
-		assert.Empty(t, payload.Content)
+		payload := embedPayload(items, "", testLevelColors)
+
 		require.Len(t, payload.Embeds, 1)
 		assert.Equal(t, uint(0x00ff00), payload.Embeds[0].Color)
 		require.NotNil(t, payload.Embeds[0].Footer)
@@ -198,10 +251,10 @@ func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
 	t.Run("level out of range", func(t *testing.T) {
 		t.Parallel()
 
-		payload, err := CreatePayloadFromItems([]types.MessageItem{{Text: "Message with invalid level", Level: types.MessageLevel(10)}}, "", testLevelColors)
-		require.NoError(t, err)
+		items := []types.MessageItem{{Text: "Message with invalid level", Level: types.MessageLevel(10)}}
 
-		assert.Empty(t, payload.Content)
+		payload := embedPayload(items, "", testLevelColors)
+
 		require.Len(t, payload.Embeds, 1)
 		assert.Zero(t, payload.Embeds[0].Color)
 	})
@@ -209,12 +262,10 @@ func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
 	t.Run("timestamp", func(t *testing.T) {
 		t.Parallel()
 
-		timestamp := time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC)
+		items := []types.MessageItem{{Text: "Message with timestamp", Timestamp: time.Date(2023, 1, 1, 12, 0, 0, 0, time.UTC)}}
 
-		payload, err := CreatePayloadFromItems([]types.MessageItem{{Text: "Message with timestamp", Timestamp: timestamp}}, "", testLevelColors)
-		require.NoError(t, err)
+		payload := embedPayload(items, "", testLevelColors)
 
-		assert.Empty(t, payload.Content)
 		require.Len(t, payload.Embeds, 1)
 		assert.Equal(t, "2023-01-01T12:00:00Z", payload.Embeds[0].Timestamp)
 	})
@@ -233,10 +284,8 @@ func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
 			},
 		}}
 
-		payload, err := CreatePayloadFromItems(items, "", testLevelColors)
-		require.NoError(t, err)
+		payload := embedPayload(items, "", testLevelColors)
 
-		assert.Empty(t, payload.Content)
 		require.Len(t, payload.Embeds, 1)
 
 		embed := payload.Embeds[0]
@@ -251,10 +300,8 @@ func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
 
 		items := []types.MessageItem{{Text: "First message", Level: types.Info}, {Text: "Second message", Level: types.Warning}}
 
-		payload, err := CreatePayloadFromItems(items, "Multi Message", testLevelColors)
-		require.NoError(t, err)
+		payload := embedPayload(items, "Multi Message", testLevelColors)
 
-		assert.Empty(t, payload.Content)
 		require.Len(t, payload.Embeds, 2)
 		assert.Equal(t, "Multi Message", payload.Embeds[0].Title)
 		assert.Equal(t, uint(0x00ff00), payload.Embeds[0].Color)
@@ -262,9 +309,9 @@ func TestCreatePayloadFromItemsEmbeds(t *testing.T) {
 	})
 }
 
-// TestCreatePayloadFromItemsAttachments verifies that each file becomes an
+// TestCreateEmbedPayloadAttachments verifies that each file becomes an
 // attachment numbered in order.
-func TestCreatePayloadFromItemsAttachments(t *testing.T) {
+func TestCreateEmbedPayloadAttachments(t *testing.T) {
 	t.Parallel()
 
 	items := []types.MessageItem{
@@ -272,19 +319,17 @@ func TestCreatePayloadFromItemsAttachments(t *testing.T) {
 		{Text: "Second file", File: &types.File{Name: "file2.txt", Data: []byte("content2")}},
 	}
 
-	payload, err := CreatePayloadFromItems(items, "", testLevelColors)
-	require.NoError(t, err)
+	payload := embedPayload(items, "", testLevelColors)
 
-	assert.Empty(t, payload.Content)
 	assert.Len(t, payload.Embeds, 2)
 	assert.Equal(t, []attachment{{ID: 0, Filename: "file1.txt"}, {ID: 1, Filename: "file2.txt"}}, payload.Attachments)
 }
 
-// TestCreatePayloadFromItemsTotalLength verifies that embeds past Discord's
+// TestCreateEmbedPayloadTotalLength verifies that embeds past Discord's
 // combined limit of 6000 characters, which counts the author names as well as
-// the descriptions, are shortened to the characters left, so a payload built
-// directly from long items stays within the limit.
-func TestCreatePayloadFromItemsTotalLength(t *testing.T) {
+// the descriptions, are shortened to the characters left, so a payload of long
+// items stays within the limit.
+func TestCreateEmbedPayloadTotalLength(t *testing.T) {
 	t.Parallel()
 
 	author := []types.Field{{Key: "embed_author_name", Value: strings.Repeat("n", 256)}}
@@ -311,8 +356,7 @@ func TestCreatePayloadFromItemsTotalLength(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			payload, err := CreatePayloadFromItems(tt.items, "", testLevelColors)
-			require.NoError(t, err)
+			payload := embedPayload(tt.items, "", testLevelColors)
 
 			require.Len(t, payload.Embeds, len(tt.items))
 			assert.Equal(t, tt.items[0].Text, payload.Embeds[0].Content)
@@ -321,11 +365,11 @@ func TestCreatePayloadFromItemsTotalLength(t *testing.T) {
 	}
 }
 
-// TestCreatePayloadFromItemsOverBudget verifies that an embed with no
+// TestCreateEmbedPayloadOverBudget verifies that an embed with no
 // characters left in Discord's combined limit of 6000 loses its description,
 // author, and footer, which Discord does not accept empty, so the payload
 // stays within the limit.
-func TestCreatePayloadFromItemsOverBudget(t *testing.T) {
+func TestCreateEmbedPayloadOverBudget(t *testing.T) {
 	t.Parallel()
 
 	items := []types.MessageItem{
@@ -334,8 +378,7 @@ func TestCreatePayloadFromItemsOverBudget(t *testing.T) {
 		{Text: "late", Level: types.Error, Fields: []types.Field{{Key: "embed_author_name", Value: strings.Repeat("n", 256)}}},
 	}
 
-	payload, err := CreatePayloadFromItems(items, "", testLevelColors)
-	require.NoError(t, err)
+	payload := embedPayload(items, "", testLevelColors)
 
 	require.Len(t, payload.Embeds, 3)
 	assert.Empty(t, payload.Embeds[2].Content)
@@ -394,41 +437,4 @@ func TestFitEmbed(t *testing.T) {
 			assert.Equal(t, embedLength(&tt.want), length, "the returned length counts the shortened embed")
 		})
 	}
-}
-
-// TestCreatePayloadFromItemsLimits verifies that no items or a single item
-// without text are rejected and that embeds are capped at MaxEmbeds. A single
-// item of only whitespace counts as without text, since Discord rejects such
-// content as empty.
-func TestCreatePayloadFromItemsLimits(t *testing.T) {
-	t.Parallel()
-
-	t.Run("no items", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := CreatePayloadFromItems([]types.MessageItem{}, "", testLevelColors)
-		require.ErrorIs(t, err, ErrEmptyMessage)
-	})
-
-	t.Run("single item without text", func(t *testing.T) {
-		t.Parallel()
-
-		for _, text := range []string{"", " ", "\n\t"} {
-			_, err := CreatePayloadFromItems([]types.MessageItem{{Text: text}}, "", testLevelColors)
-			require.ErrorIs(t, err, ErrEmptyMessage, "%q", text)
-		}
-	})
-
-	t.Run("more items than embeds allow", func(t *testing.T) {
-		t.Parallel()
-
-		items := make([]types.MessageItem, MaxEmbeds+5)
-		for i := range items {
-			items[i] = types.MessageItem{Text: "Message " + strconv.Itoa(i)}
-		}
-
-		payload, err := CreatePayloadFromItems(items, "", testLevelColors)
-		require.NoError(t, err)
-		assert.Len(t, payload.Embeds, MaxEmbeds)
-	})
 }

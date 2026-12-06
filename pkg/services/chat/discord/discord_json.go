@@ -11,8 +11,8 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
-// WebhookPayload is the webhook endpoint payload.
-type WebhookPayload struct {
+// webhookPayload is the webhook endpoint payload.
+type webhookPayload struct {
 	// ThreadName names the thread the message creates in a forum or media
 	// channel, or is empty to send in the channel or the thread_id thread.
 	ThreadName string `json:"thread_name,omitempty"`
@@ -247,7 +247,7 @@ func (a *allowedMentions) add(mention string) (string, error) {
 //
 // Parameters:
 //   - payload: the request's payload.
-func (m *mentionSet) apply(payload *WebhookPayload) {
+func (m *mentionSet) apply(payload *webhookPayload) {
 	if m.text == "" {
 		payload.AllowedMentions = &noMentions
 
@@ -357,41 +357,6 @@ func processEmbedFields(
 	return author, image, thumbnail, embedFields
 }
 
-// CreatePayloadFromItems creates a JSON payload to be sent to the discord webhook API.
-//
-// A single plain item becomes the message content, and any other items become
-// embeds, at most [MaxEmbeds] of them. Items past that limit are left out, so
-// callers send them in further payloads. Discord treats content of only
-// whitespace as empty, so such an item is rejected before a request.
-//
-// Parameters:
-//   - items: the message items.
-//   - title: the title of the first embed.
-//   - colors: the embed color for each message level.
-//
-// Returns:
-//   - WebhookPayload: the payload.
-//   - error: [ErrEmptyMessage] for no items or a single plain item whose text
-//     is empty or only whitespace.
-func CreatePayloadFromItems(
-	items []types.MessageItem,
-	title string,
-	colors [types.MessageLevelCount]uint,
-) (WebhookPayload, error) {
-	if len(items) < 1 {
-		return WebhookPayload{}, ErrEmptyMessage
-	}
-
-	if sendsAsContent(items, title) {
-		return contentPayload(&items[0])
-	}
-
-	items = items[:min(MaxEmbeds, len(items))]
-	all := newEmbedBatch(items, colors)
-
-	return createEmbedPayload(all.cut(0, len(items), util.Ellipsis(title, maxEmbedTitle))), nil
-}
-
 // contentPayload creates the payload that sends the item's text as the
 // message content.
 //
@@ -399,15 +364,15 @@ func CreatePayloadFromItems(
 //   - item: the message item.
 //
 // Returns:
-//   - WebhookPayload: the payload.
+//   - webhookPayload: the payload.
 //   - error: [ErrEmptyMessage] for text that is empty or only whitespace,
 //     which Discord treats as empty.
-func contentPayload(item *types.MessageItem) (WebhookPayload, error) {
+func contentPayload(item *types.MessageItem) (webhookPayload, error) {
 	if strings.TrimSpace(item.Text) == "" {
-		return WebhookPayload{}, ErrEmptyMessage
+		return webhookPayload{}, ErrEmptyMessage
 	}
 
-	return WebhookPayload{
+	return webhookPayload{
 		Content: item.Text,
 	}, nil
 }
@@ -446,8 +411,8 @@ func sendsAsContent(items []types.MessageItem, title string) bool {
 //   - batch: the items and their embeds, at least one and at most [MaxEmbeds].
 //
 // Returns:
-//   - WebhookPayload: the payload.
-func createEmbedPayload(batch embedBatch) WebhookPayload {
+//   - webhookPayload: the payload.
+func createEmbedPayload(batch embedBatch) webhookPayload {
 	var attachments []attachment
 
 	for _, item := range batch.items {
@@ -465,7 +430,7 @@ func createEmbedPayload(batch embedBatch) WebhookPayload {
 		remaining = max(remaining-batch.lengths[i], 0)
 	}
 
-	return WebhookPayload{
+	return webhookPayload{
 		Embeds:      batch.embeds,
 		Attachments: attachments,
 	}
