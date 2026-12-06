@@ -13,7 +13,8 @@ import (
 // with and without whitespace to split at. A chunk size below 1 yields no
 // chunks. A search distance longer than the chunk size searches only within
 // the chunk. A split at the space right after a chunk ends the text when
-// nothing follows the space. Chunks of only whitespace are left out.
+// nothing follows the space. Chunks of only whitespace are left out, and so is
+// the whole CRLF line break at a split.
 func TestPartitionMessage(t *testing.T) {
 	t.Parallel()
 
@@ -46,6 +47,11 @@ func TestPartitionMessage(t *testing.T) {
 		{name: "split at the last space", input: "abc ", chunkSize: 3, distance: 2, wantTexts: []string{"abc"}},
 		{name: "chunks of only whitespace", input: "abc      def", chunkSize: 3, distance: 0, wantTexts: []string{"abc", "def"}},
 		{name: "only whitespace", input: " \n\t ", chunkSize: 2, distance: 0, wantTexts: []string{}},
+		{name: "split at a CRLF line break", input: "abc\r\ndef", chunkSize: 5, distance: 3, wantTexts: []string{"abc", "def"}},
+		{name: "CRLF line break right after a chunk", input: "abcd\r\nef", chunkSize: 5, distance: 3, wantTexts: []string{"abcd", "ef"}},
+		{name: "CRLF line break at a chunk's start", input: "abc\r\ndefgh", chunkSize: 3, distance: 3, wantTexts: []string{"abc", "def", "gh"}},
+		{name: "split at a line break alone", input: "abcd\nefg", chunkSize: 5, distance: 3, wantTexts: []string{"abcd", "efg"}},
+		{name: "carriage return before a space", input: "abc\r def", chunkSize: 5, distance: 3, wantTexts: []string{"abc\r", "def"}},
 	}
 
 	for _, tt := range tests {
