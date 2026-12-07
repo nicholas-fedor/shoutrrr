@@ -46,7 +46,7 @@ func (t *Templater) GetTemplate(templateID string) (*template.Template, bool) {
 // Returns:
 //   - error: the error from reading the file or parsing the template.
 func (t *Templater) SetTemplateFile(templateID, file string) error {
-	bytes, err := os.ReadFile(file)
+	bytes, err := os.ReadFile(file) // #nosec G304 -- The caller names the template file to read.
 	if err != nil {
 		return fmt.Errorf("reading template file %q for ID %q: %w", file, templateID, err)
 	}

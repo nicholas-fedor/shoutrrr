@@ -813,7 +813,7 @@ func oauth2Generator(ctx context.Context, lines *lineReader, output io.Writer) (
 //   - error: a file error wrapping [ErrReadFileFailed] or [ErrUnmarshalFailed] and
 //     the underlying error, or an input, authorization, or token exchange error.
 func oauth2GeneratorFile(ctx context.Context, file string, lines *lineReader, output io.Writer) (*smtp.Config, error) {
-	jsonData, err := os.ReadFile(file)
+	jsonData, err := os.ReadFile(file) // #nosec G304 -- The user names the settings file to read.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %w", file, ErrReadFileFailed, err)
 	}
@@ -873,7 +873,7 @@ func oauth2GeneratorFile(ctx context.Context, file string, lines *lineReader, ou
 //   - error: a file error wrapping [ErrReadFileFailed] and the underlying error, a
 //     credentials parsing error, or an input, authorization, or token exchange error.
 func oauth2GeneratorGmail(ctx context.Context, credFile string, lines *lineReader, output io.Writer) (*smtp.Config, error) {
-	data, err := os.ReadFile(credFile)
+	data, err := os.ReadFile(credFile) // #nosec G304 -- The user names the credentials file to read.
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %w", credFile, ErrReadFileFailed, err)
 	}
