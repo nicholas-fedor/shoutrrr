@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Decide a plain send's content form once by @nicholas-fedor in [#2465](https://github.com/nicholas-fedor/shoutrrr/pull/2465)
+
 ### Chores
 
 - Annotate gosec false positives with nosec comments by @nicholas-fedor in [#2463](https://github.com/nicholas-fedor/shoutrrr/pull/2463)
