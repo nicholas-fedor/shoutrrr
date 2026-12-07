@@ -273,11 +273,13 @@ func (m *mentionSet) apply(payload *webhookPayload) {
 // Returns:
 //   - bool: whether the mentions and content fit together.
 func (m *mentionSet) fits(content string) bool {
-	if m.text == "" {
+	// Mention text is ASCII, so its byte length is its rune count. A total byte
+	// length within the limit proves the content fits without counting runes.
+	if m.text == "" || len(m.text)+1+len(content) <= ChunkSize {
 		return true
 	}
 
-	return utf8.RuneCountInString(m.text)+1+utf8.RuneCountInString(content) <= ChunkSize
+	return len(m.text)+1+utf8.RuneCountInString(content) <= ChunkSize
 }
 
 // hasEmbedFields checks if the fields contain any fields that should trigger embed processing.
@@ -377,16 +379,17 @@ func contentPayload(item *types.MessageItem) (webhookPayload, error) {
 	}, nil
 }
 
-// sendsAsContent reports whether items go out as plain message content rather
-// than embeds. That holds for a single item of at most [ChunkSize] runes,
-// without a title, a level, a timestamp, embed fields, or a file.
+// sendsAsContent reports whether items qualify to go out as plain message
+// content rather than embeds, before any mentions are counted. That holds for
+// a single item of at most [ChunkSize] runes, without a title, a level, a
+// timestamp, embed fields, or a file.
 //
 // Parameters:
 //   - items: the message items.
 //   - title: the title of the first embed.
 //
 // Returns:
-//   - bool: whether the items are sent as the message content.
+//   - bool: whether the items qualify as the message content.
 func sendsAsContent(items []types.MessageItem, title string) bool {
 	if len(items) != 1 || title != "" {
 		return false
@@ -398,7 +401,7 @@ func sendsAsContent(items []types.MessageItem, title string) bool {
 		item.Timestamp.IsZero() &&
 		!hasEmbedFields(item.Fields) &&
 		item.File == nil &&
-		utf8.RuneCountInString(item.Text) <= ChunkSize
+		(len(item.Text) <= ChunkSize || utf8.RuneCountInString(item.Text) <= ChunkSize)
 }
 
 // createEmbedPayload creates a webhook payload from the batch's embeds and an

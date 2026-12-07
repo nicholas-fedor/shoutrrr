@@ -776,6 +776,16 @@ func TestIntegrationSendMentions(t *testing.T) {
 			}},
 		},
 		{
+			name:     "multi-byte message that fills content with the mentions stays content",
+			rawURL:   testServiceURL + "?mentions=user:42",
+			message:  strings.Repeat("\u00e9", discord.ChunkSize-6),
+			requests: 1,
+			want: []wirePayload{{
+				Content:         "<@42> " + strings.Repeat("\u00e9", discord.ChunkSize-6),
+				AllowedMentions: &wireAllowedMentions{Parse: []string{}, Users: []string{"42"}, Roles: nil},
+			}},
+		},
+		{
 			name:     "message too long for content with the mentions goes as an embed",
 			rawURL:   testServiceURL + "?mentions=user:42",
 			message:  nearlyFull,
