@@ -23,7 +23,8 @@
 //
 // Notifications are sent as Adaptive Cards wrapped in the Power Automate
 // webhook message envelope (type: "message" with attachments array).
-// The message body is rendered as TextBlock elements within the card.
+// The message body is rendered as one TextBlock element for each line with
+// text.
 //
 // # Usage Example
 //

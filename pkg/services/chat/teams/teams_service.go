@@ -10,6 +10,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -198,8 +199,12 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 		return err
 	}
 
-	lines := strings.Split(message, "\n")
-	body := make([]adaptiveBlock, 0, len(lines)+1)
+	blocks := msgtext.LineCapacity(message)
+	if config.Title != "" {
+		blocks++
+	}
+
+	body := make([]adaptiveBlock, 0, blocks)
 
 	if config.Title != "" {
 		//nolint:exhaustruct_v5 // Color, Wrap are optional and set conditionally
@@ -214,11 +219,7 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 		body = append(body, titleBlock)
 	}
 
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-
+	for line := range msgtext.Lines(message) {
 		//nolint:exhaustruct_v5 // Color, Weight, Size are optional and default to zero values
 		body = append(body, adaptiveBlock{
 			Type: "TextBlock",
