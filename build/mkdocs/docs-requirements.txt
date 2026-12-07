@@ -424,9 +424,9 @@ mkdocs-get-deps==0.2.2 \
     --hash=sha256:8ee8d5f316cdbbb2834bc1df6e69c08fe769a83e040060de26d3c19fad3599a1 \
     --hash=sha256:e7878cbeac04860b8b5e0ca31d3abad3df9411a75a32cde82f8e44b6c16ff650
     # via mkdocs
-mkdocs-git-revision-date-localized-plugin==1.7.4 \
-    --hash=sha256:c80ef8628a5913790625c125f380458c33c86eedec58455fe0313787bd8af8dd \
-    --hash=sha256:f36be80eb1eb2d22c1adeb139285afdc4b4b7f90893f5ffd01763505f65bb1a8
+mkdocs-git-revision-date-localized-plugin==1.8.0 \
+    --hash=sha256:b923a2d4fea712ab0eac8d0d1ab15facfab0dc05fba4efcff292743edb8da39e \
+    --hash=sha256:d2737b8a268977c9cb9b8ea9ddf4d3bdf1fb161c46f1cbf5641cb7fea9a3ead3
     # via -r build/mkdocs/docs-requirements.in
 mkdocs-material==9.8.2 \
     --hash=sha256:005d942bdbfa22efa049f4818c31d42fb36bed6d362adb641dd7a2e948078f9d \
