@@ -190,16 +190,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return ErrEmptyMessage
 	}
 
-	// A message sent as plain content has no embed to color, so it keeps its
-	// form. The level is set before batching, since its footer counts toward
-	// each message's total.
-	if level := s.plainLevel(params); level != types.Unknown && !send.sendsAsContent(items) {
-		for i := range items {
-			items[i].Level = level
-		}
-	}
-
-	if err := s.sendBatches(ctx, send, items); err != nil {
+	if err := s.sendBatches(ctx, send, items, s.plainLevel(params)); err != nil {
 		return fmt.Errorf("failed to send discord notification: %w", err)
 	}
 
@@ -253,7 +244,7 @@ func (s *Service) SendItemsContext(ctx context.Context, items []types.MessageIte
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(&params))
 	defer cancel()
 
-	return s.sendBatches(ctx, send, items)
+	return s.sendBatches(ctx, send, items, types.Unknown)
 }
 
 // ServiceTimeout reports the send budget the router gives Discord, which is
@@ -289,8 +280,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //
 // A send with a level param uses the color configured for that level, such as
 // colorError. A plain color set by the service URL or the send params wins
-// over the level. A message short enough to go out as plain content has no
-// embed, so the level leaves it as it is.
+// over the level.
 //
 // Parameters:
 //   - params: the send params, or nil.
@@ -366,12 +356,20 @@ func (s *Service) prepareSend(params *types.Params) (*sendState, error) {
 //   - ctx: bounds the requests and their retries.
 //   - send: the config and webhook URL for this send.
 //   - items: the message items to send.
+//   - level: the level for every item when the items go as embeds, or
+//     [types.Unknown] to keep their own levels. A message that goes as content
+//     keeps its form, since content has no embed to color.
 //
 // Returns:
 //   - error: [ErrEmptyMessage] for no items or a single plain item without
 //     text, or the send's failures joined. A send that the context ends
 //     reports the context's error once.
-func (s *Service) sendBatches(ctx context.Context, send *sendState, items []types.MessageItem) error {
+func (s *Service) sendBatches(
+	ctx context.Context,
+	send *sendState,
+	items []types.MessageItem,
+	level types.MessageLevel,
+) error {
 	// A single plain item without text fails even when the mentions would
 	// send it as an embed.
 	if sendsAsContent(items, send.config.Title) {
@@ -380,8 +378,18 @@ func (s *Service) sendBatches(ctx context.Context, send *sendState, items []type
 			return fmt.Errorf("creating payload: %w", err)
 		}
 
-		if send.sendsAsContent(items) {
+		// A message that fits as content alone but not with the mentions goes
+		// as an embed.
+		if send.mentions.fits(items[0].Text) {
 			return s.sendPayload(ctx, send, &payload, items)
+		}
+	}
+
+	// The level is set before batching, since its footer counts toward each
+	// message's total.
+	if level != types.Unknown {
+		for i := range items {
+			items[i].Level = level
 		}
 	}
 
@@ -517,19 +525,6 @@ func (s *sendState) finishRequest(reply *createdMessage, mayHaveCreated bool) {
 
 	s.config.ThreadID = reply.ChannelID
 	s.postURL = s.config.postURL()
-}
-
-// sendsAsContent reports whether items go out as the message content, which
-// holds the send's mentions in front of the text. A message that fits as
-// content alone but not with the mentions goes as an embed instead.
-//
-// Parameters:
-//   - items: the message items of one request.
-//
-// Returns:
-//   - bool: whether the items are sent as the message content.
-func (s *sendState) sendsAsContent(items []types.MessageItem) bool {
-	return sendsAsContent(items, s.config.Title) && s.mentions.fits(items[0].Text)
 }
 
 // batchItems groups items into batches that each fit one Discord message,

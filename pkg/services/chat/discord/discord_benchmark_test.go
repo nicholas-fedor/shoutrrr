@@ -116,3 +116,38 @@ func BenchmarkSendLines(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkSendPlain measures a short plain send through a client that accepts
+// every request. Three sends go as content, with no params, a level param, or
+// mentions. A send with a title goes as an embed.
+func BenchmarkSendPlain(b *testing.B) {
+	message := strings.Repeat("Watchtower updated nginx, redis, and postgres. ", 12)
+
+	// sends lists the mentions and params of each send by name.
+	sends := []struct {
+		name     string
+		mentions []string
+		params   types.Params
+	}{
+		{name: "content"},
+		{name: "content with level", params: types.Params{"level": "info"}},
+		{name: "content with mentions", mentions: []string{"here"}},
+		{name: "embed with level", params: types.Params{"level": "info", "title": "Updates"}},
+	}
+
+	for _, send := range sends {
+		service := newTestService(b, acceptingClient{})
+		service.SetLogger(log.New(io.Discard, "", 0))
+		service.Config.Mentions = send.mentions
+
+		b.Run(send.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				if err := service.SendContext(context.Background(), message, &send.params); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
