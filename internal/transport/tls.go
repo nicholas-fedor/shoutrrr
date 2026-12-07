@@ -29,7 +29,7 @@ func TLSConfig(serverName string) *tls.Config {
 //   - *tls.Config: new settings that are not shared with other callers.
 func InsecureTLSConfig(serverName string) *tls.Config {
 	config := TLSConfig(serverName)
-	config.InsecureSkipVerify = true
+	config.InsecureSkipVerify = true // #nosec G402 -- Skipping verification is what the caller asked for.
 
 	return config
 }

@@ -283,7 +283,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		ctx,
 		&paho.Publish{
 			Topic:   config.Topic,
-			QoS:     byte(config.QoS), //nolint:gosec // QoS validated to 0-2
+			QoS:     byte(config.QoS), // #nosec G115 -- The config check keeps QoS between 0 and 2.
 			Retain:  config.Retained,
 			Payload: []byte(message),
 		},
