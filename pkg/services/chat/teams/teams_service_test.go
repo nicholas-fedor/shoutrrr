@@ -390,7 +390,8 @@ func TestServiceSendRedactsTransportError(t *testing.T) {
 // TestServiceSendRequest verifies the request that Send posts.
 //
 // It checks the method, the URL, the content type, and the Adaptive Card
-// payload built from the message, title, and color, with blank lines dropped.
+// payload built from the message, title, and color, with one TextBlock for
+// each line with text.
 func TestServiceSendRequest(t *testing.T) {
 	t.Parallel()
 
@@ -411,6 +412,14 @@ func TestServiceSendRequest(t *testing.T) {
 		{
 			name:    "blank lines are dropped",
 			message: "Line 1\n\n   \nLine 2",
+			want: []adaptiveBlock{
+				{Type: "TextBlock", Text: "Line 1", Wrap: true},
+				{Type: "TextBlock", Text: "Line 2", Wrap: true},
+			},
+		},
+		{
+			name:    "CRLF line breaks are left out",
+			message: "Line 1\r\n\r\nLine 2\r\n",
 			want: []adaptiveBlock{
 				{Type: "TextBlock", Text: "Line 1", Wrap: true},
 				{Type: "TextBlock", Text: "Line 2", Wrap: true},

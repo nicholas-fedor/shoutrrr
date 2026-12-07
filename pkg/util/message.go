@@ -2,10 +2,9 @@ package util
 
 import (
 	"math/bits"
-	"strings"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -15,12 +14,6 @@ const ellipsis = " [...]"
 // maxReservedChunkFactor caps the chunks [PartitionMessage] reserves room
 // for, as a multiple of the chunks a text cut only at the chunk size makes.
 const maxReservedChunkFactor = 2
-
-// maxReservedLines is the most lines that [MessageItemsFromLines] reserves
-// item room for before it reads them. Blank lines are counted but make no
-// items, so the cap keeps a message of mostly line breaks from reserving
-// about 80 bytes for each of them.
-const maxReservedLines = 1024
 
 // Rune counting finds runes by their UTF-8 continuation bytes, which have the
 // bit pattern 10xxxxxx.
@@ -186,13 +179,11 @@ func TitledMessage(title, message string) string {
 }
 
 // MessageItemsFromLines creates a MessageItem for each line of
-// newline-separated text, in order.
-//
-// The "\r" that a CRLF line break leaves at the end of a line is dropped.
-// Blank lines and lines of only whitespace are skipped. Lines longer than
-// maxLength runes are truncated with an ellipsis, as [Ellipsis] truncates
-// them, and a line whose truncated text holds only whitespace, as every line
-// does for a maxLength below 1, is skipped too.
+// newline-separated text that holds more than whitespace, in order. An item
+// drops a line's trailing "\r", such as the one a CRLF line break leaves.
+// Lines longer than maxLength runes are truncated with an ellipsis, as
+// [Ellipsis] truncates them. A line whose truncated text holds only whitespace
+// is skipped, as every line is for a maxLength below 1.
 //
 // Parameters:
 //   - plain: the input text containing newline-separated lines.
@@ -201,19 +192,14 @@ func TitledMessage(title, message string) string {
 // Returns:
 //   - []types.MessageItem: an item for each line with text.
 func MessageItemsFromLines(plain string, maxLength int) []types.MessageItem {
-	items := make([]types.MessageItem, 0, min(strings.Count(plain, "\n")+1, maxReservedLines))
+	items := make([]types.MessageItem, 0, msgtext.LineCapacity(plain))
 
-	for line := range strings.SplitSeq(plain, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if isBlank(line) {
-			continue
-		}
-
-		// A cut can leave text of only whitespace, as every cut does for a
-		// limit below 1. A blank line is skipped before the cut, since its cut
-		// text could end in the ellipsis.
+	// The lines skip blank text before the cut, since a blank line's cut text
+	// could end in the ellipsis. A cut can still leave text of only
+	// whitespace, as every cut does for a limit below 1.
+	for line := range msgtext.Lines(plain) {
 		if len(line) > maxLength {
-			if line = Ellipsis(line, maxLength); isBlank(line) {
+			if line = Ellipsis(line, maxLength); msgtext.IsBlank(line) {
 				continue
 			}
 		}
@@ -236,36 +222,12 @@ func MessageItemsFromLines(plain string, maxLength int) []types.MessageItem {
 //   - []types.MessageItem: items, with the new item when text holds more than
 //     whitespace.
 func appendText(items []types.MessageItem, text string) []types.MessageItem {
-	if isBlank(text) {
+	if msgtext.IsBlank(text) {
 		return items
 	}
 
 	//nolint:exhaustruct_v5 // MessageItem only requires Text field for this use case
 	return append(items, types.MessageItem{Text: text})
-}
-
-// isBlank reports whether line holds only whitespace, as [strings.TrimSpace]
-// defines it. It checks ASCII bytes directly and stops at the first byte that
-// is not whitespace, so a line of non-ASCII text costs a third of what
-// [strings.TrimSpace] costs, which trims both ends.
-//
-// Parameters:
-//   - line: the line to check.
-//
-// Returns:
-//   - bool: true when line is empty or holds only whitespace.
-func isBlank(line string) bool {
-	for i := range len(line) {
-		switch c := line[i]; {
-		case c == ' ', c == '\t', c == '\n', c == '\v', c == '\f', c == '\r':
-		case c < utf8.RuneSelf:
-			return false
-		default:
-			return strings.TrimLeftFunc(line[i:], unicode.IsSpace) == ""
-		}
-	}
-
-	return true
 }
 
 // countRunes returns the number of runes in text. It counts the bytes that

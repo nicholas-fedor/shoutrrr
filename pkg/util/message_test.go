@@ -167,9 +167,9 @@ func TestEllipsis(t *testing.T) {
 	}
 }
 
-// TestMessageItemsFromLines verifies the item text of each line with text,
-// that long lines are truncated with the ellipsis, and that a line whose
-// truncated text is blank makes no item.
+// TestMessageItemsFromLines verifies the item text of each line with text.
+// Blank lines make no item. Long lines are truncated with the ellipsis, and a
+// line whose truncated text is blank makes no item either.
 func TestMessageItemsFromLines(t *testing.T) {
 	t.Parallel()
 
@@ -183,12 +183,10 @@ func TestMessageItemsFromLines(t *testing.T) {
 		{name: "single line", plain: "Hello World", maxLength: 100, want: []string{"Hello World"}},
 		{name: "several lines", plain: "a\nb\nc\nd", maxLength: 100, want: []string{"a", "b", "c", "d"}},
 		{name: "long line truncated", plain: strings.Repeat("A", 50), maxLength: 20, want: []string{strings.Repeat("A", 14) + " [...]"}},
-		{name: "empty lines skipped", plain: "a\n\n\nb\n\nc", maxLength: 100, want: []string{"a", "b", "c"}},
-		{name: "lines of only whitespace skipped", plain: "a\r\n\r\n \t\nb", maxLength: 100, want: []string{"a", "b"}},
+		{name: "blank and CRLF lines skipped", plain: "a\r\n\r\n \t\nb", maxLength: 100, want: []string{"a", "b"}},
 		{name: "zero limit", plain: "a\nb", maxLength: 0, want: []string{}},
 		{name: "truncated text of only whitespace", plain: "   abc\nxyz", maxLength: 3, want: []string{"xyz"}},
 		{name: "long line of only whitespace", plain: strings.Repeat(" ", 30) + "\na", maxLength: 20, want: []string{"a"}},
-		{name: "multi-byte lines kept intact", plain: "世界\nこんにちは\n안녕", maxLength: 100, want: []string{"世界", "こんにちは", "안녕"}},
 	}
 
 	for _, tt := range tests {
@@ -197,22 +195,6 @@ func TestMessageItemsFromLines(t *testing.T) {
 
 			assert.Equal(t, tt.want, itemTexts(MessageItemsFromLines(tt.plain, tt.maxLength)))
 		})
-	}
-}
-
-// TestIsBlank verifies that isBlank matches [strings.TrimSpace] for lines of
-// only whitespace, ASCII or not, and for lines with other characters.
-func TestIsBlank(t *testing.T) {
-	t.Parallel()
-
-	for _, line := range []string{"", " ", "\t\r\n\v\f", "\u00a0", " \u3000\u0085"} {
-		assert.True(t, isBlank(line), "%q", line)
-		assert.Empty(t, strings.TrimSpace(line), "%q", line)
-	}
-
-	for _, line := range []string{"a", "  a", "\u3000x", "\u4e16\u754c", " \xff"} {
-		assert.False(t, isBlank(line), "%q", line)
-		assert.NotEmpty(t, strings.TrimSpace(line), "%q", line)
 	}
 }
 
