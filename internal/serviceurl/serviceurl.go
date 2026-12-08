@@ -3,7 +3,6 @@ package serviceurl
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -11,10 +10,21 @@ import (
 	"unicode/utf8"
 )
 
-// maxPort is the highest TCP port number.
-const maxPort = 65535
+// Limits and formats of a URL host.
+const (
+	// maxPort is the highest TCP port number.
+	maxPort = 65535
+	// decimalBase is the base a URL writes its port number in.
+	decimalBase = 10
+	// hostBufferSize is the stack room for writing a URL host.
+	//
+	// It holds a DNS name of 253 bytes and a port of up to six bytes with its
+	// colon, rounded up to a multiple of 8 bytes. A longer URL host is written
+	// on the heap.
+	hostBufferSize = 264
+)
 
-// Errors for a URL whose authority, path, or query does not parse, or for a
+// Errors for a URL whose host, path, or query does not parse, or for a
 // value that does not fit its part of a URL.
 var (
 	// ErrInvalidHost indicates a URL host that is not a hostname, an IPv4
@@ -68,7 +78,7 @@ func Userinfo(user, password string) *url.Userinfo {
 	return nil
 }
 
-// SplitHost splits the authority of serviceURL into its hostname and port.
+// SplitHost splits the Host of serviceURL into its hostname and port.
 //
 // An IPv6 address must be enclosed in brackets, which the returned hostname
 // leaves out, and brackets may enclose only an IPv6 address, as [url.Parse]
@@ -90,7 +100,7 @@ func Userinfo(user, password string) *url.Userinfo {
 //     around anything but an IPv6 address. An error wrapping [ErrInvalidPort]
 //     for a port that is not a number from 1 to 65535.
 func SplitHost(serviceURL *url.URL) (host, port string, err error) { //nolint:nonamedreturns // Same-type returns need names.
-	host, port, err = splitAuthority(serviceURL.Host)
+	host, port, err = splitURLHost(serviceURL.Host)
 	if err != nil {
 		return "", "", err
 	}
@@ -102,7 +112,7 @@ func SplitHost(serviceURL *url.URL) (host, port string, err error) { //nolint:no
 	return host, port, nil
 }
 
-// SplitHostPortNumber splits the authority of serviceURL into its hostname and
+// SplitHostPortNumber splits the Host of serviceURL into its hostname and
 // port number, reading it as [SplitHost] does.
 //
 // Parameters:
@@ -111,9 +121,9 @@ func SplitHost(serviceURL *url.URL) (host, port string, err error) { //nolint:no
 // Returns:
 //   - string: the hostname, without brackets, or "" when the URL has none.
 //   - uint16: the port, or 0 when the URL has none.
-//   - error: the error [SplitHost] returns for the authority.
+//   - error: the error [SplitHost] returns for the Host.
 func SplitHostPortNumber(serviceURL *url.URL) (string, uint16, error) {
-	host, port, err := splitAuthority(serviceURL.Host)
+	host, port, err := splitURLHost(serviceURL.Host)
 	if err != nil {
 		return "", 0, err
 	}
@@ -141,7 +151,7 @@ func ParsePort(port string) (uint16, error) {
 		return 0, nil
 	}
 
-	number, err := strconv.ParseUint(port, 10, 16)
+	number, err := strconv.ParseUint(port, decimalBase, 16)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %q must be 1 to 65535", ErrInvalidPort, port)
 	}
@@ -312,7 +322,7 @@ func ValidatePathSegments(path string) error {
 	return nil
 }
 
-// JoinHost writes host and port as a URL authority.
+// JoinHost writes host and port as the Host of a URL.
 //
 // An IPv6 host is enclosed in brackets whether or not a port follows it, so
 // [SplitHost] reads the same host and port back.
@@ -322,17 +332,21 @@ func ValidatePathSegments(path string) error {
 //   - port: the decimal port, or "" for none.
 //
 // Returns:
-//   - string: the authority, such as example.com:8080 or [::1].
+//   - string: the URL host, such as example.com:8080 or [::1].
 func JoinHost(host, port string) string {
+	if port == "" && !strings.Contains(host, ":") {
+		return host
+	}
+
+	var buffer [hostBufferSize]byte
+
+	urlHost := appendHost(buffer[:0], host)
 	if port != "" {
-		return net.JoinHostPort(host, port)
+		urlHost = append(urlHost, ':')
+		urlHost = append(urlHost, port...)
 	}
 
-	if strings.Contains(host, ":") {
-		return "[" + host + "]"
-	}
-
-	return host
+	return string(urlHost)
 }
 
 // ValidateHostName checks a hostname that a config keeps apart from its port.
@@ -362,7 +376,7 @@ func ValidateHostName(host string) error {
 	return err
 }
 
-// JoinHostPortNumber writes host and a port number as a URL authority, as
+// JoinHostPortNumber writes host and a port number as the Host of a URL, as
 // [JoinHost] does.
 //
 // Port 0 stands for no port, so a config without one writes a URL that reads
@@ -373,13 +387,18 @@ func ValidateHostName(host string) error {
 //   - port: the port, or 0 for none.
 //
 // Returns:
-//   - string: the authority, such as example.com:8080 or [::1].
+//   - string: the URL host, such as example.com:8080 or [::1].
 func JoinHostPortNumber(host string, port int) string {
 	if port == 0 {
 		return JoinHost(host, "")
 	}
 
-	return JoinHost(host, strconv.Itoa(port))
+	var buffer [hostBufferSize]byte
+
+	urlHost := append(appendHost(buffer[:0], host), ':')
+	urlHost = strconv.AppendInt(urlHost, int64(port), decimalBase)
+
+	return string(urlHost)
 }
 
 // ParseQuery parses the query of serviceURL.
@@ -403,18 +422,18 @@ func ParseQuery(serviceURL *url.URL) (url.Values, error) {
 	return query, nil
 }
 
-// splitAuthority splits a URL authority into its hostname and port text, as
+// splitURLHost splits the Host of a URL into its hostname and port text, as
 // [SplitHost] describes, without reading the port as a number.
 //
 // Parameters:
-//   - authority: the URL's Host.
+//   - urlHost: the URL's Host.
 //
 // Returns:
 //   - host: the hostname, without brackets.
 //   - port: the text after the port colon, or "".
 //   - err: [ErrInvalidHost] for a host that [SplitHost] rejects.
-func splitAuthority(authority string) (host, port string, err error) { //nolint:nonamedreturns // Same-type returns need names.
-	if rest, bracketed := strings.CutPrefix(authority, "["); bracketed {
+func splitURLHost(urlHost string) (host, port string, err error) { //nolint:nonamedreturns // Same-type returns need names.
+	if rest, bracketed := strings.CutPrefix(urlHost, "["); bracketed {
 		var found bool
 		if host, rest, found = strings.Cut(rest, "]"); !found {
 			return "", "", ErrInvalidHost
@@ -436,8 +455,8 @@ func splitAuthority(authority string) (host, port string, err error) { //nolint:
 	}
 
 	// An unbracketed host holds no colon, so a colon in the port means the
-	// authority has more than one.
-	host, port, _ = strings.Cut(authority, ":")
+	// URL host has more than one.
+	host, port, _ = strings.Cut(urlHost, ":")
 	if strings.Contains(port, ":") {
 		return "", "", ErrInvalidHost
 	}
@@ -449,6 +468,27 @@ func splitAuthority(authority string) (host, port string, err error) { //nolint:
 	}
 
 	return host, port, nil
+}
+
+// appendHost appends host to a URL host being written, in brackets when it
+// holds a colon. Only an IPv6 address holds one, and the brackets keep its
+// colons apart from the port's.
+//
+// Parameters:
+//   - urlHost: the URL host written so far.
+//   - host: the hostname or IP address, without brackets.
+//
+// Returns:
+//   - []byte: the URL host with host appended.
+func appendHost(urlHost []byte, host string) []byte {
+	if !strings.Contains(host, ":") {
+		return append(urlHost, host...)
+	}
+
+	urlHost = append(urlHost, '[')
+	urlHost = append(urlHost, host...)
+
+	return append(urlHost, ']')
 }
 
 // isIPv6 reports whether host is an IPv6 address, with an optional zone, that
