@@ -234,6 +234,11 @@ func TestConfigGetURL(t *testing.T) {
 			want:   "signal://user@localhost:8080/" + testSource + "/" + testRecipient,
 		},
 		{
+			name:   "password without a user",
+			rawURL: "signal://:pass@localhost:8080/" + testSource + "/" + testRecipient,
+			want:   "signal://:pass@localhost:8080/" + testSource + "/" + testRecipient,
+		},
+		{
 			name:   "IPv6 host",
 			rawURL: "signal://[::1]:9999/" + testSource + "/" + testRecipient,
 			want:   "signal://[::1]:9999/" + testSource + "/" + testRecipient,

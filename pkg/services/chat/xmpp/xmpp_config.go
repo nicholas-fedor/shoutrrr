@@ -128,18 +128,13 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 		scheme = Scheme
 	}
 
-	result := &url.URL{
+	return &url.URL{
 		Scheme:     scheme,
+		User:       serviceurl.Userinfo(c.User, c.Password),
 		Host:       serviceurl.JoinHostPortNumber(c.Host, int(c.Port)),
 		ForceQuery: true,
 		RawQuery:   format.BuildQuery(resolver),
 	}
-
-	if c.User != "" {
-		result.User = serviceurl.Userinfo(c.User, c.Password)
-	}
-
-	return result
 }
 
 // hostAddress returns the address of the host itself, at its port or, when

@@ -336,6 +336,7 @@ func TestConfigGetURL(t *testing.T) {
 	}{
 		{name: "defaults", config: defaultConfig(func(*Config) {}), wantQuery: url.Values{}},
 		{name: "username only", config: defaultConfig(func(c *Config) { c.Username = "user" }), wantUser: "user", wantQuery: url.Values{}},
+		{name: "password only", config: defaultConfig(func(c *Config) { c.Password = "secret" }), wantUser: ":secret", wantQuery: url.Values{}},
 		{
 			name: "every setting",
 			config: defaultConfig(func(c *Config) {

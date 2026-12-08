@@ -115,19 +115,14 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 
 	// A config built in code without a port writes none, so its URL reads
 	// back with the default port.
-	result := &url.URL{
+	return &url.URL{
 		Scheme:   Scheme,
+		User:     serviceurl.Userinfo(c.User, c.Password),
 		Host:     serviceurl.JoinHostPortNumber(c.Host, c.Port),
 		Path:     path,
 		RawPath:  rawPath,
 		RawQuery: query.Encode(),
 	}
-
-	if c.User != "" {
-		result.User = serviceurl.Userinfo(c.User, c.Password)
-	}
-
-	return result
 }
 
 // parseAuth extracts user and password from the URL.

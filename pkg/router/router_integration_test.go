@@ -274,7 +274,7 @@ const (
 	// reading its URL fails without a request or dial.
 	checkCheckedConfig = "checked_config"
 	// checkSendLikeReadBack verifies that a send with a config whose URL reads
-	// back reaches the endpoints that the read-back config reaches.
+	// back does what a send with the read-back config does.
 	checkSendLikeReadBack = "send_like_read_back"
 	// checkPathSegments verifies that a config value stays in its segments of
 	// each request path, whatever slashes, dots, or URL delimiters it holds.
@@ -351,7 +351,7 @@ const (
 	failConflictAccepted                        // a URL with one config key in two spellings was accepted
 	failUnknownParamAccepted                    // a send with an unknown param did not fail as an unknown config key
 	failUncheckedConfig                         // a send with an invalid config succeeded or made a request or dial
-	failReadBackDiffers                         // a send reached other endpoints than the config read back from its URL
+	failReadBackDiffers                         // a send did not do what a send with the config read back from its URL does
 	failPathSegmentLeft                         // a config value left its segment of a request path
 	failEmptyElementKept                        // a list with an empty element read back or sent unlike the list without it
 	failRedirectAccepted                        // a send answered with a redirect status succeeded
@@ -2159,10 +2159,8 @@ func runExplicitDefaults(t *testing.T, fx *fixture) failure {
 
 			if !same {
 				return fail(failExplicitDefaultLost,
-					"at the %s level, %s made %q to %q (%d requests) and returned %v, "+
-						"but %s, the URL its config writes, made %q to %q (%d requests) and %v",
-					level, explicitURL, want.sent, want.endpoints, want.requests, want.err,
-					readBackURL, got.sent, got.endpoints, got.requests, got.err)
+					"at the %s level, %s %s, but %s, the URL its config writes, %s",
+					level, explicitURL, &want, readBackURL, &got)
 			}
 		}
 	}
@@ -2182,8 +2180,7 @@ func runExplicitDefaults(t *testing.T, fx *fixture) failure {
 //     config.
 //
 // Returns:
-//   - variantSend: what the send did, with the addresses it dialed but not
-//     how often.
+//   - variantSend: what the send did.
 //   - failure: a failInit or failPanic failure, or none.
 func sendLevel(
 	t *testing.T,
@@ -2218,10 +2215,6 @@ func sendLevel(
 		params.SetLevel(level)
 
 		send, result = env.sendRecorded(service, &params)
-
-		// A service that redials a refused broker until the deadline dials a
-		// varying number of times, so only the addresses it dials count.
-		send.dials = 0
 	})
 
 	return send, result
@@ -2267,10 +2260,8 @@ func runConfigOnlyService(t *testing.T, fx *fixture) failure {
 
 		if !same {
 			return fail(failConfigOnlyDiffers,
-				"at the %s level, the service built with only its config made %q to %q (%d requests) and returned %v, "+
-					"but the initialized service made %q to %q (%d requests) and %v",
-				level, got.sent, got.endpoints, got.requests, got.err,
-				want.sent, want.endpoints, want.requests, want.err)
+				"at the %s level, the service built with only its config %s, but the initialized service %s",
+				level, &got, &want)
 		}
 	}
 
@@ -2318,9 +2309,9 @@ func runCheckedConfig(t *testing.T, fx *fixture) failure {
 // runSendLikeReadBack verifies that a send treats a config as reading its own
 // URL would. It uses the same configs as the checked_config check.
 // When reading such a config's URL back succeeds, a send with the config must
-// make requests and dials to the same endpoints as a send with the config read
-// back. A default that reading a URL applies, such as a host or port, then
-// applies to a config built in code too.
+// do what a send with the config read back does, as [sameSends] judges it. A
+// default that reading a URL applies, such as a host or port, then applies to
+// a config built in code too.
 func runSendLikeReadBack(t *testing.T, fx *fixture) failure {
 	t.Helper()
 
@@ -2344,10 +2335,17 @@ func runSendLikeReadBack(t *testing.T, fx *fixture) failure {
 			return result
 		}
 
-		if !slices.Equal(send.endpoints, readBack.endpoints) {
+		same, result := sameSends(t, &send, &readBack, func() (variantSend, failure) {
+			return sendVariant(t, fx, variant.readBack)
+		})
+		if result.kind != failNone {
+			return result
+		}
+
+		if !same {
 			return fail(failReadBackDiffers,
-				"a send with %s reached %q, but the config read back from its URL reaches %q",
-				variant.name, send.endpoints, readBack.endpoints)
+				"a send with %s %s, but a send with the config read back from its URL %s",
+				variant.name, &send, &readBack)
 		}
 	}
 
@@ -2697,7 +2695,7 @@ func runEmptyListElements(t *testing.T, fx *fixture) failure {
 //
 // Reading the variant's URL back must give the result of reading the
 // baseline's URL back. A send with the variant must send as a send with the
-// baseline does, as [sameSends] judges it.
+// baseline does, as [sameSends] judges it. It must also dial as often.
 //
 // Parameters:
 //   - t: the test.
@@ -2735,20 +2733,33 @@ func compareEmptyElement(t *testing.T, fx *fixture, baseline, variant *configVar
 		return result
 	}
 
-	if !same {
+	// An empty element must not open another connection to the same address.
+	// No service with a list field redials a refused broker a varying number
+	// of times, so the counts are stable here.
+	if !same || got.dials != want.dials {
 		return fail(failEmptyElementKept,
-			"a send with %s made %q to %q (%d requests, %d dials) and returned %v, but %s made %q to %q (%d requests, %d dials) and %v",
-			variant.name, got.sent, got.endpoints, got.requests, got.dials, got.err,
-			baseline.name, want.sent, want.endpoints, want.requests, want.dials, want.err)
+			"a send with %s %s after %d dials, but a send with %s %s after %d dials",
+			variant.name, &got, got.dials, baseline.name, &want, want.dials)
 	}
 
 	return failure{}
 }
 
+// String describes what a send did, for a failure message.
+//
+// Returns:
+//   - string: the requests and endpoints of the send, how many requests it
+//     made, and its error.
+func (s *variantSend) String() string {
+	return fmt.Sprintf("made %q to %q (%d requests) and returned %v", s.sent, s.endpoints, s.requests, s.err)
+}
+
 // sameSends reports whether a send did what a reference send did.
 //
-// The send must make as many requests and dials as the reference, counting
-// requests outside the injected client. Its requests must have the same
+// The send must make as many requests as the reference, counting requests
+// outside the injected client. It must dial the same addresses. How often it
+// dials may differ, since a service that redials a refused broker until the
+// deadline dials a varying number of times. Its requests must have the same
 // headers, bodies, and endpoints. Its error must match too. When only the
 // requests differ, again sends the reference once more. A word that differs
 // between the two reference sends may then hold anything in got. A random
@@ -2770,7 +2781,7 @@ func sameSends(t *testing.T, got, want *variantSend, again func() (variantSend, 
 		return false, failure{}
 	}
 
-	if got.requests != want.requests || got.dials != want.dials {
+	if got.requests != want.requests {
 		return false, failure{}
 	}
 
@@ -2867,11 +2878,12 @@ func (v *configVariant) readBackText() string {
 	return v.readBack.GetURL().String()
 }
 
-// readOwnURL reads the variant's own URL into a copy of its config.
+// readOwnURL reads the variant's own URL back into a new config.
 //
-// The URL is written as text and parsed again first, as a user stores it, so a
-// URL whose text reads back differently fails as it would for the user. It
-// records the copy in readBack, or the error in readBackErr.
+// The URL is written as text and located through a router, as a user stores
+// and reads it. The config read back then starts from a new service rather
+// than from the variant's own values, so a field the URL leaves out is missing
+// from it. It records that config in readBack, or the error in readBackErr.
 //
 // Parameters:
 //   - t: the test.
@@ -2881,17 +2893,17 @@ func (v *configVariant) readBackText() string {
 func (v *configVariant) readOwnURL(t *testing.T) failure {
 	t.Helper()
 
-	readBack := cloneConfig(t, v.config)
+	var readBack types.ServiceConfig
 
 	panicMsg := recovering(func() {
-		written, err := url.Parse(readBack.GetURL().String())
+		service, err := locateDefault(t, v.config.GetURL().String(), log.New(io.Discard, "", 0))
 		if err != nil {
 			v.readBackErr = err
 
 			return
 		}
 
-		v.readBackErr = readBack.SetURL(written)
+		readBack = format.GetServiceConfig(service)
 	})
 	if panicMsg != "" {
 		return fail(failPanic, "reading back %s %s", v.name, panicMsg)
@@ -3441,7 +3453,7 @@ func enumVariants(t *testing.T, config types.ServiceConfig) []configVariant {
 // sample text when it has no mapping. The config read back from such a copy's
 // URL holds the value in the replacement, so a send that ignores the
 // deprecated field fails the send_like_read_back check when the replacement
-// changes what the send reaches.
+// changes what the send does.
 //
 // Parameters:
 //   - t: the test.
