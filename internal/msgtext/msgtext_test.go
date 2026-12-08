@@ -53,6 +53,98 @@ func TestLinesStops(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, got)
 }
 
+// TestLinesN verifies that LinesN yields the lines Lines yields up to its
+// limit. A text with more lines than the limit ends with the rest of the text
+// as written, without trailing whitespace.
+func TestLinesN(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		text  string
+		limit int
+		want  []string
+	}{
+		{name: "limit of 0", text: "a\nb", limit: 0, want: nil},
+		{name: "fewer lines than the limit", text: "a\r\n\r\nb\r\n", limit: 3, want: []string{"a", "b"}},
+		{name: "as many lines as the limit", text: "a\nb\nc \t\r\n\n", limit: 3, want: []string{"a", "b", "c \t"}},
+		{
+			name:  "rest as written",
+			text:  "a\r\n \r\n  b\r\n\r\nc\r\n\n",
+			limit: 2,
+			want:  []string{"a", "  b\r\n\r\nc"},
+		},
+		{name: "limit of 1", text: "\n a\nb ", limit: 1, want: []string{" a\nb"}},
+		{name: "only blank lines", text: "\n \r\n", limit: 2, want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, slices.Collect(LinesN(tt.text, tt.limit)))
+		})
+	}
+}
+
+// TestLinesNStops verifies that LinesN stops yielding when the loop over it
+// breaks.
+func TestLinesNStops(t *testing.T) {
+	t.Parallel()
+
+	var got []string
+
+	for line := range LinesN("a\nb\nc", 3) {
+		got = append(got, line)
+		if line == "a" {
+			break
+		}
+	}
+
+	assert.Equal(t, []string{"a"}, got)
+}
+
+// TestNextLine verifies that nextLine finds the first line with text. It
+// returns the text from that line on, the line without a trailing carriage
+// return, and the text after its line break.
+func TestNextLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		text     string
+		wantFrom string
+		wantLine string
+		wantRest string
+		wantOK   bool
+	}{
+		{name: "empty text", text: ""},
+		{name: "only blank lines", text: "\n \r\n\t"},
+		{name: "one line", text: "a", wantFrom: "a", wantLine: "a", wantOK: true},
+		{
+			name:     "blank lines skipped",
+			text:     "\r\n \na\r\n\r\nb",
+			wantFrom: "a\r\n\r\nb",
+			wantLine: "a",
+			wantRest: "\r\nb",
+			wantOK:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			from, line, rest, ok := nextLine(tt.text)
+
+			assert.Equal(t, tt.wantFrom, from)
+			assert.Equal(t, tt.wantLine, line)
+			assert.Equal(t, tt.wantRest, rest)
+			assert.Equal(t, tt.wantOK, ok)
+		})
+	}
+}
+
 // TestLineCapacity verifies that LineCapacity counts every line, blank ones included,
 // up to 1024.
 func TestLineCapacity(t *testing.T) {
