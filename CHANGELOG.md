@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep a password without a username in the config url by @nicholas-fedor in [#2473](https://github.com/nicholas-fedor/shoutrrr/pull/2473)
 - Leave out blank lines and CRLF carriage returns by @nicholas-fedor in [#2467](https://github.com/nicholas-fedor/shoutrrr/pull/2467)
 
 ### Performance
