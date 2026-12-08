@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Leave out blank lines and CRLF carriage returns by @nicholas-fedor in [#2467](https://github.com/nicholas-fedor/shoutrrr/pull/2467)
+
 ### Performance
 
 - Decide a plain send's content form once by @nicholas-fedor in [#2465](https://github.com/nicholas-fedor/shoutrrr/pull/2465)
