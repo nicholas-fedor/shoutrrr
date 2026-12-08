@@ -34,20 +34,20 @@ func BenchmarkValidateHostName(b *testing.B) {
 	}
 }
 
-// BenchmarkSplitHost measures splitting a URL authority into its hostname
+// BenchmarkSplitHost measures splitting the Host of a URL into its hostname
 // and port, as each send of a service that keeps them together does.
 func BenchmarkSplitHost(b *testing.B) {
-	// authorities lists a hostname with a port and a hostname alone.
-	authorities := []struct {
-		name      string
-		authority string
+	// hosts lists a hostname with a port and a hostname alone.
+	hosts := []struct {
+		name    string
+		urlHost string
 	}{
-		{name: "hostname port", authority: "ntfy.example.com:8443"},
-		{name: "hostname", authority: "ntfy.example.com"},
+		{name: "hostname port", urlHost: "ntfy.example.com:8443"},
+		{name: "hostname", urlHost: "ntfy.example.com"},
 	}
 
-	for _, tc := range authorities {
-		serviceURL := &url.URL{Host: tc.authority}
+	for _, tc := range hosts {
+		serviceURL := &url.URL{Host: tc.urlHost}
 
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()
@@ -56,6 +56,30 @@ func BenchmarkSplitHost(b *testing.B) {
 				if _, _, err := SplitHost(serviceURL); err != nil {
 					b.Fatal(err)
 				}
+			}
+		})
+	}
+}
+
+// BenchmarkJoinHostPortNumber measures writing a host and a port number as a
+// URL host, as services do for their request URLs on every send.
+func BenchmarkJoinHostPortNumber(b *testing.B) {
+	// hosts lists a hostname and an IPv6 address, each with a port.
+	hosts := []struct {
+		name string
+		host string
+		port int
+	}{
+		{name: "hostname port", host: "api.example.com", port: 8080},
+		{name: "ipv6 port", host: "2001:db8::1", port: 443},
+	}
+
+	for _, tc := range hosts {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				JoinHostPortNumber(tc.host, tc.port)
 			}
 		})
 	}

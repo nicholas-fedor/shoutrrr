@@ -2,11 +2,16 @@ package serviceurl
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// hostSink keeps the result of a measured call, so the compiler cannot
+// drop the call.
+var hostSink string
 
 // TestUserinfo verifies that Userinfo keeps a user and a password, writes no
 // password when it is empty, and gives no user info for an empty user and
@@ -100,7 +105,7 @@ func TestUserinfo(t *testing.T) {
 }
 
 // TestSplitHost verifies that SplitHost returns the hostname without
-// brackets and the port of a URL's authority.
+// brackets and the port of a URL's Host.
 //
 // It rejects an unbracketed host with several colons and a port that is not a
 // number, which url.Parse either splits at the wrong colon or only lets through
@@ -109,7 +114,7 @@ func TestUserinfo(t *testing.T) {
 func TestSplitHost(t *testing.T) {
 	t.Parallel()
 
-	// tests lists URL authorities with the hostname and port, or error,
+	// tests lists URL hosts with the hostname and port, or error,
 	// SplitHost should return.
 	tests := []struct {
 		wantErr  error
@@ -203,7 +208,7 @@ func TestSplitHostEscapedZone(t *testing.T) {
 	}
 }
 
-// TestSplitHostPortNumber verifies that SplitHostPortNumber reads a URL's authority
+// TestSplitHostPortNumber verifies that SplitHostPortNumber reads a URL's Host
 // as SplitHost does, with the port as a number.
 //
 // A URL without a port gives port 0, and a host or port that SplitHost
@@ -211,7 +216,7 @@ func TestSplitHostEscapedZone(t *testing.T) {
 func TestSplitHostPortNumber(t *testing.T) {
 	t.Parallel()
 
-	// tests lists URL authorities with the hostname and port, or error,
+	// tests lists URL hosts with the hostname and port, or error,
 	// SplitHostPortNumber should return.
 	tests := []struct {
 		wantErr  error
@@ -279,16 +284,41 @@ func TestValidatePort(t *testing.T) {
 }
 
 // TestJoinHostPortNumber verifies that a port number follows the host and that
-// port 0 writes the host alone.
+// port 0 writes the host alone. An IPv6 host keeps its brackets with or
+// without a port.
 //
-// An IPv6 host keeps its brackets with or without a port.
-func TestJoinHostPortNumber(t *testing.T) {
-	t.Parallel()
+// Each URL host must allocate only the string it returns, and a host that
+// needs nothing added must not allocate at all. A host longer than the stack
+// buffer also allocates the buffer it is written in.
+func TestJoinHostPortNumber(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	longHost := strings.Repeat("a", hostBufferSize)
 
-	assert.Equal(t, "example.com:8080", JoinHostPortNumber("example.com", 8080))
-	assert.Equal(t, "example.com", JoinHostPortNumber("example.com", 0))
-	assert.Equal(t, "[::1]:443", JoinHostPortNumber("::1", 443))
-	assert.Equal(t, "[::1]", JoinHostPortNumber("::1", 0))
+	// tests lists hosts and ports with the URL host each writes and the
+	// allocations it may make.
+	tests := []struct {
+		name   string
+		host   string
+		want   string
+		port   int
+		allocs float64
+	}{
+		{name: "hostname and port", host: "example.com", port: 8080, want: "example.com:8080", allocs: 1},
+		{name: "one-digit port", host: "example.com", port: 1, want: "example.com:1", allocs: 1},
+		{name: "highest port", host: "example.com", port: 65535, want: "example.com:65535", allocs: 1},
+		{name: "hostname alone", host: "example.com", port: 0, want: "example.com", allocs: 0},
+		{name: "IPv6 and port", host: "::1", port: 443, want: "[::1]:443", allocs: 1},
+		{name: "IPv6 alone", host: "::1", port: 0, want: "[::1]", allocs: 1},
+		{name: "host longer than the buffer", host: longHost, port: 443, want: longHost + ":443", allocs: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, JoinHostPortNumber(tt.host, tt.port))
+
+			allocs := testing.AllocsPerRun(100, func() { hostSink = JoinHostPortNumber(tt.host, tt.port) })
+			assert.InDelta(t, tt.allocs, allocs, 0)
+		})
+	}
 }
 
 // TestParsePort verifies that a URL port reads as its number and an empty
@@ -420,32 +450,32 @@ func TestValidateHostToken(t *testing.T) {
 }
 
 // TestJoinHost verifies that JoinHost writes a hostname and optional
-// port as a URL authority, with an IPv6 hostname in brackets whether or not a
-// port follows it, and that SplitHost reads the authority back.
-func TestJoinHost(t *testing.T) {
-	t.Parallel()
-
-	// tests lists hostnames and ports with the authority JoinHost should
-	// write.
+// port as the Host of a URL, with an IPv6 hostname in brackets whether or not a
+// port follows it, and that SplitHost reads it back.
+//
+// Each URL host must allocate only the string it returns, and a host that
+// needs nothing added must not allocate at all.
+func TestJoinHost(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	// tests lists hostnames and ports with the URL host JoinHost should
+	// write and the allocations it may make.
 	tests := []struct {
-		name string
-		host string
-		port string
-		want string
+		name   string
+		host   string
+		port   string
+		want   string
+		allocs float64
 	}{
-		{name: "hostname", host: "example.com", want: "example.com"},
-		{name: "hostname and port", host: "example.com", port: "8080", want: "example.com:8080"},
-		{name: "port only", port: "8080", want: ":8080"},
-		{name: "empty", want: ""},
-		{name: "IPv6", host: "::1", want: "[::1]"},
-		{name: "IPv6 and port", host: "2001:db8::1", port: "8443", want: "[2001:db8::1]:8443"},
-		{name: "IPv6 with a zone", host: "fe80::1%en0", port: "80", want: "[fe80::1%en0]:80"},
+		{name: "hostname", host: "example.com", want: "example.com", allocs: 0},
+		{name: "hostname and port", host: "example.com", port: "8080", want: "example.com:8080", allocs: 1},
+		{name: "port only", port: "8080", want: ":8080", allocs: 1},
+		{name: "empty", want: "", allocs: 0},
+		{name: "IPv6", host: "::1", want: "[::1]", allocs: 1},
+		{name: "IPv6 and port", host: "2001:db8::1", port: "8443", want: "[2001:db8::1]:8443", allocs: 1},
+		{name: "IPv6 with a zone", host: "fe80::1%en0", port: "80", want: "[fe80::1%en0]:80", allocs: 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
 			got := JoinHost(tt.host, tt.port)
 			assert.Equal(t, tt.want, got)
 
@@ -453,6 +483,9 @@ func TestJoinHost(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.host, host)
 			assert.Equal(t, tt.port, port)
+
+			allocs := testing.AllocsPerRun(100, func() { hostSink = JoinHost(tt.host, tt.port) })
+			assert.InDelta(t, tt.allocs, allocs, 0)
 		})
 	}
 }
