@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -151,6 +152,20 @@ func TestQueryStringStopsOnReadError(t *testing.T) {
 	require.ErrorIs(t, dialog.Err(), errReadFailed)
 }
 
+// TestQueryStringColorsAnswerInWriter verifies that the answer's color codes
+// go to the dialog's writer around the read.
+func TestQueryStringColorsAnswerInWriter(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	dialog := NewDialog(strings.NewReader("typed\n"), &out, nil)
+	dialog.answerColor.EnableColor()
+
+	assert.Equal(t, "typed", dialog.QueryString("Enter:", acceptAny, "key"))
+	assert.Equal(t, "Enter: \x1b[97m\x1b[0m", out.String())
+}
+
 // TestDialogWritelnf verifies that Writelnf formats its message and ends it
 // with a line break.
 func TestDialogWritelnf(t *testing.T) {
@@ -178,6 +193,24 @@ func TestDialogWritelnf(t *testing.T) {
 			assert.Equal(t, tt.want, out.String())
 		})
 	}
+}
+
+// TestNewDialogFileWriter verifies that a dialog writes to a file it is given,
+// which it may wrap for a Windows console, and accepts a nil file.
+func TestNewDialogFileWriter(t *testing.T) {
+	t.Parallel()
+
+	file, err := os.CreateTemp(t.TempDir(), "dialog")
+	require.NoError(t, err)
+
+	NewDialog(strings.NewReader(""), file, nil).Writelnf("hello")
+	require.NoError(t, file.Close())
+
+	written, err := os.ReadFile(file.Name())
+	require.NoError(t, err)
+	assert.Equal(t, "hello\n", string(written))
+
+	assert.NotPanics(t, func() { NewDialog(strings.NewReader(""), (*os.File)(nil), nil) })
 }
 
 // TestScanError verifies that a scanner stopped by a read error reports it,
