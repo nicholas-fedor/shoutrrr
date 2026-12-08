@@ -12,10 +12,10 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
@@ -543,7 +543,7 @@ func (s *sendState) finishRequest(reply *createdMessage, mayHaveCreated bool) {
 // Returns:
 //   - []embedBatch: the batches in order, or none for no items.
 func batchItems(items []types.MessageItem, title string, colors [types.MessageLevelCount]uint) []embedBatch {
-	title = util.Ellipsis(title, maxEmbedTitle)
+	title = msgtext.Ellipsis(title, maxEmbedTitle)
 	titleLength := utf8.RuneCountInString(title)
 	all := newEmbedBatch(items, colors)
 
@@ -587,8 +587,8 @@ func batchItems(items []types.MessageItem, title string, colors [types.MessageLe
 //     whitespace.
 func plainItems(plain string, splitLines bool) []types.MessageItem {
 	if splitLines {
-		return util.MessageItemsFromLines(plain, maxEmbedDescription)
+		return msgtext.ItemsFromLines(plain, maxEmbedDescription)
 	}
 
-	return util.PartitionMessage(plain, ChunkSize, MaxSearchRunes)
+	return msgtext.Partition(plain, ChunkSize, MaxSearchRunes)
 }

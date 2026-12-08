@@ -3,7 +3,7 @@ package signal
 import (
 	"strings"
 
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 )
 
 // createPayload builds the JSON payload for POST /v2/send.
@@ -44,7 +44,7 @@ func composeMessage(title, message string, styled bool) string {
 		title = "**" + title + "**"
 	}
 
-	return util.TitledMessage(title, message)
+	return msgtext.Titled(title, message)
 }
 
 // apiRecipients maps URL recipients to REST API recipient strings.

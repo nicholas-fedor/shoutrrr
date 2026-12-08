@@ -21,9 +21,9 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // HTTPClient defines the interface for HTTP operations.
@@ -849,7 +849,7 @@ func quotable(text string) string {
 		return ' '
 	}, text)
 
-	return util.Ellipsis(strings.Join(strings.Fields(printable), " "), maxReasonLength)
+	return msgtext.Ellipsis(strings.Join(strings.Fields(printable), " "), maxReasonLength)
 }
 
 // bodyRetryAfter reads the retry_after of a 429 response body, in seconds

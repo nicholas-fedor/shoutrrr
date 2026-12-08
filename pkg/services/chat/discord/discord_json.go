@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // webhookPayload is the webhook endpoint payload.
@@ -370,7 +370,7 @@ func processEmbedFields(
 //   - error: [ErrEmptyMessage] for text that is empty or only whitespace,
 //     which Discord treats as empty.
 func contentPayload(item *types.MessageItem) (webhookPayload, error) {
-	if strings.TrimSpace(item.Text) == "" {
+	if msgtext.IsBlank(item.Text) {
 		return webhookPayload{}, ErrEmptyMessage
 	}
 
@@ -547,18 +547,18 @@ func newEmbed(
 	author, image, thumbnail, embedFields := processEmbedFields(item.Fields, fields, author)
 
 	if author != nil {
-		author.Name = util.Ellipsis(author.Name, maxAuthorName)
+		author.Name = msgtext.Ellipsis(author.Name, maxAuthorName)
 	}
 
 	embedFields = embedFields[:min(len(embedFields), maxEmbedFields)]
 	for i := range embedFields {
-		embedFields[i].Name = util.Ellipsis(embedFields[i].Name, maxFieldName)
-		embedFields[i].Value = util.Ellipsis(embedFields[i].Value, maxFieldValue)
+		embedFields[i].Name = msgtext.Ellipsis(embedFields[i].Name, maxFieldName)
+		embedFields[i].Value = msgtext.Ellipsis(embedFields[i].Value, maxFieldValue)
 	}
 
 	//nolint:exhaustruct_v5 // Fields are conditionally set below
 	embed := embedItem{
-		Content:   util.Ellipsis(item.Text, maxEmbedDescription),
+		Content:   msgtext.Ellipsis(item.Text, maxEmbedDescription),
 		Color:     color,
 		Author:    author,
 		Image:     image,
@@ -567,7 +567,7 @@ func newEmbed(
 	}
 
 	if item.Level != types.Unknown {
-		parts.footer.Text = util.Ellipsis(item.Level.String(), maxFooterText)
+		parts.footer.Text = msgtext.Ellipsis(item.Level.String(), maxFooterText)
 		embed.Footer = &parts.footer
 	}
 
@@ -649,7 +649,7 @@ func fitEmbed(embed *embedItem, length, budget int) int {
 		keep := count - (length - budget)
 		length -= count - max(keep, 0)
 
-		return util.Ellipsis(text, keep)
+		return msgtext.Ellipsis(text, keep)
 	}
 
 	if length > budget {
