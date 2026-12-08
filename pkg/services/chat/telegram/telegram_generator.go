@@ -73,7 +73,8 @@ var (
 //   - types.ServiceConfig: the Telegram configuration.
 //   - error: an error wrapping [prompt.ErrInputClosed] when no token was read,
 //     [ErrInvalidAPIURL], an error wrapping [format.ErrInvalidBoolValue] for an
-//     invalid skiptlsverify property, a Telegram API error, or
+//     invalid skiptlsverify property, a Telegram API error, an error wrapping
+//     the read error when reading an answer fails while selecting chats, or
 //     [ErrNoChatsSelected].
 func (g *Generator) Generate(
 	_ types.Service,
@@ -241,6 +242,12 @@ func (g *Generator) Generate(
 			"Failed to mark last updates as received: %v",
 			format.ColorizeError(err),
 		)
+	}
+
+	// Input that ends finishes the selection with the chats chosen so far, as
+	// piped answers expect. A failed read fails the generation instead.
+	if readErr := dialog.Err(); readErr != nil && !errors.Is(readErr, prompt.ErrInputClosed) {
+		return &Config{}, fmt.Errorf("selecting chats: %w", readErr)
 	}
 
 	if len(g.chats) < 1 {

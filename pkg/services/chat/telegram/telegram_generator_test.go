@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 
 	"github.com/jarcoal/httpmock"
 	"github.com/mattn/go-colorable"
@@ -101,6 +102,12 @@ func TestGeneratorBuildsURLFromUpdates(t *testing.T) {
 					Chat: &Chat{Type: `private`, ID: 667, Username: `mockUser`},
 				},
 			},
+			{
+				Message: &Message{
+					Text: "hello",
+					Chat: &Chat{Type: `group`, ID: -100, Title: `100% Club`},
+				},
+			},
 		},
 	}))
 
@@ -110,12 +117,13 @@ func TestGeneratorBuildsURLFromUpdates(t *testing.T) {
 
 	require.NoError(t, err, "output:\n%s", output.String())
 	require.NotNil(t, config)
-	assert.Equal(t, `telegram://0:MockToken@telegram?chats=667&preview=No`, config.GetURL().String())
+	assert.Equal(t, `telegram://0:MockToken@telegram?chats=667%2C-100&preview=No`, config.GetURL().String())
 
 	assert.Contains(t, output.String(), `Got a bot chat member update for mockChannel, status was changed from kicked to administrator`)
-	assert.Contains(t, output.String(), `Got 1 chat ID(s) so far. Want to add some more?`)
+	assert.Contains(t, output.String(), `Got 2 chat ID(s) so far. Want to add some more?`)
 	assert.Contains(t, output.String(), `Selected chats:`)
 	assert.Contains(t, output.String(), `667 (private) @mockUser`)
+	assert.Contains(t, output.String(), `Added new chat 100% Club!`)
 }
 
 // TestGeneratorReportsAPIFailures verifies that the generator returns an error
@@ -150,6 +158,59 @@ func TestGeneratorReportsAPIFailures(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.wantStep)
+		})
+	}
+}
+
+// TestGeneratorChatSelectionInput verifies how the generator reads the answer
+// to its question about adding more chats. Input that ends finishes the
+// selection with the chats chosen, while a failed read fails the generation.
+//
+//nolint:paralleltest // httpmock replaces the shared http.DefaultTransport.
+func TestGeneratorChatSelectionInput(t *testing.T) {
+	updates := httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[[]Update]{
+		OK: true,
+		Result: []Update{{
+			Message: &Message{
+				Text: "hi!",
+				Chat: &Chat{Type: `private`, ID: 667, Username: `mockUser`},
+			},
+		}},
+	})
+
+	// tests lists the input after the token, with the error the generation
+	// should return.
+	tests := []struct {
+		name    string
+		after   io.Reader
+		wantErr error
+	}{
+		{name: "input ends", after: strings.NewReader("")},
+		{name: "read fails", after: iotest.ErrReader(io.ErrUnexpectedEOF), wantErr: io.ErrUnexpectedEOF},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			activateTelegramMock(t)
+
+			httpmock.RegisterResponder(http.MethodGet, generatorAPIBase+"getMe", botInfoResponder)
+			httpmock.RegisterResponder(http.MethodPost, generatorAPIBase+"getUpdates", updates)
+
+			gen := &Generator{
+				Reader: io.MultiReader(strings.NewReader(generatorToken+"\n"), tt.after),
+				Writer: io.Discard,
+			}
+
+			config, err := gen.Generate(nil, nil, nil)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, "selecting chats")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, `telegram://0:MockToken@telegram?chats=667&preview=No`, config.GetURL().String())
 		})
 	}
 }
