@@ -152,18 +152,17 @@ func TestQueryStringStopsOnReadError(t *testing.T) {
 	require.ErrorIs(t, dialog.Err(), errReadFailed)
 }
 
-// TestQueryStringColorsAnswerInWriter verifies that the answer's color codes
-// go to the dialog's writer around the read.
-func TestQueryStringColorsAnswerInWriter(t *testing.T) {
+// TestQueryStringWritesOnlyThePrompt verifies that a question writes only its
+// prompt, followed by a space.
+func TestQueryStringWritesOnlyThePrompt(t *testing.T) {
 	t.Parallel()
 
 	var out strings.Builder
 
 	dialog := NewDialog(strings.NewReader("typed\n"), &out, nil)
-	dialog.answerColor.EnableColor()
 
 	assert.Equal(t, "typed", dialog.QueryString("Enter:", acceptAny, "key"))
-	assert.Equal(t, "Enter: \x1b[97m\x1b[0m", out.String())
+	assert.Equal(t, "Enter: ", out.String())
 }
 
 // TestDialogWritelnf verifies that Writelnf formats its message and ends it
