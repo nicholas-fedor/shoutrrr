@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config is the configuration needed to send e-mail notifications over SMTP.
@@ -201,8 +201,8 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// A zero port selects the default port. The URL leaves it out, and a URL
 	// without a port reads back as port 0.
 	serviceURL := &url.URL{
-		User:       util.URLUserPassword(c.Username, c.Password),
-		Host:       util.JoinURLHostPort(c.Host, int(c.Port)),
+		User:       serviceurl.Userinfo(c.Username, c.Password),
+		Host:       serviceurl.JoinHostPortNumber(c.Host, int(c.Port)),
 		Path:       "/",
 		Scheme:     Scheme,
 		ForceQuery: true,
@@ -434,10 +434,10 @@ func restorePlusInAddrSpec(spec string) string {
 //   - serviceURL: The SMTP configuration URL to parse.
 //
 // Returns:
-//   - An error wrapping [util.ErrInvalidHost] for a host that is not a
+//   - An error wrapping [serviceurl.ErrInvalidHost] for a host that is not a
 //     hostname or a bracketed IPv6 address. A port outside 1 to 65535 returns
-//     an error wrapping [util.ErrInvalidPort]. A malformed query returns
-//     [util.ErrInvalidQuery], and an invalid query parameter returns its
+//     an error wrapping [serviceurl.ErrInvalidPort]. A malformed query returns
+//     [serviceurl.ErrInvalidQuery], and an invalid query parameter returns its
 //     error. A config that fails its checks returns their error, such as
 //     [ErrHostMissing] for a missing host.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
@@ -447,7 +447,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	// A URL without a port reads as port 0, which the defaults turn into the
 	// default port.
-	host, port, err := util.SplitURLHostPort(serviceURL)
+	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -455,7 +455,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	c.Host = host
 	c.Port = port
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -479,17 +479,17 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 //
 // Returns:
 //   - error: [ErrHostMissing], [ErrFromAddressMissing], [ErrToAddressMissing],
-//     an error wrapping [util.ErrInvalidHost] for a host that holds a port or
-//     brackets, an error wrapping [format.ErrInvalidEnumValue] for an
-//     undefined method, [ErrInvalidOAuth2Settings] for invalid token
-//     settings, or nil.
+//     an error wrapping [serviceurl.ErrInvalidHost] for a host that holds a
+//     port or brackets, an error wrapping [format.ErrInvalidEnumValue] for an
+//     undefined method, [ErrInvalidOAuth2Settings] for invalid token settings,
+//     or nil.
 func (c *Config) validate() error {
 	// An SMTP server has no default host.
 	if c.Host == "" {
 		return ErrHostMissing
 	}
 
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 

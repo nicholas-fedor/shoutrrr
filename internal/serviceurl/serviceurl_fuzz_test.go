@@ -1,4 +1,4 @@
-package util
+package serviceurl
 
 import (
 	"net/url"

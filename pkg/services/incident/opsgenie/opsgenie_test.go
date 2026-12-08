@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -387,7 +387,7 @@ func TestSendChecksConfig(t *testing.T) {
 		service.SetHTTPClient(mocks.NewMockHTTPClient(t))
 		service.Config.Host = "api.opsgenie.com:443"
 
-		require.ErrorIs(t, service.Send("Message", nil), util.ErrInvalidHost)
+		require.ErrorIs(t, service.Send("Message", nil), serviceurl.ErrInvalidHost)
 	})
 
 	t.Run("invalid priority", func(t *testing.T) {
@@ -579,7 +579,7 @@ func TestSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRET")
 }
 

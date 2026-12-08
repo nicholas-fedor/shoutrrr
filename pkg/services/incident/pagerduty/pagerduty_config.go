@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -117,7 +118,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	}
 
 	return &url.URL{
-		Host:     util.JoinURLHostPort(c.Host, port),
+		Host:     serviceurl.JoinHostPortNumber(c.Host, port),
 		Path:     "/" + c.IntegrationKey,
 		Scheme:   Scheme,
 		RawQuery: format.BuildQuery(resolver),
@@ -155,14 +156,14 @@ func (c *Config) prepare() error {
 //
 // Returns:
 //   - error: a host that is not a hostname or a bracketed IPv6 address
-//     ([util.ErrInvalidHost]), a port that is not a number from 1 to 65535
-//     ([util.ErrInvalidPort]), a malformed query
-//     ([util.ErrInvalidQuery]), or a query prop error. Otherwise the error from
-//     the config's checks, such as a missing integration key.
+//     ([serviceurl.ErrInvalidHost]), a port that is not a number from 1 to
+//     65535 ([serviceurl.ErrInvalidPort]), a malformed query
+//     ([serviceurl.ErrInvalidQuery]), or a query prop error. Otherwise the
+//     error from the config's checks, such as a missing integration key.
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	c.IntegrationKey = strings.TrimPrefix(serviceURL.Path, "/")
 
-	host, port, err := util.SplitURLHostPort(serviceURL)
+	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -170,7 +171,7 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	c.Host = host
 	c.Port = port
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -193,15 +194,15 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 // changed by a param fails before a request.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidHost] for a host that holds a
-//     port or brackets. An error for a missing integration key or one that is
-//     not 32 hexadecimal characters. An error for a severity or event action
-//     that PagerDuty does not accept. An error for an acknowledge or resolve
-//     event without a dedup key, or a dedup key over 255 characters. An
+//   - error: an error wrapping [serviceurl.ErrInvalidHost] for a host that
+//     holds a port or brackets. An error for a missing integration key or one
+//     that is not 32 hexadecimal characters. An error for a severity or event
+//     action that PagerDuty does not accept. An error for an acknowledge or
+//     resolve event without a dedup key, or a dedup key over 255 characters. An
 //     error for details that are not a JSON object or contexts that do not
 //     parse. Otherwise nil.
 func (c *Config) validate() error {
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the generic notification service.
@@ -86,14 +86,14 @@ func DefaultConfig() (*Config, format.PropKeyResolver) {
 // Returns:
 //   - *Config: the config, or nil on error.
 //   - format.PropKeyResolver: the resolver bound to the config.
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, or
-//     a query prop error.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or a query prop error.
 func ConfigFromWebhookURL(webhookURL *url.URL) (*Config, format.PropKeyResolver, error) {
 	// Get default config and resolver
 	config, pkr := DefaultConfig()
 
 	// Extract query parameters
-	webhookQuery, err := util.ParseURLQuery(webhookURL)
+	webhookQuery, err := serviceurl.ParseQuery(webhookURL)
 	if err != nil {
 		return nil, pkr, err
 	}
@@ -251,8 +251,8 @@ func (c *Config) requestContentType() string {
 //
 // Returns:
 //   - error: [ErrHostMissing] for a URL without a host, which a webhook needs,
-//     an error wrapping [util.ErrInvalidQuery] for a malformed query, or a
-//     query prop error.
+//     an error wrapping [serviceurl.ErrInvalidQuery] for a malformed query, or
+//     a query prop error.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	if err := validateWebhook(serviceURL); err != nil {
 		return err
@@ -261,7 +261,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	// Copy service URL
 	webhookURL := *serviceURL
 	// Extract query parameters
-	serviceQuery, err := util.ParseURLQuery(serviceURL)
+	serviceQuery, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -328,14 +328,14 @@ func maskedValues(values map[string]string) map[string]string {
 //
 // Returns:
 //   - error: [ErrHostMissing] for a webhook URL without a host. An error
-//     wrapping [util.ErrInvalidHost] or [util.ErrInvalidPort] for a host that
-//     a URL cannot hold. Otherwise nil.
+//     wrapping [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort] for a
+//     host that a URL cannot hold. Otherwise nil.
 func validateWebhook(webhookURL *url.URL) error {
 	if webhookURL == nil {
 		return ErrHostMissing
 	}
 
-	host, _, err := util.SplitURLHost(webhookURL)
+	host, _, err := serviceurl.SplitHost(webhookURL)
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}

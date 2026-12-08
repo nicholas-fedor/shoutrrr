@@ -31,9 +31,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/failures"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // fakeSMTP is an SMTP server that answers each client command from a script,
@@ -540,7 +540,7 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrHostMissing},
 		{name: "no recipients", change: func(config *Config) { config.ToAddresses = nil }, wantErr: ErrToAddressMissing},
-		{name: "host with a port", change: func(config *Config) { config.Host = "mail.example.com:587" }, wantErr: util.ErrInvalidHost},
+		{name: "host with a port", change: func(config *Config) { config.Host = "mail.example.com:587" }, wantErr: serviceurl.ErrInvalidHost},
 		{name: "blank sender param", params: &types.Params{"fromaddress": " "}, wantErr: ErrFromAddressMissing},
 		{name: "empty sender param", params: &types.Params{"fromaddress": ""}, wantErr: ErrFromAddressMissing},
 		{name: "incomplete refresh settings", change: func(config *Config) { config.RefreshToken = "refresh" }, wantErr: ErrInvalidOAuth2Settings},

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -105,7 +106,7 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// Each recipient is one escaped segment, so a slash in a group ID goes out
 	// as %2F and reads back whole.
-	path, rawPath := util.JoinEscapedPath(append([]string{c.Source}, c.Recipients...))
+	path, rawPath := serviceurl.JoinEscapedPath(append([]string{c.Source}, c.Recipients...))
 
 	query := format.BuildQueryWithCustomFields(resolver, url.Values{})
 	for _, key := range urlPartKeys {
@@ -116,18 +117,14 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// back with the default port.
 	result := &url.URL{
 		Scheme:   Scheme,
-		Host:     util.JoinURLHostPort(c.Host, c.Port),
+		Host:     serviceurl.JoinHostPortNumber(c.Host, c.Port),
 		Path:     path,
 		RawPath:  rawPath,
 		RawQuery: query.Encode(),
 	}
 
 	if c.User != "" {
-		if c.Password != "" {
-			result.User = url.UserPassword(c.User, c.Password)
-		} else {
-			result.User = url.User(c.User)
-		}
+		result.User = serviceurl.Userinfo(c.User, c.Password)
 	}
 
 	return result
@@ -154,11 +151,12 @@ func (c *Config) parseAuth(serviceURL *url.URL) {
 //   - serviceURL: the URL to extract host and port from
 //
 // Returns:
-//   - error: [util.ErrInvalidHost] for an authority that does not split into a
-//     hostname and port, or an error wrapping [util.ErrInvalidPort] for a port
-//     that is not a number from 1 to 65535.
+//   - error: [serviceurl.ErrInvalidHost] for an authority that does not split
+//     into a hostname and port, or an error wrapping
+//     [serviceurl.ErrInvalidPort] for a port that is not a number from 1 to
+//     65535.
 func (c *Config) parseHostPort(serviceURL *url.URL) error {
-	host, port, err := util.SplitURLHostPort(serviceURL)
+	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -180,7 +178,7 @@ func (c *Config) parsePath(serviceURL *url.URL) error {
 	// An escaped slash stays in its segment, so a group ID written by GetURL
 	// reads back whole. Raw slashes still split it, and the segments are joined
 	// again as the recipients are read.
-	pathParts := util.SplitEscapedPath(strings.Trim(serviceURL.EscapedPath(), "/"))
+	pathParts := serviceurl.SplitEscapedPath(strings.Trim(serviceURL.EscapedPath(), "/"))
 	if len(pathParts) < minPathParts {
 		return ErrNoRecipients
 	}
@@ -211,10 +209,10 @@ func (c *Config) parsePath(serviceURL *url.URL) error {
 //   - serviceURL: the URL containing query parameters
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, or
-//     a query parameter error
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or a query parameter error
 func (c *Config) parseQuery(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -296,17 +294,18 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // one whose port or recipients a param changed, fails before a request.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidHost] for a host that holds a
-//     port or brackets. [util.ErrInvalidPort] for a port outside 1 to 65535,
-//     or [ErrInvalidPhoneNumber] for an invalid source. [ErrNoRecipients]
-//     for no recipients. An error wrapping [format.ErrInvalidEnumValue] for a
-//     text mode that is not one of its values. Otherwise nil.
+//   - error: an error wrapping [serviceurl.ErrInvalidHost] for a host that
+//     holds a port or brackets. [serviceurl.ErrInvalidPort] for a port outside
+//     1 to 65535, or [ErrInvalidPhoneNumber] for an invalid source.
+//     [ErrNoRecipients] for no recipients. An error wrapping
+//     [format.ErrInvalidEnumValue] for a text mode that is not one of its
+//     values. Otherwise nil.
 func (c *Config) validate() error {
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 
-	if err := util.ValidatePort(c.Port); err != nil {
+	if err := serviceurl.ValidatePort(c.Port); err != nil {
 		return err
 	}
 

@@ -19,10 +19,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // roundTripFunc adapts a function to http.RoundTripper.
@@ -337,7 +337,7 @@ func TestSendErrors(t *testing.T) {
 		service.SetHTTPClient(client)
 
 		err := service.Send("test message", nil)
-		require.ErrorIs(t, err, util.ErrInvalidHost)
+		require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	})
 }
 
@@ -444,14 +444,14 @@ func TestSendChecksConfig(t *testing.T) {
 		name    string
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrHostMissing},
-		{name: "port out of range", change: func(config *Config) { config.Port = "99999" }, wantErr: util.ErrInvalidPort},
-		{name: "host with a port", change: func(config *Config) { config.Host = "chat.example.com:3000" }, wantErr: util.ErrInvalidHost},
-		{name: "port 0", change: func(config *Config) { config.Port = "0" }, wantErr: util.ErrInvalidPort},
+		{name: "port out of range", change: func(config *Config) { config.Port = "99999" }, wantErr: serviceurl.ErrInvalidPort},
+		{name: "host with a port", change: func(config *Config) { config.Host = "chat.example.com:3000" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "port 0", change: func(config *Config) { config.Port = "0" }, wantErr: serviceurl.ErrInvalidPort},
 		{name: "no integration ID", change: func(config *Config) { config.TokenA = "" }, wantErr: ErrNotEnoughArguments},
 		{name: "no token", change: func(config *Config) { config.TokenB = "" }, wantErr: ErrNotEnoughArguments},
-		{name: "dot-dot integration ID", change: func(config *Config) { config.TokenA = ".." }, wantErr: util.ErrInvalidPathSegment},
-		{name: "dot token", change: func(config *Config) { config.TokenB = "." }, wantErr: util.ErrInvalidPathSegment},
-		{name: "token with a slash", change: func(config *Config) { config.TokenB = "a/../b" }, wantErr: util.ErrInvalidPathSegment},
+		{name: "dot-dot integration ID", change: func(config *Config) { config.TokenA = ".." }, wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "dot token", change: func(config *Config) { config.TokenB = "." }, wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "token with a slash", change: func(config *Config) { config.TokenB = "a/../b" }, wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "channel with a slash", change: func(config *Config) { config.Channel = "#team/general" }, wantErr: ErrInvalidChannel},
 	}
 
@@ -725,7 +725,7 @@ func TestSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETtokenA")
 	assert.NotContains(t, err.Error(), "SECRETtokenB")
 }

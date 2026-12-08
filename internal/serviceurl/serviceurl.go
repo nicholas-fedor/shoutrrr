@@ -1,4 +1,4 @@
-package util
+package serviceurl
 
 import (
 	"errors"
@@ -26,10 +26,8 @@ var (
 	// ErrInvalidQuery indicates a URL query with a malformed escape or a
 	// semicolon separator.
 	ErrInvalidQuery = errors.New("invalid URL query")
-	// ErrInvalidPathSegment indicates a value that a request path cannot carry
-	// as one segment, or a path with a "." or ".." segment. A value for one
-	// segment is invalid when it is empty or holds a slash, and the values "."
-	// and ".." are invalid too.
+	// ErrInvalidPathSegment indicates a value that is not one path segment, as
+	// [ValidatePathSegment] checks it, or a path with a "." or ".." segment.
 	ErrInvalidPathSegment = errors.New("invalid URL path segment")
 )
 
@@ -49,20 +47,18 @@ var hostTokenBytes = func() [256]bool {
 	return table
 }()
 
-// URLUserPassword creates a url.Userinfo from user and password strings.
-//
-// Unlike url.UserPassword, this function treats empty strings as "not specified":
-//   - If password is non-empty, returns url.UserPassword(user, password).
-//   - If password is empty but user is non-empty, returns url.User(user).
-//   - If both are empty, returns nil (which serializes to "" in url.URL).
+// Userinfo returns the user info of a URL with an optional user and password.
+// Unlike [url.UserPassword], an empty password writes no password, and an
+// empty user and password give no user info at all.
 //
 // Parameters:
-//   - user: The username, or empty string if no authentication.
-//   - password: The password, or empty string if no password.
+//   - user: the user name, or an empty string for none.
+//   - password: the password, or an empty string for none.
 //
 // Returns:
-//   - A *url.Userinfo with the appropriate authentication info, or nil if neither user nor password is provided.
-func URLUserPassword(user, password string) *url.Userinfo {
+//   - *url.Userinfo: the user info, or nil when the user and password are both
+//     empty.
+func Userinfo(user, password string) *url.Userinfo {
 	if password != "" {
 		return url.UserPassword(user, password)
 	} else if user != "" {
@@ -72,7 +68,7 @@ func URLUserPassword(user, password string) *url.Userinfo {
 	return nil
 }
 
-// SplitURLHost splits the authority of serviceURL into its hostname and port.
+// SplitHost splits the authority of serviceURL into its hostname and port.
 //
 // An IPv6 address must be enclosed in brackets, which the returned hostname
 // leaves out, and brackets may enclose only an IPv6 address, as [url.Parse]
@@ -81,9 +77,7 @@ func URLUserPassword(user, password string) *url.Userinfo {
 // non-numeric port of a hand-built URL in the hostname, so both are rejected
 // here rather than read as a different host.
 //
-// A port must be a number from 1 to 65535, as [ParseURLPort] reads it. Port 0
-// is reserved and a port is a 16-bit number, so no other port reaches a
-// server.
+// A port must pass [ValidatePort].
 //
 // Parameters:
 //   - serviceURL: the URL whose Host to split.
@@ -95,24 +89,21 @@ func URLUserPassword(user, password string) *url.Userinfo {
 //     character a URL host cannot hold, a malformed bracket, or brackets
 //     around anything but an IPv6 address. An error wrapping [ErrInvalidPort]
 //     for a port that is not a number from 1 to 65535.
-func SplitURLHost(serviceURL *url.URL) (host, port string, err error) { //nolint:nonamedreturns // Same-type returns need names.
+func SplitHost(serviceURL *url.URL) (host, port string, err error) { //nolint:nonamedreturns // Same-type returns need names.
 	host, port, err = splitAuthority(serviceURL.Host)
 	if err != nil {
 		return "", "", err
 	}
 
-	if _, err := ParseURLPort(port); err != nil {
+	if _, err := ParsePort(port); err != nil {
 		return "", "", err
 	}
 
 	return host, port, nil
 }
 
-// SplitURLHostPort splits the authority of serviceURL into its hostname and
-// port number.
-//
-// It reads the authority as [SplitURLHost] does, for a service that keeps its
-// port as a number.
+// SplitHostPortNumber splits the authority of serviceURL into its hostname and
+// port number, reading it as [SplitHost] does.
 //
 // Parameters:
 //   - serviceURL: the URL whose Host to split.
@@ -120,14 +111,14 @@ func SplitURLHost(serviceURL *url.URL) (host, port string, err error) { //nolint
 // Returns:
 //   - string: the hostname, without brackets, or "" when the URL has none.
 //   - uint16: the port, or 0 when the URL has none.
-//   - error: the error [SplitURLHost] returns for the authority.
-func SplitURLHostPort(serviceURL *url.URL) (string, uint16, error) {
+//   - error: the error [SplitHost] returns for the authority.
+func SplitHostPortNumber(serviceURL *url.URL) (string, uint16, error) {
 	host, port, err := splitAuthority(serviceURL.Host)
 	if err != nil {
 		return "", 0, err
 	}
 
-	number, err := ParseURLPort(port)
+	number, err := ParsePort(port)
 	if err != nil {
 		return "", 0, err
 	}
@@ -135,10 +126,7 @@ func SplitURLHostPort(serviceURL *url.URL) (string, uint16, error) {
 	return host, number, nil
 }
 
-// ParseURLPort reads the text of a URL port as a TCP port number.
-//
-// [SplitURLHost] reads a URL's port with it, and a service whose config holds
-// the port as text checks a port set in code with it. The number must pass
+// ParsePort reads the text of a URL port as a TCP port number, which must pass
 // [ValidatePort].
 //
 // Parameters:
@@ -148,7 +136,7 @@ func SplitURLHostPort(serviceURL *url.URL) (string, uint16, error) {
 //   - uint16: the port, or 0 when port is empty.
 //   - error: an error wrapping [ErrInvalidPort] for a port that is not a number
 //     from 1 to 65535.
-func ParseURLPort(port string) (uint16, error) {
+func ParsePort(port string) (uint16, error) {
 	if port == "" {
 		return 0, nil
 	}
@@ -165,11 +153,8 @@ func ParseURLPort(port string) (uint16, error) {
 	return uint16(number), nil
 }
 
-// ValidatePort checks that a port number can reach a server.
-//
-// A port is a 16-bit number and port 0 is reserved. A port must therefore be
-// 1 to 65535. A service whose config holds the port as a number checks a port set
-// in code with it, as reading a URL checks one.
+// ValidatePort checks that a port number can reach a server. A port is a
+// 16-bit number and port 0 is reserved, so it must be 1 to 65535.
 //
 // Parameters:
 //   - port: the port.
@@ -213,10 +198,10 @@ func ValidateHostToken(token string) error {
 // ValidatePathSegment checks a value that a service sends as one segment of a
 // request path, such as a webhook token.
 //
-// Escaping the value with [url.PathEscape] keeps a slash, question mark, or hash
-// in the segment, but "." and ".." need no escape and would walk the path.
-// A value with a slash is rejected too, since it fills two segments of the
-// service URL it came from.
+// A value is one segment when it is not empty, holds no slash, and is not "."
+// or "..". Escaping with [url.PathEscape] keeps a question mark or hash in the
+// segment, but "." and ".." need no escape and would walk the path. A slash
+// would fill two segments of the service URL the value came from.
 //
 // Parameters:
 //   - value: the value.
@@ -327,10 +312,10 @@ func ValidatePathSegments(path string) error {
 	return nil
 }
 
-// JoinURLHost writes host and port as a URL authority.
+// JoinHost writes host and port as a URL authority.
 //
 // An IPv6 host is enclosed in brackets whether or not a port follows it, so
-// [SplitURLHost] reads the same host and port back.
+// [SplitHost] reads the same host and port back.
 //
 // Parameters:
 //   - host: the hostname or IP address, without brackets.
@@ -338,7 +323,7 @@ func ValidatePathSegments(path string) error {
 //
 // Returns:
 //   - string: the authority, such as example.com:8080 or [::1].
-func JoinURLHost(host, port string) string {
+func JoinHost(host, port string) string {
 	if port != "" {
 		return net.JoinHostPort(host, port)
 	}
@@ -352,7 +337,7 @@ func JoinURLHost(host, port string) string {
 
 // ValidateHostName checks a hostname that a config keeps apart from its port.
 //
-// Such a hostname is written into a URL with its port by [JoinURLHost], which
+// Such a hostname is written into a URL with its port by [JoinHost], which
 // brackets any host holding a colon. So the hostname is an IPv6 address, or a
 // name that reads back unchanged as a URL host, as [ValidateHostToken]
 // describes. Any other hostname would name another host and port, or fail to
@@ -377,8 +362,8 @@ func ValidateHostName(host string) error {
 	return err
 }
 
-// JoinURLHostPort writes host and a port number as a URL authority, as
-// [JoinURLHost] does.
+// JoinHostPortNumber writes host and a port number as a URL authority, as
+// [JoinHost] does.
 //
 // Port 0 stands for no port, so a config without one writes a URL that reads
 // back with its default port.
@@ -389,18 +374,18 @@ func ValidateHostName(host string) error {
 //
 // Returns:
 //   - string: the authority, such as example.com:8080 or [::1].
-func JoinURLHostPort(host string, port int) string {
+func JoinHostPortNumber(host string, port int) string {
 	if port == 0 {
-		return JoinURLHost(host, "")
+		return JoinHost(host, "")
 	}
 
-	return JoinURLHost(host, strconv.Itoa(port))
+	return JoinHost(host, strconv.Itoa(port))
 }
 
-// ParseURLQuery parses the query of serviceURL.
+// ParseQuery parses the query of serviceURL.
 //
 // [url.URL.Query] silently drops each pair it cannot parse, so a setting with a
-// malformed escape would be ignored. ParseURLQuery reports it instead.
+// malformed escape would be ignored. ParseQuery reports it instead.
 //
 // Parameters:
 //   - serviceURL: the URL whose query to parse.
@@ -409,7 +394,7 @@ func JoinURLHostPort(host string, port int) string {
 //   - url.Values: the query values.
 //   - error: an error wrapping [ErrInvalidQuery] when a pair has a malformed
 //     escape or the query uses a semicolon separator.
-func ParseURLQuery(serviceURL *url.URL) (url.Values, error) {
+func ParseQuery(serviceURL *url.URL) (url.Values, error) {
 	query, err := url.ParseQuery(serviceURL.RawQuery)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidQuery, err)
@@ -419,7 +404,7 @@ func ParseURLQuery(serviceURL *url.URL) (url.Values, error) {
 }
 
 // splitAuthority splits a URL authority into its hostname and port text, as
-// [SplitURLHost] describes, without reading the port as a number.
+// [SplitHost] describes, without reading the port as a number.
 //
 // Parameters:
 //   - authority: the URL's Host.
@@ -427,9 +412,7 @@ func ParseURLQuery(serviceURL *url.URL) (url.Values, error) {
 // Returns:
 //   - host: the hostname, without brackets.
 //   - port: the text after the port colon, or "".
-//   - err: [ErrInvalidHost] for an unbracketed host with several colons or a
-//     character a URL host cannot hold, a malformed bracket, or brackets
-//     around anything but an IPv6 address.
+//   - err: [ErrInvalidHost] for a host that [SplitHost] rejects.
 func splitAuthority(authority string) (host, port string, err error) { //nolint:nonamedreturns // Same-type returns need names.
 	if rest, bracketed := strings.CutPrefix(authority, "["); bracketed {
 		var found bool

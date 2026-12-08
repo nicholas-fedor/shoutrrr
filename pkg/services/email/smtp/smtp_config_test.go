@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	typesmocks "github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // allPropsURL is a service URL that sets every property GetURL writes.
@@ -289,12 +289,12 @@ func TestConfigSetURLErrors(t *testing.T) {
 		},
 		{name: "unclosed angle bracket", rawURL: "smtp://mail.example.com/?fromaddress=sender@example.com&toaddresses=Jane%20%3Cjane@example.com", wantErr: ErrInvalidAddress},
 		{name: "unknown key", rawURL: "smtp://mail.example.com/?foo=bar", wantErr: format.ErrInvalidConfigKey},
-		{name: "port out of range", rawURL: "smtp://mail.example.com:99999/?fromaddress=sender@example.com&toaddresses=rec@example.com", wantErr: util.ErrInvalidPort},
-		{name: "port zero", rawURL: "smtp://mail.example.com:0/?fromaddress=sender@example.com&toaddresses=rec@example.com", wantErr: util.ErrInvalidPort},
+		{name: "port out of range", rawURL: "smtp://mail.example.com:99999/?fromaddress=sender@example.com&toaddresses=rec@example.com", wantErr: serviceurl.ErrInvalidPort},
+		{name: "port zero", rawURL: "smtp://mail.example.com:0/?fromaddress=sender@example.com&toaddresses=rec@example.com", wantErr: serviceurl.ErrInvalidPort},
 		{
 			name:    "unbracketed IPv6 host",
 			rawURL:  "smtp://2001:db8::1/?fromaddress=sender@example.com&toaddresses=rec@example.com",
-			wantErr: util.ErrInvalidHost,
+			wantErr: serviceurl.ErrInvalidHost,
 		},
 		{name: "invalid encryption", rawURL: "smtp://mail.example.com/?encryption=SSL", wantErr: format.ErrInvalidEnumValue},
 		{

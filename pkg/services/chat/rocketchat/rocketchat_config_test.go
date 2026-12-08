@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // TestConfigGetURL verifies the URL built from a config with and without a
@@ -171,7 +171,7 @@ func TestConfigSetURLInvalidHost(t *testing.T) {
 	serviceURL, err := url.Parse("rocketchat://2001:db8::1/tokenA/tokenB")
 	require.NoError(t, err)
 
-	require.ErrorIs(t, (&Config{}).SetURL(serviceURL), util.ErrInvalidHost)
+	require.ErrorIs(t, (&Config{}).SetURL(serviceURL), serviceurl.ErrInvalidHost)
 }
 
 // TestConfigSetURLMissingHost verifies that SetURL rejects a URL without a
@@ -296,7 +296,7 @@ func TestConfigSetURLEscapedSlashInToken(t *testing.T) {
 		"rocketchat://rocketchat.my-domain.com/a%2Fb/" + testTokenB,
 		"rocketchat://rocketchat.my-domain.com/" + testTokenA + "/a%2Fb",
 	} {
-		require.ErrorIs(t, (&Config{}).SetURL(parseURL(t, rawURL)), util.ErrInvalidPathSegment, rawURL)
+		require.ErrorIs(t, (&Config{}).SetURL(parseURL(t, rawURL)), serviceurl.ErrInvalidPathSegment, rawURL)
 	}
 }
 
@@ -316,7 +316,7 @@ func TestConfigSetURLQuery(t *testing.T) {
 
 	before := *config
 	require.ErrorIs(t, config.SetURL(parseURL(t, base+"?disabeltls=yes")), format.ErrInvalidConfigKey)
-	require.ErrorIs(t, config.SetURL(parseURL(t, base+"?disabletls=%zz")), util.ErrInvalidQuery)
+	require.ErrorIs(t, config.SetURL(parseURL(t, base+"?disabletls=%zz")), serviceurl.ErrInvalidQuery)
 	require.Error(t, config.SetURL(parseURL(t, base+"?disabletls=maybe")))
 	assert.Equal(t, before, *config, "a rejected URL leaves the config as it was")
 

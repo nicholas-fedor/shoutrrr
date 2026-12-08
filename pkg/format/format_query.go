@@ -50,7 +50,7 @@ const (
 //
 // Parameters:
 //   - cqr: the resolver bound to the config.
-//   - query: the parsed URL query, such as the result of util.ParseURLQuery.
+//   - query: the parsed URL query.
 //
 // Returns:
 //   - error: an error wrapping [ErrConflictingKeys] for a key in two

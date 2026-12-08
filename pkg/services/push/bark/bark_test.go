@@ -21,10 +21,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/bark/mocks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -259,8 +259,8 @@ func TestSendChecksConfig(t *testing.T) {
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrMissingDeviceKey},
 		{name: "no host", change: func(config *Config) { config.Host = "" }, wantErr: ErrMissingHost},
 		{name: "port without a host", change: func(config *Config) { config.Host = ":8080" }, wantErr: ErrMissingHost},
-		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: util.ErrInvalidHost},
-		{name: "server path that walks up", change: func(config *Config) { config.Path = "/base/../.." }, wantErr: util.ErrInvalidPathSegment},
+		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "server path that walks up", change: func(config *Config) { config.Path = "/base/../.." }, wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "negative badge", change: func(config *Config) { config.Badge = -1 }, wantErr: ErrInvalidBadge},
 		{name: "negative badge param", params: &types.Params{"badge": "-2"}, wantErr: ErrInvalidBadge},
 	}
@@ -727,7 +727,7 @@ func TestSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETpath")
 }
 

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 )
 
 // Parts of the Power Automate workflow webhook URLs that the "When a Teams
@@ -74,7 +74,7 @@ func ValidateWebhookURL(rawURL string) error {
 		return fmt.Errorf("%w: not a Power Automate workflow webhook URL", ErrInvalidWebhookURL)
 	}
 
-	query, err := util.ParseURLQuery(webhookURL)
+	query, err := serviceurl.ParseQuery(webhookURL)
 	if err != nil {
 		return fmt.Errorf("%w: the URL's query does not parse", ErrInvalidWebhookURL)
 	}
@@ -100,7 +100,7 @@ func isWorkflowURL(webhookURL *url.URL) bool {
 		return false
 	}
 
-	hostname, _, err := util.SplitURLHost(webhookURL)
+	hostname, _, err := serviceurl.SplitHost(webhookURL)
 	if err != nil {
 		return false
 	}

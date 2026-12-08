@@ -15,10 +15,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // roundTripFunc adapts a function to [http.RoundTripper].
@@ -203,10 +203,10 @@ func TestServiceSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrMissingKey},
 		{name: "no token", change: func(config *Config) { config.Token = "" }, wantErr: ErrMissingToken},
-		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: util.ErrInvalidHost},
-		{name: "port without a host", change: func(config *Config) { config.Host = ":443" }, wantErr: util.ErrInvalidHost},
+		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "port without a host", change: func(config *Config) { config.Host = ":443" }, wantErr: serviceurl.ErrInvalidHost},
 		{name: "no path", change: func(config *Config) { config.Path = "" }, wantErr: ErrMissingPath},
-		{name: "path that walks up", change: func(config *Config) { config.Path = "/v1/spaces/../../evil" }, wantErr: util.ErrInvalidPathSegment},
+		{name: "path that walks up", change: func(config *Config) { config.Path = "/v1/spaces/../../evil" }, wantErr: serviceurl.ErrInvalidPathSegment},
 	}
 
 	for _, tt := range tests {
@@ -386,7 +386,7 @@ func TestServiceSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETkey")
 	assert.NotContains(t, err.Error(), "SECRETtoken")
 }

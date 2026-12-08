@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/net/idna"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -129,13 +130,13 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 
 	result := &url.URL{
 		Scheme:     scheme,
-		Host:       util.JoinURLHostPort(c.Host, int(c.Port)),
+		Host:       serviceurl.JoinHostPortNumber(c.Host, int(c.Port)),
 		ForceQuery: true,
 		RawQuery:   format.BuildQuery(resolver),
 	}
 
 	if c.User != "" {
-		result.User = util.URLUserPassword(c.User, c.Password)
+		result.User = serviceurl.Userinfo(c.User, c.Password)
 	}
 
 	return result
@@ -209,8 +210,8 @@ func (c *Config) prepare() error {
 //
 // Returns:
 //   - error: an error if the URL is invalid, including a port that is not a
-//     number from 1 to 65535 ([util.ErrInvalidPort]) and a malformed query
-//     ([util.ErrInvalidQuery]), or required fields are missing.
+//     number from 1 to 65535 ([serviceurl.ErrInvalidPort]) and a malformed
+//     query ([serviceurl.ErrInvalidQuery]), or required fields are missing.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.scheme = serviceURL.Scheme
 	if c.scheme == "" {
@@ -228,7 +229,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 		}
 	}
 
-	host, port, err := util.SplitURLHostPort(serviceURL)
+	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -236,7 +237,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	c.Host = host
 	c.Port = port
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -301,7 +302,7 @@ func (c *Config) validate() error {
 		return ErrMissingHost
 	}
 
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 

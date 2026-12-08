@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Notifiarr notification service.
@@ -67,13 +67,13 @@ func DefaultConfig() (*Config, format.PropKeyResolver) {
 // Returns:
 //   - *Config: the config, or nil on error.
 //   - format.PropKeyResolver: the resolver bound to the config.
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, or
-//     the error of [format.ApplyQuery], such as a key that is not a Notifiarr
-//     setting.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or the error of [format.ApplyQuery], such as a key that is not a
+//     Notifiarr setting.
 func ConfigFromWebhookURL(webhookURL *url.URL) (*Config, format.PropKeyResolver, error) {
 	config, pkr := DefaultConfig()
 
-	webhookQuery, err := util.ParseURLQuery(webhookURL)
+	webhookQuery, err := serviceurl.ParseQuery(webhookURL)
 	if err != nil {
 		return nil, pkr, err
 	}
@@ -163,15 +163,15 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, or
-//     the error of [format.ApplyQuery], such as a key that is not a Notifiarr
-//     setting. Otherwise the error from the config's checks, such as
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or the error of [format.ApplyQuery], such as a key that is not a
+//     Notifiarr setting. Otherwise the error from the config's checks, such as
 //     [ErrAPIKeyMissing] when neither the host, other than a port alone, nor
 //     the query sets an API key.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.APIKey = serviceURL.Host
 
-	serviceQuery, err := util.ParseURLQuery(serviceURL)
+	serviceQuery, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -188,11 +188,11 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // before a request.
 //
 // Returns:
-//   - error: [ErrAPIKeyMissing] for a config without an API key. A port
-//     alone, such as :8080, counts as no API key. A key that a URL host cannot
-//     hold gives an error wrapping [util.ErrInvalidHost], and a key of "." or
+//   - error: [ErrAPIKeyMissing] for a config without an API key. A port alone,
+//     such as :8080, counts as no API key. A key that a URL host cannot hold
+//     gives an error wrapping [serviceurl.ErrInvalidHost], and a key of "." or
 //     "..", which would walk the request path, gives an error wrapping
-//     [util.ErrInvalidPathSegment]. Otherwise nil.
+//     [serviceurl.ErrInvalidPathSegment]. Otherwise nil.
 func (c *Config) validate() error {
 	// The key is read from the URL host, so a port alone, as in
 	// notifiarr://:8080, is not an API key.
@@ -200,11 +200,11 @@ func (c *Config) validate() error {
 		return ErrAPIKeyMissing
 	}
 
-	if err := util.ValidateHostToken(c.APIKey); err != nil {
+	if err := serviceurl.ValidateHostToken(c.APIKey); err != nil {
 		return fmt.Errorf("API key: %w", err)
 	}
 
-	if err := util.ValidatePathSegment(c.APIKey); err != nil {
+	if err := serviceurl.ValidatePathSegment(c.APIKey); err != nil {
 		return fmt.Errorf("API key: %w", err)
 	}
 

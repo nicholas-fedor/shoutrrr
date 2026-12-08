@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -125,13 +126,13 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //
 // Returns:
 //   - error: the error of the first check that fails, or nil. A messagevalue
-//     outside 1 to 3 gives [ErrInvalidMessageValue]. A titlevalue above 3
-//     gives [ErrInvalidTitleValue]. Both selecting the same field gives
+//     outside 1 to 3 gives [ErrInvalidMessageValue]. A titlevalue above 3 gives
+//     [ErrInvalidTitleValue]. Both selecting the same field gives
 //     [ErrTitleMessageConflict]. A missing field gives [ErrMissingEvents] or
-//     [ErrMissingWebhookID]. A webhook ID that a URL host cannot hold gives
-//     an error wrapping [util.ErrInvalidHost]. An event name or webhook ID
-//     that is not one segment of the trigger URL's path gives an error
-//     wrapping [util.ErrInvalidPathSegment].
+//     [ErrMissingWebhookID]. A webhook ID that a URL host cannot hold gives an
+//     error wrapping [serviceurl.ErrInvalidHost]. An event name or webhook ID
+//     that is not one segment of the trigger URL's path gives an error wrapping
+//     [serviceurl.ErrInvalidPathSegment].
 func (c *Config) prepare() error {
 	c.Events = util.NonEmpty(c.Events)
 
@@ -153,7 +154,7 @@ func (c *Config) prepare() error {
 	}
 
 	for _, event := range c.Events {
-		if err := util.ValidatePathSegment(event); err != nil {
+		if err := serviceurl.ValidatePathSegment(event); err != nil {
 			return fmt.Errorf("event name: %w", err)
 		}
 	}
@@ -162,11 +163,11 @@ func (c *Config) prepare() error {
 		return ErrMissingWebhookID
 	}
 
-	if err := util.ValidateHostToken(c.WebHookID); err != nil {
+	if err := serviceurl.ValidateHostToken(c.WebHookID); err != nil {
 		return fmt.Errorf("webhook ID: %w", err)
 	}
 
-	if err := util.ValidatePathSegment(c.WebHookID); err != nil {
+	if err := serviceurl.ValidatePathSegment(c.WebHookID); err != nil {
 		return fmt.Errorf("webhook ID: %w", err)
 	}
 
@@ -189,9 +190,9 @@ func (c *Config) sendBudget() time.Duration {
 //   - serviceURL: The service URL to parse.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query or
-//     a query parameter error. Otherwise the error from the config's checks,
-//     such as [ErrMissingEvents].
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query or a query parameter error. Otherwise the error from the config's
+//     checks, such as [ErrMissingEvents].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	if c.UseMessageAsValue == DisabledValue {
 		c.UseMessageAsValue = DefaultMessageValue
@@ -199,7 +200,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	c.WebHookID = serviceURL.Host
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

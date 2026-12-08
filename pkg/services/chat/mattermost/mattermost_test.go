@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client or
@@ -285,10 +285,10 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrHostMissing},
 		{name: "port without a host", change: func(config *Config) { config.Host = ":8065" }, wantErr: ErrHostMissing},
-		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: util.ErrInvalidHost},
+		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: serviceurl.ErrInvalidHost},
 		{name: "no token", change: func(config *Config) { config.Token = "" }, wantErr: ErrNotEnoughArguments},
-		{name: "dot-dot token", change: func(config *Config) { config.Token = ".." }, wantErr: util.ErrInvalidPathSegment},
-		{name: "token with slashes", change: func(config *Config) { config.Token = "x/../../evil" }, wantErr: util.ErrInvalidPathSegment},
+		{name: "dot-dot token", change: func(config *Config) { config.Token = ".." }, wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "token with slashes", change: func(config *Config) { config.Token = "x/../../evil" }, wantErr: serviceurl.ErrInvalidPathSegment},
 	}
 
 	for _, tt := range tests {
@@ -578,6 +578,6 @@ func TestSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETtoken")
 }

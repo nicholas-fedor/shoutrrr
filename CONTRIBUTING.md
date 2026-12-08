@@ -271,23 +271,23 @@ Every service follows the same rules, so services behave alike for users and for
   Reading a URL leaves them out, so `chats=a,` means `a` alone.
   A config built in code must send to the same list.
   `util.NonEmpty` never writes to the list, so a send's copy of the config cannot change the stored one.
-- Escape a config value that fills one segment of a request path, such as with `url.PathEscape` or through `url.URL`, and check it with `util.ValidatePathSegment`.
+- Escape a config value that fills one segment of a request path, such as with `url.PathEscape` or through `url.URL`, and check it with `serviceurl.ValidatePathSegment`.
   Escaping keeps `?` and `#` in the segment, but `.` and `..` pass through it unchanged and would walk the path.
   `url.URL` also keeps a slash as a separator, so the check rejects a slash too.
-- Check a value that fills several segments by design, such as a server's base path, with `util.ValidatePathSegments`, which rejects a `.` or `..` segment.
+- Check a value that fills several segments by design, such as a server's base path, with `serviceurl.ValidatePathSegments`, which rejects a `.` or `..` segment.
 - Write a config's path into its service URL with a leading slash, even when the config holds it without one.
   `url.URL` writes a path without one directly after an empty host, so the URL's text would read back with the path's first segment as its host.
-- Read values that a service URL's path holds one per segment, such as recipients, with `util.SplitEscapedPath` on the escaped path.
-  Write them back with `util.JoinEscapedPath`, so a value with a slash reads back whole.
-- Read the server's host and port from a service URL with `util.SplitURLHost`, or with `util.SplitURLHostPort` to get the port as a number.
+- Read values that a service URL's path holds one per segment, such as recipients, with `serviceurl.SplitEscapedPath` on the escaped path.
+  Write them back with `serviceurl.JoinEscapedPath`, so a value with a slash reads back whole.
+- Read the server's host and port from a service URL with `serviceurl.SplitHost`, or with `serviceurl.SplitHostPortNumber` to get the port as a number.
   Both reject a port outside 1 to 65535, so every service reads ports by one rule.
   Both also reject an IPv6 address without brackets and brackets around anything else.
   They reject characters that a URL host cannot hold too.
-  Write them back with `util.JoinURLHost`, which takes the port as text, or with `util.JoinURLHostPort`, which takes a port number.
-  `util.JoinURLHostPort` leaves out a port of 0, so a config built in code without a port reads back with the default port.
+  Write them back with `serviceurl.JoinHost`, which takes the port as text, or with `serviceurl.JoinHostPortNumber`, which takes a port number.
+  `serviceurl.JoinHostPortNumber` leaves out a port of 0, so a config built in code without a port reads back with the default port.
 - Check the host of a config built in code before each send, with the rule that reading its URL applies.
-  Split a host that holds its port with `util.SplitURLHost`, and check that a hostname remains.
-  Check a host that the config keeps apart from its port with `util.ValidateHostName`.
+  Split a host that holds its port with `serviceurl.SplitHost`, and check that a hostname remains.
+  Check a host that the config keeps apart from its port with `serviceurl.ValidateHostName`.
   It accepts an empty hostname, so first reject a missing host or apply the service's default host.
 - Name only parts of a URL in a `url` tag, such as `user`, `password`, `host`, `port`, `path`, or `path2`.
   The tag tells the docs, the CLI, and the Playground where the field appears in the service URL.

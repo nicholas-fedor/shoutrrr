@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // parseTestURL parses rawURL and fails the test if it is invalid.
@@ -367,7 +367,7 @@ func TestConfigPreparePort(t *testing.T) {
 	for _, port := range []int{-1, 65536} {
 		config := &Config{Topic: "test/topic", Port: port}
 
-		require.ErrorIs(t, config.prepare(), util.ErrInvalidPort, port)
+		require.ErrorIs(t, config.prepare(), serviceurl.ErrInvalidPort, port)
 	}
 }
 
@@ -472,13 +472,13 @@ func TestConfigSetURLRejectsInvalidValues(t *testing.T) {
 	t.Run("port above 65535", func(t *testing.T) {
 		t.Parallel()
 
-		require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, "mqtt://broker.example.com:70000/test/topic")), util.ErrInvalidPort)
+		require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, "mqtt://broker.example.com:70000/test/topic")), serviceurl.ErrInvalidPort)
 	})
 
 	t.Run("unbracketed IPv6 host", func(t *testing.T) {
 		t.Parallel()
 
-		require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, "mqtt://2001:db8::1/test/topic")), util.ErrInvalidHost)
+		require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, "mqtt://2001:db8::1/test/topic")), serviceurl.ErrInvalidHost)
 	})
 
 	t.Run("invalid QoS", func(t *testing.T) {

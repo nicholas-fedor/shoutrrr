@@ -23,10 +23,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request the mock HTTP client received.
@@ -296,7 +296,7 @@ func TestServiceSendRejectsInvalidInput(t *testing.T) {
 			name:    "path that walks up",
 			config:  Config{Host: larkHost, Path: "../../x"},
 			message: "test message",
-			wantErr: util.ErrInvalidPathSegment,
+			wantErr: serviceurl.ErrInvalidPathSegment,
 		},
 	}
 

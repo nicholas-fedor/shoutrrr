@@ -11,10 +11,10 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
@@ -157,7 +157,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 	res, err := s.sendClient(ctx, &config).Do(req)
 	if err != nil {
-		return fmt.Errorf("posting to %s: %w", util.JoinURLHost(config.Host, config.Port), redact.URLError(err))
+		return fmt.Errorf("posting to %s: %w", serviceurl.JoinHost(config.Host, config.Port), redact.URLError(err))
 	}
 
 	res.Body = httpbody.Limit(res.Body, res.ContentLength)
@@ -232,7 +232,7 @@ func buildURL(config *Config) string {
 	// The URL type escapes an IPv6 zone in the host. Each token is escaped as
 	// one path segment, so a slash, question mark, or hash in it cannot change
 	// the webhook path or start a query or fragment.
-	base := (&url.URL{Scheme: scheme, Host: util.JoinURLHost(config.Host, config.Port)}).String()
+	base := (&url.URL{Scheme: scheme, Host: serviceurl.JoinHost(config.Host, config.Port)}).String()
 
 	return base + "/hooks/" + url.PathEscape(config.TokenA) + "/" + url.PathEscape(config.TokenB)
 }

@@ -18,11 +18,11 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Service implements the notification service interface for MQTT brokers.
@@ -606,7 +606,7 @@ func (s *Service) openConnectionLocked(ctx context.Context, config *Config) erro
 
 	// autopaho dials TLS for an mqtts server URL whatever its TLS settings, so
 	// the scheme must match the choice above.
-	serverURL := &url.URL{Scheme: config.brokerScheme(), Host: util.JoinURLHostPort(config.Host, port)}
+	serverURL := &url.URL{Scheme: config.brokerScheme(), Host: serviceurl.JoinHostPortNumber(config.Host, port)}
 
 	// The connection lives until Close, an idle teardown, or a replacement after
 	// it ends, so its lifetime does not derive from the send's context. Its

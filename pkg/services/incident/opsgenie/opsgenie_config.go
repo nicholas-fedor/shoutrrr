@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -89,8 +90,9 @@ var (
 	ErrAPIKeyMissing = errors.New("API key missing from config")
 	// ErrInvalidPort indicates a port that is not a number from 1 to 65535.
 	//
-	// It is [util.ErrInvalidPort], so the port rule of every service applies.
-	ErrInvalidPort = util.ErrInvalidPort
+	// It is [serviceurl.ErrInvalidPort], so the port rule of every service
+	// applies.
+	ErrInvalidPort = serviceurl.ErrInvalidPort
 	// ErrInvalidPriority indicates a priority other than P1 to P5, which the
 	// Alert API rejects.
 	ErrInvalidPriority = errors.New("priority must be P1, P2, P3, P4, or P5")
@@ -146,7 +148,7 @@ func (c *Config) alertURL() string {
 
 	return (&url.URL{
 		Scheme: "https",
-		Host:   util.JoinURLHostPort(c.Host, int(c.Port)),
+		Host:   serviceurl.JoinHostPortNumber(c.Host, int(c.Port)),
 		Path:   path,
 	}).String()
 }
@@ -160,7 +162,7 @@ func (c *Config) alertURL() string {
 //   - *url.URL: the service URL, with the API key as its path.
 func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	result := &url.URL{
-		Host:     util.JoinURLHostPort(c.Host, int(c.Port)),
+		Host:     serviceurl.JoinHostPortNumber(c.Host, int(c.Port)),
 		Path:     "/" + c.APIKey,
 		Scheme:   Scheme,
 		RawQuery: format.BuildQuery(resolver),
@@ -204,14 +206,14 @@ func (c *Config) prepare() error {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: [util.ErrInvalidHost] for a host that is not a hostname or a
+//   - error: [serviceurl.ErrInvalidHost] for a host that is not a hostname or a
 //     bracketed IPv6 address. An error wrapping [ErrInvalidPort] for a port
 //     that is not a number from 1 to 65535. An error wrapping
-//     [util.ErrInvalidQuery] for a malformed query, a query prop error, or
-//     [ErrAPIKeyMissing] for a missing or empty API key. The error from the
+//     [serviceurl.ErrInvalidQuery] for a malformed query, a query prop error,
+//     or [ErrAPIKeyMissing] for a missing or empty API key. The error from the
 //     config's checks, such as [ErrInvalidPriority].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
-	host, port, err := util.SplitURLHostPort(serviceURL)
+	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -220,7 +222,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	c.APIKey = strings.TrimPrefix(serviceURL.Path, "/")
 	c.Port = port
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -237,16 +239,16 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 //
 // Returns:
 //   - error: [ErrAPIKeyMissing] for a config without an API key. An error
-//     wrapping [util.ErrInvalidHost] for a host that holds a port or brackets.
-//     An error wrapping [ErrInvalidPriority] for a priority other than P1 to
-//     P5, or [ErrUnexpectedEntityType] for a visibleTo entry that is not a team
-//     or a user. Otherwise nil.
+//     wrapping [serviceurl.ErrInvalidHost] for a host that holds a port or
+//     brackets. An error wrapping [ErrInvalidPriority] for a priority other
+//     than P1 to P5, or [ErrUnexpectedEntityType] for a visibleTo entry that is
+//     not a team or a user. Otherwise nil.
 func (c *Config) validate() error {
 	if c.APIKey == "" {
 		return ErrAPIKeyMissing
 	}
 
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 

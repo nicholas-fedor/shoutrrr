@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds all configuration information for the Mattermost service.
@@ -96,16 +96,11 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	}
 
 	// Each value is one escaped segment, as the path is read.
-	path, rawPath := util.JoinEscapedPath(values)
-
-	var user *url.Userinfo
-	if c.UserName != "" {
-		user = url.User(c.UserName)
-	}
+	path, rawPath := serviceurl.JoinEscapedPath(values)
 
 	// URL is constructed with only the fields needed for service URL representation
 	return &url.URL{
-		User:       user,
+		User:       serviceurl.Userinfo(c.UserName, ""),
 		Host:       c.Host,
 		Path:       path,
 		RawPath:    rawPath,
@@ -122,13 +117,13 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query or
-//     a query parameter error. Otherwise the error from the config's checks,
-//     such as [ErrHostMissing] for a URL without a host.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query or a query parameter error. Otherwise the error from the config's
+//     checks, such as [ErrHostMissing] for a URL without a host.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	// The path holds the token and an optional channel. An escaped slash stays
 	// in its segment, so a token holding one is rejected.
-	path := util.SplitEscapedPath(strings.Trim(serviceURL.EscapedPath(), "/"))
+	path := serviceurl.SplitEscapedPath(strings.Trim(serviceURL.EscapedPath(), "/"))
 
 	// The host and token are checked on a copy first, so a URL without them
 	// leaves the config unchanged.
@@ -150,7 +145,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 		c.Channel = path[1]
 	}
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -166,15 +161,15 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 //
 // Returns:
 //   - error: [ErrHostMissing] for a host without a hostname, such as an empty
-//     host or a port alone. An error wrapping [util.ErrInvalidHost] or
-//     [util.ErrInvalidPort] for a host that a URL cannot hold.
+//     host or a port alone. An error wrapping [serviceurl.ErrInvalidHost] or
+//     [serviceurl.ErrInvalidPort] for a host that a URL cannot hold.
 //     [ErrNotEnoughArguments] for a config without a token. An error wrapping
-//     [util.ErrInvalidPathSegment] for a token that is not one segment of the
-//     webhook path. Otherwise nil.
+//     [serviceurl.ErrInvalidPathSegment] for a token that is not one segment of
+//     the webhook path. Otherwise nil.
 func (c *Config) validate() error {
 	// A Mattermost server has no default host.
 	// The host may carry a port, so a port alone names no host.
-	host, _, err := util.SplitURLHost(&url.URL{Host: c.Host})
+	host, _, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
@@ -187,7 +182,7 @@ func (c *Config) validate() error {
 		return ErrNotEnoughArguments
 	}
 
-	if err := util.ValidatePathSegment(c.Token); err != nil {
+	if err := serviceurl.ValidatePathSegment(c.Token); err != nil {
 		return fmt.Errorf("token: %w", err)
 	}
 

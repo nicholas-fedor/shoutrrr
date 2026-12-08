@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Gotify notification service.
@@ -197,9 +197,9 @@ func (c *Config) processQueryParameters(
 //   - url: The URL to parse configuration values from
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query or
-//     a query parameter error. Otherwise the error from the config's checks,
-//     such as [ErrInvalidToken] for a missing token.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query or a query parameter error. Otherwise the error from the config's
+//     checks, such as [ErrInvalidToken] for a missing token.
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	// Extract and clean the path from the URL
 	path := serviceURL.Path
@@ -219,7 +219,7 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	c.Host = serviceURL.Host
 	c.Token = path[tokenIndex:]
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -269,14 +269,14 @@ func (c *Config) tokenPath() string {
 //
 // Returns:
 //   - error: [ErrHostMissing] for a config without a host name. An error
-//     wrapping [util.ErrInvalidHost] or [util.ErrInvalidPort] for a host that
-//     a URL cannot hold. An error wrapping [util.ErrInvalidPathSegment] for a
-//     subpath with a "." or ".." segment. [ErrInvalidToken] for a missing
-//     token, a client token, or a token in neither application token format.
-//     Otherwise nil.
+//     wrapping [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort] for a
+//     host that a URL cannot hold. An error wrapping
+//     [serviceurl.ErrInvalidPathSegment] for a subpath with a "." or ".."
+//     segment. [ErrInvalidToken] for a missing token, a client token, or a
+//     token in neither application token format. Otherwise nil.
 func (c *Config) validate() error {
 	// The host may carry a port, so a port alone names no host.
-	host, _, err := util.SplitURLHost(&url.URL{Host: c.Host})
+	host, _, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
@@ -285,7 +285,7 @@ func (c *Config) validate() error {
 		return ErrHostMissing
 	}
 
-	if err := util.ValidatePathSegments(c.Path); err != nil {
+	if err := serviceurl.ValidatePathSegments(c.Path); err != nil {
 		return fmt.Errorf("subpath: %w", err)
 	}
 

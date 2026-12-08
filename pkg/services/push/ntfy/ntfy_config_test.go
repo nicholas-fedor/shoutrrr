@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Values shared by the tests.
@@ -254,12 +254,12 @@ func TestConfigSetURLErrors(t *testing.T) {
 		{name: "leading empty segment", rawURL: "ntfy://ntfy.sh//SECRETtopic", wantErr: ErrInvalidTopic},
 		{name: "empty base path segment", rawURL: "ntfy://ntfy.sh/ntfy//SECRETtopic", wantErr: ErrInvalidTopic},
 		{name: "trailing slash", rawURL: "ntfy://ntfy.sh/SECRETtopic/", wantErr: ErrInvalidTopic},
-		{name: "base path that walks up", rawURL: "ntfy://ntfy.sh/base/../../SECRETtopic", wantErr: util.ErrInvalidPathSegment},
-		{name: "dot base path", rawURL: "ntfy://ntfy.sh/./SECRETtopic", wantErr: util.ErrInvalidPathSegment},
+		{name: "base path that walks up", rawURL: "ntfy://ntfy.sh/base/../../SECRETtopic", wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "dot base path", rawURL: "ntfy://ntfy.sh/./SECRETtopic", wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "space in the topic", rawURL: "ntfy://ntfy.sh/SECRET%20topic", wantErr: ErrInvalidTopic},
 		{name: "dot in the topic", rawURL: "ntfy://ntfy.sh/SECRET.topic", wantErr: ErrInvalidTopic},
 		{name: "topic over 64 characters", rawURL: "ntfy://ntfy.sh/SECRET" + strings.Repeat("a", 59), wantErr: ErrInvalidTopic},
-		{name: "unbracketed IPv6 host", rawURL: "ntfy://2001:db8::1/" + testTopic, wantErr: util.ErrInvalidHost},
+		{name: "unbracketed IPv6 host", rawURL: "ntfy://2001:db8::1/" + testTopic, wantErr: serviceurl.ErrInvalidHost},
 		{name: "unknown key", rawURL: testServiceURL + "?foo=bar", wantErr: format.ErrInvalidConfigKey},
 		{name: "invalid priority", rawURL: testServiceURL + "?priority=extreme", wantErr: format.ErrInvalidEnumValue},
 		{name: "invalid bool", rawURL: testServiceURL + "?cache=maybe", wantErr: format.ErrInvalidBoolValue},

@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Values shared by the tests.
@@ -230,8 +230,8 @@ func TestConfigQueryResolver(t *testing.T) {
 // address with an optional port is accepted and that other values are
 // rejected.
 //
-// A port outside 1 to 65535 fails with util.ErrInvalidPort. An empty port, as
-// in a URL ending in a colon, means no port.
+// A port outside 1 to 65535 fails with serviceurl.ErrInvalidPort. An empty
+// port, as in a URL ending in a colon, means no port.
 func TestValidateHost(t *testing.T) {
 	t.Parallel()
 
@@ -243,7 +243,7 @@ func TestValidateHost(t *testing.T) {
 	}
 
 	for _, invalid := range []string{testHost + ":0", testHost + ":65536", "192.0.2.10:0"} {
-		require.ErrorIs(t, validateHost(invalid), util.ErrInvalidPort, invalid)
+		require.ErrorIs(t, validateHost(invalid), serviceurl.ErrInvalidPort, invalid)
 	}
 
 	for _, invalid := range []string{

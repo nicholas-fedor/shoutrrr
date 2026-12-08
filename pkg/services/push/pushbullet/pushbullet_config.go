@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -78,7 +79,7 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// Each target is one escaped segment, so a slash in an email address goes
 	// out as %2F and reads back whole.
-	path, rawPath := util.JoinEscapedPath(c.Targets)
+	path, rawPath := serviceurl.JoinEscapedPath(c.Targets)
 
 	return &url.URL{
 		Host:       c.Token,
@@ -134,17 +135,18 @@ func (c *Config) sendTargets() []string {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an access token error, an error wrapping [util.ErrInvalidQuery]
-//     for a malformed query, or a query prop error.
+//   - error: an access token error, an error wrapping
+//     [serviceurl.ErrInvalidQuery] for a malformed query, or a query prop
+//     error.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	// An escaped slash stays in its segment, so a target written by GetURL
 	// reads back whole.
-	targets := util.SplitEscapedPath(strings.TrimPrefix(serviceURL.EscapedPath(), "/"))
+	targets := serviceurl.SplitEscapedPath(strings.TrimPrefix(serviceURL.EscapedPath(), "/"))
 
 	// An unescaped # starts the fragment. It holds a channel tag and any
 	// targets after it, which are read the same way as the path.
 	if serviceURL.Fragment != "" {
-		targets = append(targets, util.SplitEscapedPath("#"+serviceURL.EscapedFragment())...)
+		targets = append(targets, serviceurl.SplitEscapedPath("#"+serviceURL.EscapedFragment())...)
 	}
 
 	if err := validateToken(serviceURL.Host); err != nil {
@@ -154,7 +156,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	c.Token = serviceURL.Host
 	c.Targets = targets
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -172,11 +174,11 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 //   - token: the access token.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidHost] for a token that a URL
-//     host cannot hold, or [ErrTokenIncorrectSize] for a token that is not
+//   - error: an error wrapping [serviceurl.ErrInvalidHost] for a token that a
+//     URL host cannot hold, or [ErrTokenIncorrectSize] for a token that is not
 //     [ExpectedTokenLength] characters long.
 func validateToken(token string) error {
-	if err := util.ValidateHostToken(token); err != nil {
+	if err := serviceurl.ValidateHostToken(token); err != nil {
 		return fmt.Errorf("access token: %w", err)
 	}
 

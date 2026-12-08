@@ -33,11 +33,11 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	mockTypes "github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // netKind is how a service reaches the network.
@@ -853,7 +853,7 @@ func TestIntegrationIPv6Hosts(t *testing.T) {
 
 			service, err := serviceRouter.Locate(withURLHost(t, fixtureURL, "2001:db8::1"))
 			closeService(t, service)
-			require.ErrorIs(t, err, util.ErrInvalidHost)
+			require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 		})
 	}
 }
@@ -862,8 +862,8 @@ func TestIntegrationIPv6Hosts(t *testing.T) {
 // the server it connects to rejects a URL port outside 1 to 65535.
 //
 // Port 0 is reserved and a port is a 16-bit number, so no such URL can reach a
-// server. Ports 0 and 65536 must each fail with [util.ErrInvalidPort], and a
-// port inside the range must still read.
+// server. Ports 0 and 65536 must each fail with [serviceurl.ErrInvalidPort],
+// and a port inside the range must still read.
 func TestIntegrationURLPortRange(t *testing.T) {
 	t.Parallel()
 
@@ -886,7 +886,7 @@ func TestIntegrationURLPortRange(t *testing.T) {
 			require.NoError(t, locate("8443"))
 
 			for _, port := range []string{"0", "65536"} {
-				assert.ErrorIs(t, locate(port), util.ErrInvalidPort, "port %s", port)
+				assert.ErrorIs(t, locate(port), serviceurl.ErrInvalidPort, "port %s", port)
 			}
 		})
 	}
@@ -1042,7 +1042,7 @@ func TestIntegrationMalformedQuery(t *testing.T) {
 					return
 				}
 
-				require.ErrorIs(t, err, util.ErrInvalidQuery)
+				require.ErrorIs(t, err, serviceurl.ErrInvalidQuery)
 			})
 		}
 	}

@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Webhook API URLs for the test webhook ID and token.
@@ -243,7 +243,7 @@ func TestConfigSetURLRejectsInvalidURLs(t *testing.T) {
 		{name: "mention that cannot be read", rawURL: "discord://token@123?mentions=channel", wantErr: ErrInvalidMention},
 		{name: "no token", rawURL: "discord://@123", wantErr: ErrMissingToken},
 		{name: "blank token", rawURL: "discord://%20%20@123", wantErr: ErrMissingToken},
-		{name: "dot-dot token", rawURL: "discord://..@123", wantErr: util.ErrInvalidPathSegment},
+		{name: "dot-dot token", rawURL: "discord://..@123", wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "extra path", rawURL: "discord://token@123/invalid", wantErr: ErrIllegalURLArgument},
 		{name: "unknown query key", rawURL: "discord://token@123?invalid_key=value"},
 	}
@@ -286,9 +286,9 @@ func TestConfigValidate(t *testing.T) {
 		{name: "webhook ID past 64 bits", config: Config{WebhookID: "18446744073709551616", Token: "test-token"}, wantErr: ErrInvalidWebhookID},
 		{name: "no token", config: Config{WebhookID: "123456789"}, wantErr: ErrMissingToken},
 		{name: "blank token", config: Config{WebhookID: "123456789", Token: "  "}, wantErr: ErrMissingToken},
-		{name: "dot token", config: Config{WebhookID: "123456789", Token: " . "}, wantErr: util.ErrInvalidPathSegment},
-		{name: "dot-dot token", config: Config{WebhookID: "123456789", Token: ".."}, wantErr: util.ErrInvalidPathSegment},
-		{name: "token with a slash", config: Config{WebhookID: "123456789", Token: "a/b"}, wantErr: util.ErrInvalidPathSegment},
+		{name: "dot token", config: Config{WebhookID: "123456789", Token: " . "}, wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "dot-dot token", config: Config{WebhookID: "123456789", Token: ".."}, wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "token with a slash", config: Config{WebhookID: "123456789", Token: "a/b"}, wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "thread ID", config: Config{WebhookID: "123456789", Token: "test-token", ThreadID: " 987654321 "}},
 		{name: "blank thread ID", config: Config{WebhookID: "123456789", Token: "test-token", ThreadID: "  "}},
 		{name: "thread ID not a number", config: Config{WebhookID: "123456789", Token: "test-token", ThreadID: "thread-1"}, wantErr: ErrInvalidThreadID},

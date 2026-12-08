@@ -18,10 +18,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/sms/twilio/mocks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -363,7 +363,7 @@ func TestSendChecksConfig(t *testing.T) {
 		name    string
 	}{
 		{name: "no recipients", change: func(config *Config) { config.ToNumbers = nil }, wantErr: ErrToNumbersMissing},
-		{name: "sender with a port", change: func(config *Config) { config.FromNumber = "+15551234567:443" }, wantErr: util.ErrInvalidHost},
+		{name: "sender with a port", change: func(config *Config) { config.FromNumber = "+15551234567:443" }, wantErr: serviceurl.ErrInvalidHost},
 		{name: "account SID with a question mark", change: func(config *Config) { config.AccountSID = "AC?" + config.AccountSID[3:] }, wantErr: ErrInvalidAccountSID},
 	}
 

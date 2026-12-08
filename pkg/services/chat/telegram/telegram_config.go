@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -205,7 +206,7 @@ func (c *Config) sendBudget() time.Duration {
 //
 // Returns:
 //   - error: [ErrInvalidToken] for an invalid bot token, an error wrapping
-//     [util.ErrInvalidQuery] for a malformed query, a query prop error,
+//     [serviceurl.ErrInvalidQuery] for a malformed query, a query prop error,
 //     [ErrNoChannelsDefined] when no chats are set, [ErrInvalidThreadID], or
 //     [ErrInvalidAPIURL].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
@@ -218,7 +219,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 		return ErrInvalidToken
 	}
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -278,8 +279,8 @@ func parseChat(chat string) (chatTarget, error) {
 //
 // Returns:
 //   - error: [ErrInvalidAPIURL] with the reason, also wrapping
-//     [util.ErrInvalidPort] for a port outside 1 to 65535, or nil for a valid
-//     or empty URL.
+//     [serviceurl.ErrInvalidPort] for a port outside 1 to 65535, or nil for a
+//     valid or empty URL.
 func validateAPIURL(rawURL string) error {
 	if rawURL == "" {
 		return nil
@@ -301,7 +302,7 @@ func validateAPIURL(rawURL string) error {
 	case apiURL.RawQuery != "" || apiURL.ForceQuery || strings.Contains(rawURL, "#"):
 		return fmt.Errorf("%w: the URL cannot hold a query or a fragment", ErrInvalidAPIURL)
 	default:
-		if _, _, err := util.SplitURLHost(apiURL); err != nil {
+		if _, _, err := serviceurl.SplitHost(apiURL); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidAPIURL, err)
 		}
 

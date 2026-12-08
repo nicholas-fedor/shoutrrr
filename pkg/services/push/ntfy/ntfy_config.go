@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -211,16 +212,16 @@ func (c *Config) apiURL(urlPath string) string {
 // host gets the same server.
 //
 // Returns:
-//   - error: an error wrapping a host error such as [util.ErrInvalidHost]
+//   - error: an error wrapping a host error such as [serviceurl.ErrInvalidHost]
 //     for a host that is not a hostname or a bracketed IPv6 address, or nil.
 func (c *Config) applyDefaultHost() error {
-	host, port, err := util.SplitURLHost(&url.URL{Host: c.Host})
+	host, port, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
 
 	if host == "" {
-		c.Host = util.JoinURLHost(DefaultHost, port)
+		c.Host = serviceurl.JoinHost(DefaultHost, port)
 	}
 
 	return nil
@@ -247,11 +248,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 		RawQuery:   format.BuildQuery(resolver),
 	}
 	if c.Username != "" {
-		if c.Password != "" {
-			result.User = url.UserPassword(c.Username, c.Password)
-		} else {
-			result.User = url.User(c.Username)
-		}
+		result.User = serviceurl.Userinfo(c.Username, c.Password)
 	}
 
 	return result
@@ -266,11 +263,11 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 // would.
 //
 // Returns:
-//   - error: a host error such as [util.ErrInvalidHost] for a host that is not
-//     a hostname or a bracketed IPv6 address. [ErrTopicRequired] for a missing
-//     topic. [ErrInvalidTopic] for an invalid topic name or an empty path
-//     segment. An error wrapping [util.ErrInvalidPathSegment] for a base path
-//     with a "." or ".." segment. An error wrapping
+//   - error: a host error such as [serviceurl.ErrInvalidHost] for a host that
+//     is not a hostname or a bracketed IPv6 address. [ErrTopicRequired] for a
+//     missing topic. [ErrInvalidTopic] for an invalid topic name or an empty
+//     path segment. An error wrapping [serviceurl.ErrInvalidPathSegment] for a
+//     base path with a "." or ".." segment. An error wrapping
 //     [format.ErrInvalidEnumValue] for a priority that is not one of its
 //     values. Otherwise nil.
 func (c *Config) prepare() error {
@@ -304,10 +301,11 @@ func (c *Config) prepare() error {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: a host error such as [util.ErrInvalidHost]. An error wrapping
-//     [util.ErrInvalidQuery] for a malformed query, or a query parameter error,
-//     such as a scheme other than http or https. Otherwise the error from the
-//     config's checks, such as [ErrInvalidTopic] for an invalid topic name.
+//   - error: a host error such as [serviceurl.ErrInvalidHost]. An error
+//     wrapping [serviceurl.ErrInvalidQuery] for a malformed query, or a query
+//     parameter error, such as a scheme other than http or https. Otherwise the
+//     error from the config's checks, such as [ErrInvalidTopic] for an invalid
+//     topic name.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	if serviceURL.User != nil {
 		password, _ := serviceURL.User.Password()
@@ -318,12 +316,12 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 		c.Username = ""
 	}
 
-	host, port, err := util.SplitURLHost(serviceURL)
+	host, port, err := serviceurl.SplitHost(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
 
-	c.Host = util.JoinURLHost(host, port)
+	c.Host = serviceurl.JoinHost(host, port)
 	c.Topic = strings.TrimPrefix(serviceURL.Path, "/")
 	c.Token = ""
 
@@ -332,7 +330,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	queryURL := *serviceURL
 	queryURL.RawQuery = strings.ReplaceAll(queryURL.RawQuery, ";", "%3b")
 
-	query, err := util.ParseURLQuery(&queryURL)
+	query, err := serviceurl.ParseQuery(&queryURL)
 	if err != nil {
 		return err
 	}
@@ -377,8 +375,8 @@ func isTopicName(name string) bool {
 //
 // Returns:
 //   - error: [ErrInvalidTopic] for an invalid topic name or an empty segment.
-//     An error wrapping [util.ErrInvalidPathSegment] for a base path with a
-//     "." or ".." segment. Otherwise nil.
+//     An error wrapping [serviceurl.ErrInvalidPathSegment] for a base path with
+//     a "." or ".." segment. Otherwise nil.
 func validateTopicPath(topicPath string) error {
 	dir, name := path.Split(topicPath)
 	if !isTopicName(name) {
@@ -396,7 +394,7 @@ func validateTopicPath(topicPath string) error {
 		return ErrInvalidTopic
 	}
 
-	if err := util.ValidatePathSegments(base); err != nil {
+	if err := serviceurl.ValidatePathSegments(base); err != nil {
 		return fmt.Errorf("topic base path: %w", err)
 	}
 

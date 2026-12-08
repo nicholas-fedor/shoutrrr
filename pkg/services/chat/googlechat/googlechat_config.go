@@ -6,10 +6,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the configuration for the Google Chat service.
@@ -106,14 +106,14 @@ func (c *Config) getURL(_ types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query,
-//     or the error from the config's checks, such as [ErrMissingKey].
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or the error from the config's checks, such as [ErrMissingKey].
 func (c *Config) setURL(_ types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.Host = serviceURL.Host
 	c.Host = c.webhookHost()
 	c.Path = serviceURL.Path
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -131,11 +131,12 @@ func (c *Config) setURL(_ types.ConfigQueryResolver, serviceURL *url.URL) error 
 // fails before a request.
 //
 // Returns:
-//   - error: [ErrMissingKey] or [ErrMissingToken] for an empty key or token.
-//     An error wrapping [util.ErrInvalidHost] or [util.ErrInvalidPort] for a
-//     host that a URL cannot hold, such as a port alone. [ErrMissingPath] for
-//     a path without a segment. An error wrapping [util.ErrInvalidPathSegment]
-//     for a path with a "." or ".." segment. Otherwise nil.
+//   - error: [ErrMissingKey] or [ErrMissingToken] for an empty key or token. An
+//     error wrapping [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort]
+//     for a host that a URL cannot hold, such as a port alone. [ErrMissingPath]
+//     for a path without a segment. An error wrapping
+//     [serviceurl.ErrInvalidPathSegment] for a path with a "." or ".." segment.
+//     Otherwise nil.
 func (c *Config) validate() error {
 	if c.Key == "" {
 		return ErrMissingKey
@@ -147,20 +148,20 @@ func (c *Config) validate() error {
 
 	// A config without a host uses the default host, but a port alone names
 	// no host.
-	host, _, err := util.SplitURLHost(&url.URL{Host: c.Host})
+	host, _, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 
 	if host == "" && c.Host != "" {
-		return fmt.Errorf("host: %w", util.ErrInvalidHost)
+		return fmt.Errorf("host: %w", serviceurl.ErrInvalidHost)
 	}
 
 	if strings.Trim(c.Path, "/") == "" {
 		return ErrMissingPath
 	}
 
-	if err := util.ValidatePathSegments(c.Path); err != nil {
+	if err := serviceurl.ValidatePathSegments(c.Path); err != nil {
 		return fmt.Errorf("space path: %w", err)
 	}
 

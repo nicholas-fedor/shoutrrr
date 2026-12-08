@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // parseTestURL parses rawURL and fails the test if it is invalid.
@@ -94,14 +94,14 @@ func TestConfigSetURLErrors(t *testing.T) {
 	}{
 		{name: "no arguments", rawURL: "ifttt://", wantErr: ErrMissingEvents},
 		{name: "missing webhook ID", rawURL: "ifttt:///?events=event1", wantErr: ErrMissingWebhookID},
-		{name: "webhook ID with a port", rawURL: "ifttt://SECRETid:8443/?events=event1", wantErr: util.ErrInvalidHost},
-		{name: "webhook ID in brackets", rawURL: "ifttt://[::1]/?events=event1", wantErr: util.ErrInvalidHost},
+		{name: "webhook ID with a port", rawURL: "ifttt://SECRETid:8443/?events=event1", wantErr: serviceurl.ErrInvalidHost},
+		{name: "webhook ID in brackets", rawURL: "ifttt://[::1]/?events=event1", wantErr: serviceurl.ErrInvalidHost},
 		{name: "missing events", rawURL: "ifttt://dummyID", wantErr: ErrMissingEvents},
 		{name: "empty events", rawURL: "ifttt://dummyID/?events=", wantErr: ErrMissingEvents},
 		{name: "only empty event names", rawURL: "ifttt://dummyID/?events=,", wantErr: ErrMissingEvents},
-		{name: "dot-dot event name", rawURL: "ifttt://dummyID/?events=a,..", wantErr: util.ErrInvalidPathSegment},
-		{name: "event name with a slash", rawURL: "ifttt://dummyID/?events=a%2Fb", wantErr: util.ErrInvalidPathSegment},
-		{name: "dot-dot webhook ID", rawURL: "ifttt://../?events=event1", wantErr: util.ErrInvalidPathSegment},
+		{name: "dot-dot event name", rawURL: "ifttt://dummyID/?events=a,..", wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "event name with a slash", rawURL: "ifttt://dummyID/?events=a%2Fb", wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "dot-dot webhook ID", rawURL: "ifttt://../?events=event1", wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "unknown prop", rawURL: "ifttt://dummyID/?events=event1&badquery=foo", wantErr: format.ErrInvalidConfigKey},
 		{name: "messagevalue not a number", rawURL: "ifttt://dummyID/?events=event1&messagevalue=abc", wantErr: format.ErrParseUintFailed},
 		{name: "messagevalue above 3", rawURL: "ifttt://dummyID/?events=event1&messagevalue=8", wantErr: ErrInvalidMessageValue},

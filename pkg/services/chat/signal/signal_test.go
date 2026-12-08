@@ -23,10 +23,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -499,8 +499,8 @@ func TestSendErrors(t *testing.T) {
 		{name: "invalid recipient param", params: &types.Params{"recipients": "alice"}, wantErr: ErrInvalidRecipient},
 		{name: "invalid to param", params: &types.Params{"to": testRecipient + ",group.AB!"}, wantErr: ErrInvalidRecipient},
 		{name: "empty recipients param", params: &types.Params{"recipients": ""}, wantErr: ErrNoRecipients},
-		{name: "port param out of range", params: &types.Params{"port": "65536"}, wantErr: util.ErrInvalidPort},
-		{name: "negative port param", params: &types.Params{"port": "-1"}, wantErr: util.ErrInvalidPort},
+		{name: "port param out of range", params: &types.Params{"port": "65536"}, wantErr: serviceurl.ErrInvalidPort},
+		{name: "negative port param", params: &types.Params{"port": "-1"}, wantErr: serviceurl.ErrInvalidPort},
 		{
 			name:    "no recipients",
 			config:  &Config{Host: "localhost", Port: 8080, Source: testSource, Recipients: []string{}},
@@ -514,7 +514,7 @@ func TestSendErrors(t *testing.T) {
 		{
 			name:    "host with a port",
 			config:  &Config{Host: "localhost:8080", Port: 8080, Source: testSource, Recipients: []string{testRecipient}},
-			wantErr: util.ErrInvalidHost,
+			wantErr: serviceurl.ErrInvalidHost,
 		},
 		{
 			name:    "undefined text mode",

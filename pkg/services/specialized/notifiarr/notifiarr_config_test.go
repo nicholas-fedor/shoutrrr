@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // testAPIKey is the API key in the test service URLs.
@@ -226,7 +226,7 @@ func TestConfigSetURLDotKey(t *testing.T) {
 	for _, rawURL := range []string{"notifiarr://..", "notifiarr://.", "notifiarr://?apikey=.."} {
 		config, resolver := DefaultConfig()
 
-		require.ErrorIs(t, config.setURL(&resolver, parseTestURL(t, rawURL)), util.ErrInvalidPathSegment, rawURL)
+		require.ErrorIs(t, config.setURL(&resolver, parseTestURL(t, rawURL)), serviceurl.ErrInvalidPathSegment, rawURL)
 	}
 }
 
@@ -242,6 +242,6 @@ func TestConfigSetURLKeyNotAHost(t *testing.T) {
 	} {
 		config, resolver := DefaultConfig()
 
-		require.ErrorIs(t, config.setURL(&resolver, parseTestURL(t, rawURL)), util.ErrInvalidHost, rawURL)
+		require.ErrorIs(t, config.setURL(&resolver, parseTestURL(t, rawURL)), serviceurl.ErrInvalidHost, rawURL)
 	}
 }

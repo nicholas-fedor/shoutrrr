@@ -3,10 +3,10 @@ package teams
 import (
 	"net/url"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config represents the configuration for the Teams service.
@@ -46,10 +46,10 @@ func (c *Config) GetURL() *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query,
-//     a query prop error, such as [format.ErrInvalidConfigKey] for an unknown
-//     key, or an error wrapping [ErrInvalidWebhookURL] for a webhook URL that
-//     Shoutrrr cannot send to.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, a query prop error, such as [format.ErrInvalidConfigKey] for an
+//     unknown key, or an error wrapping [ErrInvalidWebhookURL] for a webhook
+//     URL that Shoutrrr cannot send to.
 func (c *Config) SetURL(serviceURL *url.URL) error {
 	resolver := format.NewPropKeyResolver(c)
 
@@ -81,15 +81,15 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query,
-//     a query prop error, or an error wrapping [ErrInvalidWebhookURL] for a
-//     webhook URL that Shoutrrr cannot send to.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, a query prop error, or an error wrapping [ErrInvalidWebhookURL]
+//     for a webhook URL that Shoutrrr cannot send to.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.Color = ""
 	c.Title = ""
 	c.Host = ""
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -108,7 +109,7 @@ func (c *Config) apiURL(domain, service string) string {
 
 	return (&url.URL{
 		Scheme: scheme,
-		Host:   util.JoinURLHostPort(c.Host, c.requestPort()),
+		Host:   serviceurl.JoinHostPortNumber(c.Host, c.requestPort()),
 		Path:   apiPath,
 	}).String()
 }
@@ -155,7 +156,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 		port = 0
 	}
 
-	host := util.JoinURLHostPort(c.Host, port)
+	host := serviceurl.JoinHostPortNumber(c.Host, port)
 
 	// In a URL without a host, a path prefix without a leading slash would
 	// read back as the host.
@@ -190,11 +191,11 @@ func (c *Config) impliedPort() int {
 //
 // Returns:
 //   - error: [ErrTokenMissing] or [ErrHostMissing] for a missing field. An
-//     error wrapping [util.ErrInvalidHost] for a host that holds a port or
-//     brackets. An error wrapping [ErrInvalidPort] for a port outside 0 to
-//     65535. An error wrapping [util.ErrInvalidPathSegment] for a path prefix
-//     with a "." or ".." segment. [ErrInvalidService] for an invalid notify
-//     service. Otherwise nil.
+//     error wrapping [serviceurl.ErrInvalidHost] for a host that holds a port
+//     or brackets. An error wrapping [ErrInvalidPort] for a port outside 0 to
+//     65535. An error wrapping [serviceurl.ErrInvalidPathSegment] for a path
+//     prefix with a "." or ".." segment. [ErrInvalidService] for an invalid
+//     notify service. Otherwise nil.
 func (c *Config) prepare() error {
 	c.Targets = util.NonEmpty(c.Targets)
 
@@ -206,17 +207,17 @@ func (c *Config) prepare() error {
 		return ErrHostMissing
 	}
 
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 
 	if c.Port != 0 {
-		if err := util.ValidatePort(c.Port); err != nil {
+		if err := serviceurl.ValidatePort(c.Port); err != nil {
 			return err
 		}
 	}
 
-	if err := util.ValidatePathSegments(c.Path); err != nil {
+	if err := serviceurl.ValidatePathSegments(c.Path); err != nil {
 		return fmt.Errorf("path prefix: %w", err)
 	}
 
@@ -245,9 +246,9 @@ func (c *Config) requestPort() int {
 //
 // Returns:
 //   - An error if the host is not a hostname or a bracketed IPv6 address
-//     ([util.ErrInvalidHost]), the port is not a number from 1 to 65535
+//     ([serviceurl.ErrInvalidHost]), the port is not a number from 1 to 65535
 //     ([ErrInvalidPort]), the query is malformed
-//     ([util.ErrInvalidQuery]), a query parameter is invalid, or required
+//     ([serviceurl.ErrInvalidQuery]), a query parameter is invalid, or required
 //     fields are missing.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	if serviceURL.User != nil {
@@ -258,7 +259,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	// A zero port in the config selects the default port, so a URL that
 	// writes port 0 is rejected rather than read as the default.
-	host, port, err := util.SplitURLHostPort(serviceURL)
+	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -268,7 +269,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	c.Path = normalizePath(serviceURL.Path)
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

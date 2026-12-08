@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Signalgrid notification service.
@@ -93,10 +93,10 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: The service URL to parse.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query,
-//     or a query parameter error. Otherwise the error from the config's
-//     checks, such as one wrapping [util.ErrInvalidHost] for a channel token
-//     that a URL host cannot hold.
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or a query parameter error. Otherwise the error from the config's
+//     checks, such as one wrapping [serviceurl.ErrInvalidHost] for a channel
+//     token that a URL host cannot hold.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	if serviceURL.User != nil {
 		c.ClientKey = serviceURL.User.Username()
@@ -106,7 +106,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	c.Channel = serviceURL.Host
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -125,10 +125,10 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // before a request.
 //
 // Returns:
-//   - error: [ErrClientKeyMissing] or [ErrChannelMissing] for a missing
-//     field. A channel token that a URL host cannot hold gives an error
-//     wrapping [util.ErrInvalidHost]. A type that is not one of its values
-//     gives an error wrapping [format.ErrInvalidEnumValue]. Otherwise nil.
+//   - error: [ErrClientKeyMissing] or [ErrChannelMissing] for a missing field.
+//     A channel token that a URL host cannot hold gives an error wrapping
+//     [serviceurl.ErrInvalidHost]. A type that is not one of its values gives
+//     an error wrapping [format.ErrInvalidEnumValue]. Otherwise nil.
 func (c *Config) validate() error {
 	if c.ClientKey == "" {
 		return ErrClientKeyMissing
@@ -138,7 +138,7 @@ func (c *Config) validate() error {
 		return ErrChannelMissing
 	}
 
-	if err := util.ValidateHostToken(c.Channel); err != nil {
+	if err := serviceurl.ValidateHostToken(c.Channel); err != nil {
 		return fmt.Errorf("channel token: %w", err)
 	}
 

@@ -24,9 +24,9 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // HTTPClient defines the interface for HTTP operations.
@@ -771,7 +771,7 @@ func generateDeviceID(user, host string) string {
 //   - string: the host without a default port, or the host as given when it
 //     does not split.
 func normalizeHostForDeviceID(host string) string {
-	hostname, port, err := util.SplitURLHost(&url.URL{Host: host})
+	hostname, port, err := serviceurl.SplitHost(&url.URL{Host: host})
 	if err != nil {
 		return host
 	}
@@ -782,7 +782,7 @@ func normalizeHostForDeviceID(host string) string {
 		port = ""
 	}
 
-	return util.JoinURLHost(hostname, port)
+	return serviceurl.JoinHost(hostname, port)
 }
 
 // retryFits reports whether a retry may follow a wait. It may when the
