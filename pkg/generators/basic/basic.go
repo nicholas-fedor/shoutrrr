@@ -10,10 +10,10 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/color"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util/generator"
 )
 
 // Generator is the Basic Generator implementation for creating service configurations.
@@ -95,7 +95,7 @@ func (g *Generator) formatPrompt(field *format.FieldInfo) string {
 // instead. An answer is returned as typed, and the caller parses it. When the
 // input ends, an optional field takes its default value, while
 // a required field without a default, or a field whose earlier value was
-// rejected, fails with [generator.ErrInputClosed].
+// rejected, fails with [prompt.ErrInputClosed].
 //
 // Parameters:
 //   - field: the field to fill.
@@ -109,7 +109,7 @@ func (g *Generator) formatPrompt(field *format.FieldInfo) string {
 //   - string: the value for the field.
 //   - error: an error wrapping [ErrRequiredFieldMissing] for an empty answer to
 //     a required field without a default, a read error, or
-//     [generator.ErrInputClosed].
+//     [prompt.ErrInputClosed].
 func (g *Generator) getInputValue(
 	field *format.FieldInfo,
 	propKey string,
@@ -136,8 +136,8 @@ func (g *Generator) getInputValue(
 		return propValue, nil
 	}
 
-	prompt := g.formatPrompt(field)
-	_, _ = fmt.Fprint(cfg.Output, prompt)
+	question := g.formatPrompt(field)
+	_, _ = fmt.Fprint(cfg.Output, question)
 
 	if scanner.Scan() {
 		input := scanner.Text()
@@ -161,7 +161,7 @@ func (g *Generator) getInputValue(
 	_, _ = fmt.Fprint(cfg.Output, "\n")
 
 	if retry || (field.Required && field.DefaultValue == "") {
-		return "", fmt.Errorf("%s: %w", field.Name, generator.ErrInputClosed)
+		return "", fmt.Errorf("%s: %w", field.Name, prompt.ErrInputClosed)
 	}
 
 	return field.DefaultValue, nil

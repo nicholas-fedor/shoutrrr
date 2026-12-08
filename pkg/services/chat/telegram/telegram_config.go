@@ -159,8 +159,8 @@ func (c *Config) plaintextAPI() bool {
 func (c *Config) prepare() ([]chatTarget, error) {
 	c.Chats = lists.NonEmpty(c.Chats)
 
-	if !IsTokenValid(c.Token) {
-		return nil, ErrInvalidToken
+	if err := checkToken(c.Token); err != nil {
+		return nil, err
 	}
 
 	if len(c.Chats) < 1 {
@@ -215,8 +215,8 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	// The token is checked before the query is applied, so a URL with an
 	// invalid token leaves the config unchanged.
 	token := serviceURL.User.Username() + ":" + password
-	if !IsTokenValid(token) {
-		return ErrInvalidToken
+	if err := checkToken(token); err != nil {
+		return err
 	}
 
 	query, err := serviceurl.ParseQuery(serviceURL)

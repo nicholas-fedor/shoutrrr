@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util/generator"
 )
 
 // mockConfig implements types.ServiceConfig.
@@ -397,7 +397,7 @@ func TestGenerator_GenerateParsesAnswers(t *testing.T) {
 		{
 			name:    "input ends after an invalid duration",
 			input:   "\n\n30\n",
-			wantErr: generator.ErrInputClosed,
+			wantErr: prompt.ErrInputClosed,
 		},
 	}
 

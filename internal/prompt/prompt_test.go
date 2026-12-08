@@ -1,0 +1,245 @@
+package prompt
+
+import (
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"testing/iotest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// queryTimeout bounds each query in these tests, so a query that loops fails the
+// test instead of hanging until the test binary times out.
+const queryTimeout = 5 * time.Second
+
+// Errors the tests' readers and validators return.
+var (
+	// errReadFailed is the read error the failing reader returns.
+	errReadFailed = errors.New("read failed")
+
+	// errHasSpace is the error noSpaces returns for an answer with a space.
+	errHasSpace = errors.New("spaces not allowed")
+
+	// errEmpty is the error nonEmpty returns for an empty answer.
+	errEmpty = errors.New("answer is empty")
+)
+
+// TestDialogQueryBool covers the yes and no answers QueryBool reads from the
+// input and from props, and that it asks again after an answer that is neither.
+func TestDialogQueryBool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		input   string
+		props   map[string]string
+		want    bool
+		wantOut string
+	}{
+		{name: "yes", input: "yes\n", want: true},
+		{name: "y", input: "y\n", want: true},
+		{name: "true", input: "true\n", want: true},
+		{name: "1", input: "1\n", want: true},
+		{name: "no", input: "no\n", want: false},
+		{name: "0", input: "0\n", want: false},
+		{name: "neither, then yes", input: "maybe\nyes\n", want: true, wantOut: "answer must be yes or no"},
+		{name: "prop yes", props: map[string]string{"key": "yes"}, want: true, wantOut: "Using prop value"},
+		{name: "prop no", props: map[string]string{"key": "no"}, want: false, wantOut: "Using prop value"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+
+			dialog := NewDialog(strings.NewReader(tt.input), &out, tt.props)
+
+			assert.Equal(t, tt.want, dialog.QueryBool("Continue?", "key"))
+			assert.Contains(t, out.String(), tt.wantOut)
+			assert.NoError(t, dialog.Err())
+		})
+	}
+}
+
+// TestDialogQueryString covers answers from the input and from props, and that
+// an invalid answer or prop is reported and asked again while input lasts.
+func TestDialogQueryString(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		input     string
+		props     map[string]string
+		validator func(string) error
+		want      string
+		wantOut   string
+	}{
+		{name: "any answer", input: "hello there\n", validator: acceptAny, want: "hello there"},
+		{name: "empty answer", input: "\n", validator: acceptAny, want: ""},
+		{name: "valid answer", input: "user\n", validator: noSpaces, want: "user"},
+		{name: "invalid, then valid", input: "a b\nab\n", validator: noSpaces, want: "ab", wantOut: "spaces not allowed\n\n"},
+		{name: "prop value", props: map[string]string{"key": "prop"}, validator: acceptAny, want: "prop", wantOut: "Using prop value"},
+		{
+			name:      "invalid prop value, then typed answer",
+			input:     "typed\n",
+			props:     map[string]string{"key": "has space"},
+			validator: noSpaces,
+			want:      "typed",
+			wantOut:   "is not valid for",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+
+			dialog := NewDialog(strings.NewReader(tt.input), &out, tt.props)
+
+			assert.Equal(t, tt.want, dialog.QueryString("Enter:", tt.validator, "key"))
+			assert.Contains(t, out.String(), tt.wantOut)
+			assert.NoError(t, dialog.Err())
+		})
+	}
+}
+
+// TestQueryStringStopsWhenInputCloses verifies that a query returns once the
+// input ends, records ErrInputClosed, and that later queries return without
+// prompting.
+func TestQueryStringStopsWhenInputCloses(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	dialog := NewDialog(strings.NewReader(""), &out, nil)
+
+	assert.Empty(t, queryWithTimeout(t, dialog, "token"))
+	require.ErrorIs(t, dialog.Err(), ErrInputClosed)
+
+	prompts := strings.Count(out.String(), "Enter:")
+
+	assert.Empty(t, queryWithTimeout(t, dialog, "chat"))
+	assert.Equal(t, prompts, strings.Count(out.String(), "Enter:"), "a later query must not prompt")
+}
+
+// TestQueryStringUsesPropsAfterInputCloses verifies that a valid prop answers a
+// query even after the input has ended.
+func TestQueryStringUsesPropsAfterInputCloses(t *testing.T) {
+	t.Parallel()
+
+	dialog := NewDialog(strings.NewReader(""), io.Discard, map[string]string{"chat": "12345"})
+
+	assert.Empty(t, queryWithTimeout(t, dialog, "token"))
+	assert.Equal(t, "12345", queryWithTimeout(t, dialog, "chat"))
+}
+
+// TestQueryStringStopsOnReadError verifies that a read error ends the query and
+// is reported by Err, instead of prompting again.
+func TestQueryStringStopsOnReadError(t *testing.T) {
+	t.Parallel()
+
+	dialog := NewDialog(iotest.ErrReader(errReadFailed), io.Discard, nil)
+
+	assert.Empty(t, queryWithTimeout(t, dialog, "token"))
+	require.ErrorIs(t, dialog.Err(), errReadFailed)
+}
+
+// TestDialogWritelnf verifies that Writelnf formats its message and ends it
+// with a line break.
+func TestDialogWritelnf(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		format string
+		values []any
+		want   string
+	}{
+		{name: "plain", format: "Hello", want: "Hello\n"},
+		{name: "formatted", format: "Name: %s, Age: %d", values: []any{"Bob", 25}, want: "Name: Bob, Age: 25\n"},
+		{name: "empty", format: "", want: "\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+
+			NewDialog(strings.NewReader(""), &out, nil).Writelnf(tt.format, tt.values...)
+
+			assert.Equal(t, tt.want, out.String())
+		})
+	}
+}
+
+// acceptAny is a validator that accepts every answer.
+//
+// Returns:
+//   - error: always nil.
+func acceptAny(string) error {
+	return nil
+}
+
+// nonEmpty is a validator that fails an empty answer.
+//
+// Parameters:
+//   - answer: the answer.
+//
+// Returns:
+//   - error: errEmpty for an empty answer, else nil.
+func nonEmpty(answer string) error {
+	if answer == "" {
+		return errEmpty
+	}
+
+	return nil
+}
+
+// noSpaces is a validator that fails an answer with a space.
+//
+// Parameters:
+//   - answer: the answer.
+//
+// Returns:
+//   - error: errHasSpace for an answer with a space, else nil.
+func noSpaces(answer string) error {
+	if strings.Contains(answer, " ") {
+		return errHasSpace
+	}
+
+	return nil
+}
+
+// queryWithTimeout asks for a non-empty answer and fails the test when the query
+// does not return within the query timeout.
+//
+// Parameters:
+//   - t: the test.
+//   - dialog: the dialog to query.
+//   - key: the prop key for the answer.
+//
+// Returns:
+//   - string: the answer.
+func queryWithTimeout(t *testing.T, dialog *Dialog, key string) string {
+	t.Helper()
+
+	answer := make(chan string, 1)
+
+	go func() { answer <- dialog.QueryString("Enter:", nonEmpty, key) }()
+
+	select {
+	case got := <-answer:
+		return got
+	case <-time.After(queryTimeout):
+		t.Fatalf("query for %q did not return", key)
+
+		return ""
+	}
+}
