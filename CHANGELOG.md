@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Move service URL rules into internal/serviceurl by @nicholas-fedor in [#2471](https://github.com/nicholas-fedor/shoutrrr/pull/2471)
 - Move message text helpers into internal/msgtext by @nicholas-fedor in [#2469](https://github.com/nicholas-fedor/shoutrrr/pull/2469)
 
 ### Chores
