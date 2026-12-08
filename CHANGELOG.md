@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Move pkg/util helpers to the code that uses them by @nicholas-fedor in [#2477](https://github.com/nicholas-fedor/shoutrrr/pull/2477)
 - Move service URL rules into internal/serviceurl by @nicholas-fedor in [#2471](https://github.com/nicholas-fedor/shoutrrr/pull/2471)
 - Move message text helpers into internal/msgtext by @nicholas-fedor in [#2469](https://github.com/nicholas-fedor/shoutrrr/pull/2469)
 
