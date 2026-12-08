@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"strings"
@@ -175,6 +176,34 @@ func TestDialogWritelnf(t *testing.T) {
 			NewDialog(strings.NewReader(""), &out, nil).Writelnf(tt.format, tt.values...)
 
 			assert.Equal(t, tt.want, out.String())
+		})
+	}
+}
+
+// TestScanError verifies that a scanner stopped by a read error reports it,
+// and one stopped by the end of input reports ErrInputClosed.
+func TestScanError(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the scanner input with the error ScanError should report.
+	tests := []struct {
+		input   io.Reader
+		wantErr error
+		name    string
+	}{
+		{name: "input ends", input: strings.NewReader("line\n"), wantErr: ErrInputClosed},
+		{name: "read fails", input: iotest.ErrReader(errReadFailed), wantErr: errReadFailed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			scanner := bufio.NewScanner(tt.input)
+			for scanner.Scan() {
+			}
+
+			require.ErrorIs(t, ScanError(scanner), tt.wantErr)
 		})
 	}
 }

@@ -151,11 +151,7 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 		if !scanned {
 			// A scanner stops for good after an error or the end of input, so
 			// prompting again would loop forever.
-			if err := d.scanner.Err(); err != nil {
-				d.err = fmt.Errorf("reading input: %w", err)
-			} else {
-				d.err = ErrInputClosed
-			}
+			d.err = ScanError(d.scanner)
 
 			d.Writelnf("")
 
@@ -181,4 +177,20 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 //   - v: the values for the format string.
 func (d *Dialog) Writelnf(fmtStr string, v ...any) {
 	_, _ = fmt.Fprintf(d.writer, fmtStr+"\n", v...)
+}
+
+// ScanError returns why a scanner stopped, once its Scan has returned false.
+//
+// Parameters:
+//   - scanner: the stopped scanner.
+//
+// Returns:
+//   - error: an error wrapping the read error, or [ErrInputClosed] when the
+//     input ended.
+func ScanError(scanner *bufio.Scanner) error {
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("reading input: %w", err)
+	}
+
+	return ErrInputClosed
 }

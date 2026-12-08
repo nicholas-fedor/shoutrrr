@@ -22,6 +22,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -39,10 +40,14 @@ type Generator struct {
 // lineReader serves every prompt of a generation, so no prompt loses lines
 // that another read ahead.
 type lineReader struct {
-	// lines receives each input line, and is closed when the input ends.
+	// lines receives each input line. It is closed when the input ends or
+	// cannot be read, and when the generation ends.
 	lines chan string
 	// done is closed when the generation ends, so a pending send gives up.
 	done chan struct{}
+	// err is the error a prompt returns once lines is closed by the input
+	// stopping. It wraps [ErrScanFailed] and the reason reading stopped.
+	err error
 }
 
 // authResult is the outcome of the authorization step.
@@ -101,7 +106,8 @@ var (
 	ErrReadFileFailed = errors.New("failed to read file")
 	// ErrUnmarshalFailed indicates that a settings file is not valid JSON.
 	ErrUnmarshalFailed = errors.New("failed to unmarshal JSON")
-	// ErrScanFailed indicates that input ended before an answer was given.
+	// ErrScanFailed indicates that the input ended or could not be read before
+	// an answer was given.
 	ErrScanFailed = errors.New("failed to scan input")
 	// ErrTokenExchangeFailed indicates that the provider rejected the
 	// verification code or could not be reached.
@@ -173,17 +179,6 @@ func (g *Generator) Generate(
 	return oauth2Generator(ctx, lines, output)
 }
 
-// next returns the next input line.
-//
-// Returns:
-//   - string: the line, without its line ending.
-//   - bool: false when the input has ended.
-func (l *lineReader) next() (string, bool) {
-	line, ok := <-l.lines
-
-	return line, ok
-}
-
 // stop ends the generation's use of the reader. A read that is still pending
 // on the input stays blocked until the input delivers a line or ends.
 func (l *lineReader) stop() {
@@ -198,7 +193,7 @@ func (l *lineReader) stop() {
 // Returns:
 //   - *lineReader: the reader.
 func newLineReader(input io.Reader) *lineReader {
-	reader := &lineReader{lines: make(chan string), done: make(chan struct{})}
+	reader := &lineReader{lines: make(chan string), done: make(chan struct{}), err: nil}
 
 	go func() {
 		defer close(reader.lines)
@@ -211,6 +206,10 @@ func newLineReader(input io.Reader) *lineReader {
 				return
 			}
 		}
+
+		// The deferred close runs after this write, so a receiver that sees the
+		// lines end also sees why.
+		reader.err = fmt.Errorf("%w: %w", ErrScanFailed, prompt.ScanError(scanner))
 	}()
 
 	return reader
@@ -412,7 +411,7 @@ func authorizeLoopback(
 			if !ok {
 				// The sender's address is read from the same input after the
 				// code, so the flow cannot complete without more input.
-				return "", fmt.Errorf("verification code: %w", ErrScanFailed)
+				return "", fmt.Errorf("verification code: %w", lines.err)
 			}
 
 			if strings.TrimSpace(line) == "" {
@@ -657,26 +656,26 @@ func listenLoopback(ctx context.Context, redirect *url.URL) ([]net.Listener, str
 	return listeners, port, nil
 }
 
-// ask writes a prompt and reads the answer.
+// ask writes a question and reads the answer.
 //
 // Parameters:
 //   - lines: the user's input.
-//   - output: receives the prompt.
-//   - prompt: the prompt.
+//   - output: receives the question.
+//   - question: the question.
 //   - field: the answer's name, for the error.
 //
 // Returns:
 //   - string: the answer.
 //   - error: an output error, or an error wrapping [ErrScanFailed] when the
-//     input has ended.
-func ask(lines *lineReader, output io.Writer, prompt, field string) (string, error) {
-	if _, err := fmt.Fprint(output, prompt); err != nil {
+//     input has ended or could not be read.
+func ask(lines *lineReader, output io.Writer, question, field string) (string, error) {
+	if _, err := fmt.Fprint(output, question); err != nil {
 		return "", fmt.Errorf("writing to output: %w", err)
 	}
 
-	answer, ok := lines.next()
+	answer, ok := <-lines.lines
 	if !ok {
-		return "", fmt.Errorf("%s: %w", field, ErrScanFailed)
+		return "", fmt.Errorf("%s: %w", field, lines.err)
 	}
 
 	return answer, nil
@@ -757,7 +756,8 @@ func noRefreshTokenWarning(token *oauth2.Token) string {
 // Returns:
 //   - *smtp.Config: the SMTP configuration.
 //   - error: an output error, an error wrapping [ErrScanFailed] when input
-//     ends early, or an authorization or token exchange error.
+//     ends early or cannot be read, or an authorization or token exchange
+//     error.
 func oauth2Generator(ctx context.Context, lines *lineReader, output io.Writer) (*smtp.Config, error) {
 	// questions lists the settings asked for, in order, with their prompts.
 	questions := []struct {

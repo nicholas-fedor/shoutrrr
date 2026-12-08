@@ -1,9 +1,11 @@
 package xoauth2
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +25,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
 )
 
@@ -79,6 +83,9 @@ const (
 	// flowTimeout bounds each wait on a running flow.
 	flowTimeout = 10 * time.Second
 )
+
+// errReadFailed is the error a failing input reader returns.
+var errReadFailed = errors.New("read failed")
 
 // ServeHTTP records the request form and writes the scripted response.
 //
@@ -403,11 +410,14 @@ func createTempFile(t *testing.T, content string) string {
 func TestGenerator_Generate(t *testing.T) {
 	t.Parallel()
 
+	// tests lists each generator path with its input, nil for none, and the
+	// error it reports.
 	tests := []struct {
-		name      string
+		input     io.Reader
 		props     map[string]string
-		args      []string
+		name      string
 		errMsg    string
+		args      []string
 		wantErrIs []error
 	}{
 		{
@@ -441,7 +451,21 @@ func TestGenerator_Generate(t *testing.T) {
 			props:     map[string]string{},
 			args:      []string{},
 			errMsg:    "failed to scan input",
-			wantErrIs: []error{ErrScanFailed},
+			wantErrIs: []error{ErrScanFailed, prompt.ErrInputClosed},
+		},
+		{
+			name:      "interactive generator input fails",
+			props:     map[string]string{},
+			input:     iotest.ErrReader(errReadFailed),
+			errMsg:    "reading input",
+			wantErrIs: []error{ErrScanFailed, errReadFailed},
+		},
+		{
+			name:      "interactive generator line over the scanner limit",
+			props:     map[string]string{},
+			input:     strings.NewReader(strings.Repeat("x", bufio.MaxScanTokenSize) + "\n"),
+			errMsg:    "reading input",
+			wantErrIs: []error{ErrScanFailed, bufio.ErrTooLong},
 		},
 	}
 
@@ -449,7 +473,12 @@ func TestGenerator_Generate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &Generator{Input: strings.NewReader(""), Output: io.Discard}
+			input := tt.input
+			if input == nil {
+				input = strings.NewReader("")
+			}
+
+			g := &Generator{Input: input, Output: io.Discard}
 
 			got, err := g.Generate(nil, tt.props, tt.args)
 
@@ -757,7 +786,8 @@ func TestLoopbackRedirect(t *testing.T) {
 // TestLoopbackRedirectOutcomes verifies the other ways a loopback flow ends.
 //   - A provider error ends it with [ErrAuthorizationDenied].
 //   - A pasted address or code completes it without the browser.
-//   - Input that ends fails it with [ErrScanFailed] before any exchange.
+//   - Input that ends or cannot be read fails it with [ErrScanFailed]
+//     before any exchange.
 //   - An empty pasted line keeps the wait.
 //   - A canceled context ends the wait.
 func TestLoopbackRedirectOutcomes(t *testing.T) {
@@ -810,20 +840,34 @@ func TestLoopbackRedirectOutcomes(t *testing.T) {
 		})
 	}
 
-	t.Run("input ends before the browser returns", func(t *testing.T) {
-		t.Parallel()
+	// stops lists how the input stops before the browser returns, with the
+	// reason the error wraps.
+	stops := []struct {
+		closeErr error
+		wantErr  error
+		name     string
+	}{
+		{name: "input ends before the browser returns", wantErr: prompt.ErrInputClosed},
+		{name: "input fails before the browser returns", closeErr: errReadFailed, wantErr: errReadFailed},
+	}
 
-		endpoint, tokenURL := newTokenServer(t, http.StatusOK, refreshBody)
-		flow := startRunOAuth2Flow(t, t.Context(), newTestConfig(tokenURL, "http://127.0.0.1"))
+	for _, tt := range stops {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		flow.authRequest(t)
-		require.NoError(t, flow.input.Close())
+			endpoint, tokenURL := newTokenServer(t, http.StatusOK, refreshBody)
+			flow := startRunOAuth2Flow(t, t.Context(), newTestConfig(tokenURL, "http://127.0.0.1"))
 
-		result := flow.result(t)
-		require.ErrorIs(t, result.err, ErrScanFailed)
-		assert.Contains(t, result.err.Error(), "verification code")
-		assert.Nil(t, endpoint.lastForm(), "no code may be exchanged without input for the sender")
-	})
+			flow.authRequest(t)
+			require.NoError(t, flow.input.CloseWithError(tt.closeErr))
+
+			result := flow.result(t)
+			require.ErrorIs(t, result.err, ErrScanFailed)
+			require.ErrorIs(t, result.err, tt.wantErr)
+			assert.Contains(t, result.err.Error(), "verification code")
+			assert.Nil(t, endpoint.lastForm(), "no code may be exchanged without input for the sender")
+		})
+	}
 
 	t.Run("empty line keeps the wait", func(t *testing.T) {
 		t.Parallel()
