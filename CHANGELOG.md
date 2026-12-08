@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update go toolchain directive to v1.27.5 by @renovate[bot] in [#2485](https://github.com/nicholas-fedor/shoutrrr/pull/2485)
 - Update matrixdotorg/synapse:latest docker digest to e2fe2a5 by @renovate[bot] in [#2481](https://github.com/nicholas-fedor/shoutrrr/pull/2481)
 - Update binwiederhier/ntfy:latest docker digest to 921f9ad by @renovate[bot] in [#2480](https://github.com/nicholas-fedor/shoutrrr/pull/2480)
 - Annotate gosec false positives with nosec comments by @nicholas-fedor in [#2463](https://github.com/nicholas-fedor/shoutrrr/pull/2463)
