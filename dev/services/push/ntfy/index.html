@@ -3164,10 +3164,13 @@ A request to the base path itself fails there with a "page not found" error inst
 </tbody>
 </table>
 <h3 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h3>
-<p>If your ntfy server requires authentication, put a username and password in the URL, or pass an <a href="https://docs.ntfy.sh/publish/#access-tokens">access token</a> with the <code>token</code> query parameter.</p>
+<p>If your ntfy server requires authentication, put a username and password in the URL, or pass an <a href="https://docs.ntfy.sh/publish/#access-tokens">access token</a> with the <code>token</code> query parameter.
+ntfy reads a Basic auth password with an empty username as an access token.
+A token can therefore also go in the URL as the password, as in <code>ntfy://:ACCESS_TOKEN@ntfy.sh/TOPIC</code>.
+Shoutrrr sends such a token as Basic auth with an empty username.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>Shoutrrr sends the token as <code>Authorization: Bearer ACCESS_TOKEN</code>. If you set both a token and a username or password, the token wins and Shoutrrr skips Basic auth.</p>
+<p>Shoutrrr sends a <code>token</code> query parameter as <code>Authorization: Bearer ACCESS_TOKEN</code>. If you set both a <code>token</code> parameter and a username or password, the <code>token</code> parameter wins and Shoutrrr skips Basic auth.</p>
 </div>
 <h2 id="features">Features<a class="headerlink" href="#features" title="Permanent link">&para;</a></h2>
 <p>Ntfy offers several advanced features that enhance notification capabilities:</p>
@@ -3307,7 +3310,7 @@ Both still work and log a warning the first time they are used. A <code>scheme</
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 14, 2026 22:39:10 UTC"><span class="timeago" datetime="2026-11-14T22:39:10+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 14, 2026 22:39:10 UTC">2026-11-14</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 8, 2026 07:50:42 UTC"><span class="timeago" datetime="2026-12-08T07:50:42+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 8, 2026 07:50:42 UTC">2026-12-08</span>
   </span>
 
     
