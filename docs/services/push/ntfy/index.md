@@ -57,6 +57,8 @@ A message over ntfy's message size limit, 4096 bytes by default, is handled as f
 ### Authentication
 
 If your ntfy server requires authentication, put a username and password in the URL, or pass an [access token](https://docs.ntfy.sh/publish/#access-tokens) with the `token` query parameter.
+ntfy reads a Basic auth password with an empty username as an access token.
+A token can therefore also go in the URL as the password, as in `ntfy://:ACCESS_TOKEN@ntfy.sh/TOPIC`.
 
 !!! note
     Shoutrrr sends the token as `Authorization: Bearer ACCESS_TOKEN`. If you set both a token and a username or password, the token wins and Shoutrrr skips Basic auth.

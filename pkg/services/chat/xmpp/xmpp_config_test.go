@@ -227,6 +227,14 @@ func TestConfigGetURL(t *testing.T) {
 
 		assert.Nil(t, (&Config{Host: "xmpp.example.com", scheme: Scheme, Port: DefaultPort}).GetURL().User)
 	})
+
+	t.Run("password without a user", func(t *testing.T) {
+		t.Parallel()
+
+		serviceURL := (&Config{Host: "xmpp.example.com", scheme: Scheme, Port: DefaultPort, Password: "secret"}).GetURL()
+
+		assert.Equal(t, ":secret", serviceURL.User.String())
+	})
 }
 
 // TestConfigHelpers verifies the auth JID, MUC nick, and TLS helpers.

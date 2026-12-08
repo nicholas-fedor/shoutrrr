@@ -240,18 +240,14 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 		topicPath = "/" + topicPath
 	}
 
-	result := &url.URL{
+	return &url.URL{
 		Host:       c.Host,
 		Scheme:     Scheme,
 		ForceQuery: true,
 		Path:       topicPath,
 		RawQuery:   format.BuildQuery(resolver),
+		User:       serviceurl.Userinfo(c.Username, c.Password),
 	}
-	if c.Username != "" {
-		result.User = serviceurl.Userinfo(c.Username, c.Password)
-	}
-
-	return result
 }
 
 // prepare drops the empty tags and actions, as reading a list setting does.

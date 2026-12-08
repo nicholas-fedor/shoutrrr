@@ -372,8 +372,9 @@ Every service follows the same rules, so services behave alike for users and for
   It also sends with the fixture's config with each enum field set to a value outside its enum.
   When reading such a config's own URL fails, a service passes only if the send returns an error before any request or dial.
 - The `send_like_read_back` contract check sends with the same configs when their URLs read back.
-  A service passes when the send reaches the same endpoints as a send with the config read back from its URL.
-  The check reads each URL back from its text, as a user stores it.
+  A service passes when the send makes the same requests, with the same headers and bodies, as a send with the config read back from its URL.
+  It must also dial the same addresses and return the same error.
+  The check reads each URL back from its text through a router, as a user stores and reads it.
   The configs also include the fixture's config with each server subpath field set to a path without a leading slash, both with its host and without one.
   The configs also include the fixture's config with each deprecated field set in code and its replacement cleared.
   Reading such a config's URL back moves the value into the replacement, so the send must do the same.
