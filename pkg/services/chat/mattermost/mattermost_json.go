@@ -6,8 +6,8 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/chaticon"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // JSON represents the payload structure for Mattermost notifications.
@@ -54,7 +54,7 @@ func (j *JSON) SetIcon(icon string) {
 //   - error: [ErrMessageMissing] when the title and message are both empty, or
 //     the encoding error.
 func CreateJSONPayload(config *Config, message string, params *types.Params) ([]byte, error) {
-	text := util.TitledMessage(config.Title, message)
+	text := msgtext.Titled(config.Title, message)
 	if text == "" {
 		return nil, ErrMessageMissing
 	}

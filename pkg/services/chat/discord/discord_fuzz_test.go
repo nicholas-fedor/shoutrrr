@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // FuzzCreateEmbedPayload checks that a payload built from embeds counted once
@@ -69,7 +69,7 @@ func FuzzCreateEmbedPayload(f *testing.F) {
 			}
 		}
 
-		embedTitle := util.Ellipsis(title, maxEmbedTitle)
+		embedTitle := msgtext.Ellipsis(title, maxEmbedTitle)
 		want := createEmbedPayloadCounting(items, embedTitle, colors)
 
 		require.Equal(t, want, embedPayload(items, embedTitle, colors))
@@ -108,7 +108,7 @@ func createEmbedPayloadCounting(items []types.MessageItem, title string, colors 
 		}
 
 		shorten := func(text string) string {
-			return util.Ellipsis(text, utf8.RuneCountInString(text)-(embedLength(embed)-budget))
+			return msgtext.Ellipsis(text, utf8.RuneCountInString(text)-(embedLength(embed)-budget))
 		}
 
 		if embedLength(embed) > budget {

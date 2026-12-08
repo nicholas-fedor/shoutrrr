@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/dedupe"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	internalUtil "github.com/nicholas-fedor/shoutrrr/internal/util"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
@@ -155,7 +156,7 @@ func run(cmd *cobra.Command) error {
 			}
 		}
 
-		logf("Message: %s", util.Ellipsis(message, MaxMessageLength))
+		logf("Message: %s", msgtext.Ellipsis(message, MaxMessageLength))
 
 		if title != "" {
 			logf("Title: %v", title)

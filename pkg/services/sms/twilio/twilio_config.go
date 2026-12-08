@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -128,7 +129,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - error: [ErrMessageMissing] for an empty body, or [ErrMessageTooLong] for
 //     a body over 1600 characters.
 func (c *Config) messageBody(message string) (string, error) {
-	body := util.TitledMessage(c.Title, message)
+	body := msgtext.Titled(c.Title, message)
 	if body == "" {
 		return "", ErrMessageMissing
 	}
