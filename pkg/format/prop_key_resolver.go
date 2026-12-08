@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // configPointer is a pointer to a config struct.
@@ -605,7 +604,7 @@ func configValue(config types.ServiceConfig) reflect.Value {
 // Returns:
 //   - bool: true for booleans, numbers, and strings.
 func isScalarKind(kind reflect.Kind) bool {
-	return kind == reflect.Bool || kind == reflect.String || util.IsNumeric(kind)
+	return kind == reflect.Bool || kind == reflect.String || isNumeric(kind)
 }
 
 // applyToCopy applies a change to a copy of a send's config and copies the

@@ -1,6 +1,7 @@
 package twilio
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"slices"
@@ -13,7 +14,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config for the Twilio SMS notification service.
@@ -257,7 +257,17 @@ func (c *Config) usesMessagingService() bool {
 // Returns:
 //   - bool: true when value has the SID format.
 func isSID(value, prefix string) bool {
-	return len(value) == sidLength && strings.HasPrefix(value, prefix) && util.IsHex(value[len(prefix):])
+	digits, found := strings.CutPrefix(value, prefix)
+	if !found || len(value) != sidLength {
+		return false
+	}
+
+	// Decoding checks each digit.
+	var decoded [sidLength / 2]byte
+
+	_, err := hex.Decode(decoded[:], []byte(digits))
+
+	return err == nil
 }
 
 // normalizeSender strips common formatting characters (spaces, dashes,

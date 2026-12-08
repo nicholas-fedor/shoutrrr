@@ -2,10 +2,10 @@ package format
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/color"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // ConsoleTreeRenderer renders a ContainerNode tree into an ansi-colored console string.
@@ -179,7 +179,7 @@ func (r ConsoleTreeRenderer) writeContainer(
 	node *ContainerNode,
 ) int {
 	kind := node.Type.Kind()
-	hasKeys := !util.IsCollection(kind)
+	hasKeys := kind != reflect.Slice && kind != reflect.Array
 
 	totalLen := ContainerBracketLength // Length of the opening and closing brackets ({ } or [ ])
 

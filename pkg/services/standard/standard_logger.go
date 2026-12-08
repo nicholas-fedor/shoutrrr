@@ -2,11 +2,12 @@ package standard
 
 import (
 	"context"
+	"io"
+	"log"
 	"log/slog"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/logbridge"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Logger provides a service's logging methods. Debug, Info, and Warn log
@@ -26,6 +27,10 @@ type Logger struct {
 
 // discardLogger discards every record. A Logger without a logger logs to it.
 var discardLogger = slog.New(slog.DiscardHandler)
+
+// discardOutput discards every line. Output returns it for a Logger without a
+// logger.
+var discardOutput = log.New(io.Discard, "", 0)
 
 // Debug logs msg with its attributes at [slog.LevelDebug], for detail that
 // helps to trace a send, such as a request that succeeded.
@@ -99,7 +104,7 @@ func (sl *Logger) Logf(format string, v ...any) {
 //     discards everything when there is none.
 func (sl *Logger) Output() types.StdLogger {
 	if sl.logger == nil {
-		return util.DiscardLogger
+		return discardOutput
 	}
 
 	return sl.logger

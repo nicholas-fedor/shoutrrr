@@ -6,10 +6,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the configuration for the OpsGenie service.
@@ -182,8 +182,8 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 // Returns:
 //   - error: the error from the config's checks, such as [ErrAPIKeyMissing].
 func (c *Config) prepare() error {
-	c.Actions = util.NonEmpty(c.Actions)
-	c.Tags = util.NonEmpty(c.Tags)
+	c.Actions = lists.NonEmpty(c.Actions)
+	c.Tags = lists.NonEmpty(c.Tags)
 	c.Priority = strings.ToUpper(c.Priority)
 
 	if c.Host == "" {

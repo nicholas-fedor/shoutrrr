@@ -69,12 +69,12 @@ const (
 	ContainerToken
 )
 
-// Number bases that numeric fields are written in.
+// Number bases that numeric fields are read and written in.
 const (
 	// BaseDecimalLen is base 10.
 	BaseDecimalLen = 10
-	// BaseHexLen is base 16, in which unsigned values are written with a 0x
-	// prefix.
+	// BaseHexLen is base 16. Unsigned values are written in it with a 0x
+	// prefix, and a number with a # or 0x prefix is read in it.
 	BaseHexLen = 16
 )
 

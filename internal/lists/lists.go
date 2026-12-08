@@ -1,4 +1,4 @@
-package util
+package lists
 
 import "slices"
 

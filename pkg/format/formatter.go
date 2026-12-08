@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Constants for map parsing and type sizes.
@@ -242,7 +242,7 @@ func setDurationField(configField reflect.Value, inputValue string) (bool, error
 //   - error: an error wrapping [ErrParseIntFailed] when the number does not
 //     parse or does not fit the field.
 func setIntField(configField reflect.Value, field *FieldInfo, inputValue string) (bool, error) {
-	number, base := util.StripNumberPrefix(inputValue)
+	number, base := stripNumberPrefix(inputValue)
 	if base == 0 {
 		base = field.Base
 	}
@@ -274,7 +274,7 @@ func setIntField(configField reflect.Value, field *FieldInfo, inputValue string)
 //   - error: an error wrapping [ErrParseUintFailed] when the number does not
 //     parse or does not fit the field.
 func setUintField(configField reflect.Value, field *FieldInfo, inputValue string) (bool, error) {
-	number, base := util.StripNumberPrefix(inputValue)
+	number, base := stripNumberPrefix(inputValue)
 	if base == 0 {
 		base = field.Base
 	}
@@ -419,7 +419,7 @@ func setSliceOrArrayField(
 	values := strings.Split(inputValue, string(field.ItemSeparator))
 
 	if field.Type.Kind() == reflect.Slice {
-		values = util.NonEmpty(values)
+		values = lists.NonEmpty(values)
 		if len(values) == 0 {
 			configField.SetZero()
 
@@ -582,7 +582,7 @@ func getMapValue(valueType reflect.Type, valueRaw string) (reflect.Value, error)
 //     parse or fit the type, [ErrUnexpectedUintKind] for a type that is not an
 //     unsigned integer, or nil.
 func getMapUintValue(valueRaw string, valueType reflect.Type) (reflect.Value, error) {
-	number, base := util.StripNumberPrefix(valueRaw)
+	number, base := stripNumberPrefix(valueRaw)
 
 	if base == 0 {
 		base = 10 // Default to decimal for maps if no prefix
@@ -671,7 +671,7 @@ func getMapUintValue(valueRaw string, valueType reflect.Type) (reflect.Value, er
 //     parse or fit the type, [ErrUnexpectedIntKind] for a type that is not a
 //     signed integer, or nil.
 func getMapIntValue(valueRaw string, valueType reflect.Type) (reflect.Value, error) {
-	number, base := util.StripNumberPrefix(valueRaw)
+	number, base := stripNumberPrefix(valueRaw)
 
 	if base == 0 {
 		base = 10 // Default to decimal for maps if no prefix
@@ -779,4 +779,26 @@ func GetConfigFieldString(config reflect.Value, field *FieldInfo) (string, error
 	}
 
 	return strVal, nil
+}
+
+// stripNumberPrefix cuts a # or 0x prefix off a number and gives the base it
+// names. The x may be in either case.
+//
+// Parameters:
+//   - input: the number as written.
+//
+// Returns:
+//   - string: the number without its prefix.
+//   - int: 16 after a prefix. Otherwise 0, so strconv reads the base from the
+//     number itself.
+func stripNumberPrefix(input string) (string, int) {
+	if strings.HasPrefix(input, "#") {
+		return input[1:], BaseHexLen
+	}
+
+	if strings.HasPrefix(input, "0x") || strings.HasPrefix(input, "0X") {
+		return input[2:], BaseHexLen
+	}
+
+	return input, 0
 }

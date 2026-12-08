@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config is the configuration for the matrix service.
@@ -126,7 +126,7 @@ func (c *Config) loginKey() loginKey {
 //   - error: the error from the config's checks, such as
 //     [ErrMissingCredentials].
 func (c *Config) prepare() error {
-	c.Rooms = util.NonEmpty(c.Rooms)
+	c.Rooms = lists.NonEmpty(c.Rooms)
 
 	var rooms []string
 
@@ -158,7 +158,7 @@ func (c *Config) prepare() error {
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
 	budget := defaultHTTPTimeout * minRequestsPerSend
-	if rooms := len(util.NonEmpty(c.Rooms)); rooms > 0 {
+	if rooms := len(lists.NonEmpty(c.Rooms)); rooms > 0 {
 		budget = roomBudget.Total(rooms)
 	}
 

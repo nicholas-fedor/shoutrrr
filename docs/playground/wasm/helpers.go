@@ -10,7 +10,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // urlTypeName is the reflected type name for *url.URL fields,
@@ -39,21 +38,32 @@ func classifyType(typ reflect.Type, isEnum bool) string {
 		return "string"
 	}
 
-	kind := typ.Kind()
-
-	switch {
-	case kind == reflect.String:
+	switch kind := typ.Kind(); kind {
+	case reflect.String:
 		return "string"
-	case kind == reflect.Bool:
+	case reflect.Bool:
 		return "bool"
-	case util.IsSignedInt(kind):
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return "int"
-	case util.IsUnsignedInt(kind):
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return "uint"
-	case util.IsCollection(kind):
+	case reflect.Slice, reflect.Array:
 		return "array"
-	case kind == reflect.Map:
+	case reflect.Map:
 		return "map"
+	case reflect.Invalid,
+		reflect.Uintptr,
+		reflect.Float32,
+		reflect.Float64,
+		reflect.Complex64,
+		reflect.Complex128,
+		reflect.Chan,
+		reflect.Func,
+		reflect.Interface,
+		reflect.Pointer,
+		reflect.Struct,
+		reflect.UnsafePointer:
+		return kind.String()
 	default:
 		return kind.String()
 	}

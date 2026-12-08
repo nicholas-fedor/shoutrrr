@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // recordingHandler records the records it handles, with the context of each.
@@ -124,7 +123,7 @@ func TestLoggerOutput(t *testing.T) {
 	discarding.SetLogger(nil)
 
 	for _, logger := range []*Logger{{}, discarding} {
-		assert.Same(t, util.DiscardLogger, logger.Output())
+		assert.Same(t, discardOutput, logger.Output())
 		assert.NotPanics(t, func() {
 			logger.Log("discarded")
 			logger.Logf("discarded %d", 1)

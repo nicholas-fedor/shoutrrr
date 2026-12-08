@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the configuration for the Pushbullet service.
@@ -101,7 +101,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 // Returns:
 //   - error: the access token error, such as [ErrTokenIncorrectSize].
 func (c *Config) prepare() error {
-	c.Targets = util.NonEmpty(c.Targets)
+	c.Targets = lists.NonEmpty(c.Targets)
 
 	return validateToken(c.Token)
 }
@@ -112,7 +112,7 @@ func (c *Config) prepare() error {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return targetBudget.Total(len(util.NonEmpty(c.Targets)))
+	return targetBudget.Total(len(lists.NonEmpty(c.Targets)))
 }
 
 // sendTargets returns the targets a send pushes to. A config without targets

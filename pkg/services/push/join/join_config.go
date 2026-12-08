@@ -3,10 +3,10 @@ package join
 import (
 	"net/url"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Join notification service.
@@ -85,7 +85,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - error: [ErrDevicesMissing] or [ErrAPIKeyMissing] for a missing field, or
 //     nil.
 func (c *Config) prepare() error {
-	c.Devices = util.NonEmpty(c.Devices)
+	c.Devices = lists.NonEmpty(c.Devices)
 
 	if len(c.Devices) < 1 {
 		return ErrDevicesMissing

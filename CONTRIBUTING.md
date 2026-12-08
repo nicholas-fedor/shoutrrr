@@ -267,10 +267,10 @@ Every service follows the same rules, so services behave alike for users and for
   Tag the key's field `levelmapped:"true"`, so the URL its config writes keeps the key even at its default and the mapping stays off.
 - Apply the defaults that reading a URL fills in, such as a default host, to each send's config too.
   Use one method for both, so a config built in code reaches the endpoint its URL would.
-- Drop the empty elements of each list setting from each send's config with `util.NonEmpty`, in that same method.
+- Drop the empty elements of each list setting from each send's config with `lists.NonEmpty`, in that same method.
   Reading a URL leaves them out, so `chats=a,` means `a` alone.
   A config built in code must send to the same list.
-  `util.NonEmpty` never writes to the list, so a send's copy of the config cannot change the stored one.
+  `lists.NonEmpty` never writes to the list, so a send's copy of the config cannot change the stored one.
 - Escape a config value that fills one segment of a request path, such as with `url.PathEscape` or through `url.URL`, and check it with `serviceurl.ValidatePathSegment`.
   Escaping keeps `?` and `#` in the segment, but `.` and `..` pass through it unchanged and would walk the path.
   `url.URL` also keeps a slash as a separator, so the check rejects a slash too.

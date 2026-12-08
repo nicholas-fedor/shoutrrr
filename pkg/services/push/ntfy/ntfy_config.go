@@ -7,10 +7,10 @@ import (
 	"path"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the configuration for the Ntfy service.
@@ -267,8 +267,8 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     [format.ErrInvalidEnumValue] for a priority that is not one of its
 //     values. Otherwise nil.
 func (c *Config) prepare() error {
-	c.Tags = util.NonEmpty(c.Tags)
-	c.Actions = util.NonEmpty(c.Actions)
+	c.Tags = lists.NonEmpty(c.Tags)
+	c.Actions = lists.NonEmpty(c.Actions)
 
 	if err := c.applyDefaultHost(); err != nil {
 		return err

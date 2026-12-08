@@ -6,10 +6,10 @@ import (
 	"path"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Home Assistant notification service.
@@ -197,7 +197,7 @@ func (c *Config) impliedPort() int {
 //     prefix with a "." or ".." segment. [ErrInvalidService] for an invalid
 //     notify service. Otherwise nil.
 func (c *Config) prepare() error {
-	c.Targets = util.NonEmpty(c.Targets)
+	c.Targets = lists.NonEmpty(c.Targets)
 
 	if c.Token == "" {
 		return ErrTokenMissing

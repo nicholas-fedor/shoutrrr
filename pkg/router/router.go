@@ -83,7 +83,7 @@ func New(logger types.StdLogger, serviceURLs ...string) (*ServiceRouter, error) 
 // it will be injected into services that implement [types.DialContextSetter].
 //
 // Parameters:
-//   - logger: the logger to use for service output.
+//   - logger: the logger for service output, or nil to discard it.
 //   - opts: the sender options, including timeout, HTTP client, and dial function.
 //   - serviceURLs: the service URLs to initialize.
 //
@@ -440,7 +440,7 @@ func (r *ServiceRouter) SendItemsContext(
 // Each service's leveled records carry its ID as the "service" attribute.
 //
 // Parameters:
-//   - logger: the logger to set on all services.
+//   - logger: the logger for service output, or nil to discard it.
 func (r *ServiceRouter) SetLogger(logger types.StdLogger) {
 	r.logger = logger
 	for _, service := range r.services {

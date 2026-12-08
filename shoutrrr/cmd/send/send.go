@@ -17,7 +17,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 	cli "github.com/nicholas-fedor/shoutrrr/shoutrrr/cmd"
 )
 
@@ -142,8 +141,8 @@ func run(cmd *cobra.Command) error {
 		message = stringBuilder.String()
 	}
 
-	// Setup logger based on verbose flag.
-	var logger *log.Logger
+	// Without the verbose flag, the router gets no logger and logs nothing.
+	var logger types.StdLogger
 
 	if verbose {
 		urlsPrefix := "URLs:"
@@ -163,8 +162,6 @@ func run(cmd *cobra.Command) error {
 		}
 
 		logger = log.New(os.Stderr, "SHOUTRRR ", log.LstdFlags)
-	} else {
-		logger = util.DiscardLogger
 	}
 
 	// Create service router and send notification.

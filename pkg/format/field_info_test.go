@@ -193,3 +193,18 @@ func TestGetStructFieldInfoTestStruct(t *testing.T) {
 		"Signed": {"signed"}, "Duration": {"duration"}, "Str": {"str"}, "TestEnum": {"testenum"},
 	}, keyed)
 }
+
+// TestIsNumeric verifies that the kinds from Int through Complex128 count as
+// numeric, and that the kinds on either side of that range and a string do
+// not.
+func TestIsNumeric(t *testing.T) {
+	t.Parallel()
+
+	for _, kind := range []reflect.Kind{reflect.Int, reflect.Uint64, reflect.Uintptr, reflect.Float64, reflect.Complex128} {
+		assert.True(t, isNumeric(kind), kind)
+	}
+
+	for _, kind := range []reflect.Kind{reflect.Bool, reflect.Array, reflect.String} {
+		assert.False(t, isNumeric(kind), kind)
+	}
+}

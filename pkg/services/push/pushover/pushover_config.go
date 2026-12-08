@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config for the Pushover notification service.
@@ -144,7 +144,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     wrapping [serviceurl.ErrInvalidHost] for a user key that a URL host
 //     cannot hold. Otherwise nil.
 func (c *Config) prepare() error {
-	c.Devices = util.NonEmpty(c.Devices)
+	c.Devices = lists.NonEmpty(c.Devices)
 
 	if _, err := parseEncryptionKey(c.EncryptionKey); err != nil {
 		return err
