@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+
+	"github.com/mattn/go-colorable"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/color"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -21,6 +24,8 @@ type Dialog struct {
 	scanner *bufio.Scanner
 	// props holds the prop values that answer questions by key.
 	props map[string]string
+	// answerColor colors the answer the terminal echoes.
+	answerColor *color.Color
 	// err records why the input stopped, such as [ErrInputClosed].
 	err error
 }
@@ -46,11 +51,19 @@ var (
 // Returns:
 //   - *Dialog: the dialog.
 func NewDialog(reader io.Reader, writer io.Writer, props map[string]string) *Dialog {
+	// A Windows console without terminal processing prints escape codes as
+	// text. The colorable writer translates them there and returns any other
+	// file unchanged.
+	if file, ok := writer.(*os.File); ok && file != nil {
+		writer = colorable.NewColorable(file)
+	}
+
 	return &Dialog{
-		writer:  writer,
-		scanner: bufio.NewScanner(reader),
-		props:   props,
-		err:     nil,
+		writer:      writer,
+		scanner:     bufio.NewScanner(reader),
+		props:       props,
+		answerColor: color.New(color.FgHiWhite),
+		err:         nil,
 	}
 }
 
@@ -132,8 +145,6 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 		d.Writelnf("Supplied prop value %v is not valid for %v: %v", colAnswer, colKey, err)
 	}
 
-	answerColor := color.New(color.FgHiWhite)
-
 	for {
 		if d.err != nil {
 			return ""
@@ -141,12 +152,13 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 
 		_, _ = fmt.Fprint(d.writer, prompt, " ")
 
-		// The answer the terminal echoes is shown in white.
-		answerColor.Set()
+		// The color's codes go to the writer with the prompt, so they reach the
+		// same output as the prompt's own colors.
+		d.answerColor.SetWriter(d.writer)
 
 		scanned := d.scanner.Scan()
 
-		answerColor.Unset()
+		d.answerColor.UnsetWriter(d.writer)
 
 		if !scanned {
 			// A scanner stops for good after an error or the end of input, so
