@@ -22,6 +22,13 @@ See the [guides](../../../guides/slack/index.md) for information on how to get y
     but `#` needs to be escaped as `%23` when passed in a URL.
     So <span style="background:#ff8000;width:.9em;height:.9em;display:inline-block;vertical-align:middle"></span><code>#ff8000</code> would be `%23ff8000` etc.
 
+## Message Lines
+
+Each line of the message goes out as its own attachment, in the configured color.
+Blank lines are left out, and so is the carriage return of a CRLF line break.
+Slack allows up to 100 attachments in a message, so the 100th attachment holds the rest of the message as written, without trailing whitespace.
+A send with no title and no line of text fails before it reaches Slack.
+
 ## Getting the Channel ID
 
 !!! note

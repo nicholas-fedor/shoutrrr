@@ -81,7 +81,7 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 //
 // Returns:
 //   - error: [types.ErrServiceNotInitialized] before Initialize, the params
-//     error or the send error.
+//     error, [ErrMessageMissing], or the send error.
 func (s *Service) Send(message string, params *types.Params) error {
 	return s.SendContext(context.Background(), message, params)
 }
@@ -97,8 +97,9 @@ func (s *Service) Send(message string, params *types.Params) error {
 //
 // Returns:
 //   - error: [types.ErrServiceNotInitialized] before Initialize, the params
-//     error or the send error, which matches ctx's error when ctx ends the
-//     request.
+//     error, or [ErrMessageMissing] for a send with no title and no line of
+//     text. Otherwise the send error, which matches the context's error when
+//     the context ends the request.
 func (s *Service) SendContext(ctx context.Context, message string, params *types.Params) error {
 	if s.Config == nil {
 		return types.ErrServiceNotInitialized
@@ -118,6 +119,9 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	}
 
 	payload := CreateJSONPayload(&config, message)
+	if payload.Text == "" && len(payload.Attachments) == 0 {
+		return ErrMessageMissing
+	}
 
 	var err error
 	if config.Token.IsAPIToken() {

@@ -19,3 +19,7 @@ var ErrWebhookStatusFailure = errors.New("webhook status failure")
 
 // ErrWebhookResponseFailure indicates a failure in the webhook response content.
 var ErrWebhookResponseFailure = errors.New("webhook response failure")
+
+// ErrMessageMissing indicates a send with no title and no line of message
+// text, which Slack rejects.
+var ErrMessageMissing = errors.New("no title or message to send")

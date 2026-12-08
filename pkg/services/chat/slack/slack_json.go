@@ -1,9 +1,8 @@
 package slack
 
 import (
-	"strings"
-
 	"github.com/nicholas-fedor/shoutrrr/internal/chaticon"
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 )
 
 // MessagePayload used within the Slack service.
@@ -99,9 +98,11 @@ const (
 )
 
 // CreateJSONPayload builds a payload for the Slack chat.postMessage API or a
-// webhook, with one attachment for each line of the message. A message with
-// more lines than [MaxAttachments] puts the rest in the last attachment, and
-// a trailing line break adds no attachment.
+// webhook, with one attachment for each line of the message that holds more
+// than whitespace, without the "\r" of a CRLF line break. A message with more
+// such lines than [MaxAttachments] puts the rest of the message in the last
+// attachment as written. That rest starts at the 100th line with text and
+// drops its trailing whitespace.
 //
 // Parameters:
 //   - config: the configuration for this send.
@@ -111,19 +112,13 @@ const (
 //   - MessagePayload: the payload to send.
 func CreateJSONPayload(config *Config, message string) MessagePayload {
 	// The texts are collected first so the attachments are allocated once, at
-	// their exact count. The last attachment keeps the rest of the message
-	// with its line breaks.
+	// their exact count.
 	var texts [MaxAttachments]string
 
 	count := 0
-	for rest := message; rest != ""; count++ {
-		line, after, _ := strings.Cut(rest, "\n")
-		if count == MaxAttachments-1 {
-			line, after = rest, ""
-		}
-
-		texts[count] = line
-		rest = after
+	for text := range msgtext.LinesN(message, MaxAttachments) {
+		texts[count] = text
+		count++
 	}
 
 	atts := make([]attachment, count)

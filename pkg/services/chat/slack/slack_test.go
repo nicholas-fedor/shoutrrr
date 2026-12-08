@@ -424,6 +424,24 @@ func TestSendChecksConfig(t *testing.T) {
 	require.ErrorIs(t, service.Send("Message", nil), ErrInvalidToken)
 }
 
+// TestSendRejectsEmptyMessage verifies that a send with no title and no line
+// of message text fails before any request, and that a title alone is sent.
+func TestSendRejectsEmptyMessage(t *testing.T) {
+	t.Parallel()
+
+	service := newTestService(t, testWebhookServiceURL, mocks.NewMockHTTPClient(t), io.Discard)
+
+	for _, message := range []string{"", " \r\n\n"} {
+		require.ErrorIs(t, service.Send(message, nil), ErrMessageMissing, "%q", message)
+	}
+
+	client, requests := newRecordingClient(t, http.StatusOK, "ok")
+	service = newTestService(t, testWebhookServiceURL, client, io.Discard)
+
+	require.NoError(t, service.Send(" \n", &types.Params{"title": "Backup"}))
+	assert.Len(t, *requests, 1)
+}
+
 // TestSendContextCanceled verifies that a canceled context stops the request
 // through either path.
 func TestSendContextCanceled(t *testing.T) {
