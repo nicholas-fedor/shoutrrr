@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Signal notification service.
@@ -187,7 +187,7 @@ func (c *Config) parsePath(serviceURL *url.URL) error {
 
 	// An empty segment, such as a doubled slash leaves, names no recipient and
 	// ends no group ID, as an empty list element names none.
-	recipients, err := parseRecipients(util.NonEmpty(pathParts[1:]))
+	recipients, err := parseRecipients(lists.NonEmpty(pathParts[1:]))
 	if err != nil {
 		return err
 	}
@@ -230,7 +230,7 @@ func (c *Config) parseQuery(resolver types.ConfigQueryResolver, serviceURL *url.
 //   - error: the error from the config's checks, such as [ErrNoRecipients], or
 //     [ErrInvalidRecipient] for an invalid recipient.
 func (c *Config) prepare() ([][]string, error) {
-	c.Recipients = util.NonEmpty(c.Recipients)
+	c.Recipients = lists.NonEmpty(c.Recipients)
 
 	if c.Host == "" {
 		c.Host = DefaultHost

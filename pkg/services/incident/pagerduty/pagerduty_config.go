@@ -1,6 +1,7 @@
 package pagerduty
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the configuration for the PagerDuty service.
@@ -210,7 +210,14 @@ func (c *Config) validate() error {
 		return errMissingIntegrationKey
 	}
 
-	if len(c.IntegrationKey) != integrationKeyLength || !util.IsHex(c.IntegrationKey) {
+	if len(c.IntegrationKey) != integrationKeyLength {
+		return errInvalidIntegrationKey
+	}
+
+	// Decoding checks each digit.
+	var decoded [integrationKeyLength / 2]byte
+
+	if _, err := hex.Decode(decoded[:], []byte(c.IntegrationKey)); err != nil {
 		return errInvalidIntegrationKey
 	}
 

@@ -459,3 +459,37 @@ func (c *unsupportedConfig) GetURL() *url.URL { return &url.URL{} }
 // Returns:
 //   - error: always nil.
 func (c *unsupportedConfig) SetURL(*url.URL) error { return nil }
+
+// TestStripNumberPrefix verifies that a # or 0x prefix in either case is cut
+// off and gives base 16, and that a number without one keeps base 0. A prefix
+// alone leaves an empty number.
+func TestStripNumberPrefix(t *testing.T) {
+	t.Parallel()
+
+	// tests lists numbers as written with the number and base each gives.
+	tests := []struct {
+		input    string
+		wantNum  string
+		wantBase int
+	}{
+		{input: "#FF", wantNum: "FF", wantBase: 16},
+		{input: "0xABCD", wantNum: "ABCD", wantBase: 16},
+		{input: "0X1234", wantNum: "1234", wantBase: 16},
+		{input: "#", wantNum: "", wantBase: 16},
+		{input: "0x", wantNum: "", wantBase: 16},
+		{input: "12345", wantNum: "12345", wantBase: 0},
+		{input: "0123", wantNum: "0123", wantBase: 0},
+		{input: "0", wantNum: "0", wantBase: 0},
+		{input: "", wantNum: "", wantBase: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			t.Parallel()
+
+			gotNum, gotBase := stripNumberPrefix(tt.input)
+			assert.Equal(t, tt.wantNum, gotNum)
+			assert.Equal(t, tt.wantBase, gotBase)
+		})
+	}
+}

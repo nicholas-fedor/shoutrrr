@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // FieldInfo is the meta data about a config field.
@@ -204,7 +203,7 @@ func getStructFieldInfo(structType reflect.Type, enums map[string]types.EnumForm
 			index:         i,
 		}
 
-		if util.IsNumeric(fieldDef.Type.Kind()) {
+		if isNumeric(fieldDef.Type.Kind()) {
 			info.Base = getFieldBase(&fieldDef)
 		}
 
@@ -312,4 +311,16 @@ func getFieldBase(field *reflect.StructField) int {
 //   - bool: true when the strings match.
 func equalFoldSameLength(a, b string) bool {
 	return len(a) == len(b) && strings.EqualFold(a, b)
+}
+
+// isNumeric reports whether kind is an integer of either sign, a float, or a
+// complex number.
+//
+// Parameters:
+//   - kind: the kind to check.
+//
+// Returns:
+//   - bool: true for a numeric kind.
+func isNumeric(kind reflect.Kind) bool {
+	return kind >= reflect.Int && kind <= reflect.Complex128
 }

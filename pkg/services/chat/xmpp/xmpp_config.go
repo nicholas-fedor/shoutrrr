@@ -9,11 +9,11 @@ import (
 
 	"golang.org/x/net/idna"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the XMPP notification service.
@@ -191,8 +191,8 @@ func (c *Config) mucNick() string {
 // Returns:
 //   - error: the error from the config's checks, such as [ErrMissingHost].
 func (c *Config) prepare() error {
-	c.To = util.NonEmpty(c.To)
-	c.Rooms = util.NonEmpty(c.Rooms)
+	c.To = lists.NonEmpty(c.To)
+	c.Rooms = lists.NonEmpty(c.Rooms)
 
 	return c.validate()
 }

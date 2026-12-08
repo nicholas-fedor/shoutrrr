@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the Telegram notification service.
@@ -157,7 +157,7 @@ func (c *Config) plaintextAPI() bool {
 //     parse mode that is not one of its values, or [ErrInvalidAPIURL].
 //     Otherwise nil.
 func (c *Config) prepare() ([]chatTarget, error) {
-	c.Chats = util.NonEmpty(c.Chats)
+	c.Chats = lists.NonEmpty(c.Chats)
 
 	if !IsTokenValid(c.Token) {
 		return nil, ErrInvalidToken
@@ -195,7 +195,7 @@ func (c *Config) prepare() ([]chatTarget, error) {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return chatBudget.Total(len(util.NonEmpty(c.Chats)))
+	return chatBudget.Total(len(lists.NonEmpty(c.Chats)))
 }
 
 // setURL updates the Config from a URL using the provided resolver.

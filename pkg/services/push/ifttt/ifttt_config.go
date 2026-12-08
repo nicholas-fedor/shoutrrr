@@ -6,11 +6,11 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds settings for the IFTTT notification service.
@@ -134,7 +134,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     that is not one segment of the trigger URL's path gives an error wrapping
 //     [serviceurl.ErrInvalidPathSegment].
 func (c *Config) prepare() error {
-	c.Events = util.NonEmpty(c.Events)
+	c.Events = lists.NonEmpty(c.Events)
 
 	if c.UseMessageAsValue > MaxValueField || c.UseMessageAsValue < MinValueField {
 		return ErrInvalidMessageValue
@@ -180,7 +180,7 @@ func (c *Config) prepare() error {
 // Returns:
 //   - time.Duration: the budget for the send.
 func (c *Config) sendBudget() time.Duration {
-	return eventBudget.Total(len(util.NonEmpty(c.Events)))
+	return eventBudget.Total(len(lists.NonEmpty(c.Events)))
 }
 
 // setURL updates the config from a service URL and validates it.

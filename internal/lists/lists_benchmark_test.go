@@ -1,4 +1,4 @@
-package util
+package lists
 
 import (
 	"testing"
@@ -9,9 +9,9 @@ import (
 //
 // Most lists hold no empty element, so that case must not allocate.
 func BenchmarkNonEmpty(b *testing.B) {
-	// lists holds three chats without an empty element, and the same chats
+	// cases holds three chats without an empty element, and the same chats
 	// with the one a trailing comma leaves.
-	lists := []struct {
+	cases := []struct {
 		name   string
 		values []string
 	}{
@@ -19,7 +19,7 @@ func BenchmarkNonEmpty(b *testing.B) {
 		{name: "trailing empty", values: []string{"@alerts", "123456789", "@ops", ""}},
 	}
 
-	for _, list := range lists {
+	for _, list := range cases {
 		b.Run(list.name, func(b *testing.B) {
 			b.ReportAllocs()
 
