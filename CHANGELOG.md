@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stop coloring the typed answer by @nicholas-fedor in [#2494](https://github.com/nicholas-fedor/shoutrrr/pull/2494)
 - Write the answer color to the dialog's writer by @nicholas-fedor in [#2490](https://github.com/nicholas-fedor/shoutrrr/pull/2490)
 - Keep the input read error when a prompt cannot be answered by @nicholas-fedor in [#2488](https://github.com/nicholas-fedor/shoutrrr/pull/2488)
 - Fail the generator when reading a chat answer fails by @nicholas-fedor in [#2483](https://github.com/nicholas-fedor/shoutrrr/pull/2483)
