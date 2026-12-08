@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // parseTestURL parses rawURL and fails the test if it is invalid.
@@ -192,9 +192,9 @@ func TestConfigSetURLErrors(t *testing.T) {
 		{name: "invalid recipient from the recipients param", rawURL: testServiceURL + "?recipients=%2B15559876543,alice", wantErr: ErrInvalidRecipient},
 		{name: "invalid source from the source param", rawURL: testServiceURL + "?source=alice", wantErr: ErrInvalidPhoneNumber},
 		{name: "unknown query key", rawURL: testServiceURL + "?foo=bar", wantErr: format.ErrInvalidConfigKey},
-		{name: "unbracketed IPv6 host", rawURL: "signal://2001:db8::1/" + testSource + "/" + testRecipient, wantErr: util.ErrInvalidHost},
-		{name: "port out of range", rawURL: "signal://localhost:70000/" + testSource + "/" + testRecipient, wantErr: util.ErrInvalidPort},
-		{name: "port 0", rawURL: "signal://localhost:0/" + testSource + "/" + testRecipient, wantErr: util.ErrInvalidPort},
+		{name: "unbracketed IPv6 host", rawURL: "signal://2001:db8::1/" + testSource + "/" + testRecipient, wantErr: serviceurl.ErrInvalidHost},
+		{name: "port out of range", rawURL: "signal://localhost:70000/" + testSource + "/" + testRecipient, wantErr: serviceurl.ErrInvalidPort},
+		{name: "port 0", rawURL: "signal://localhost:0/" + testSource + "/" + testRecipient, wantErr: serviceurl.ErrInvalidPort},
 		{name: "invalid text mode", rawURL: testServiceURL + "?textmode=markdown", wantErr: format.ErrInvalidEnumValue},
 		{name: "invalid bool", rawURL: testServiceURL + "?notifyself=maybe", wantErr: format.ErrInvalidBoolValue},
 	}

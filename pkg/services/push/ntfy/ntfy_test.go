@@ -23,10 +23,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
@@ -570,8 +570,8 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrTopicRequired},
 		{name: "invalid topic", change: func(config *Config) { config.Topic = "a topic" }, wantErr: ErrInvalidTopic},
-		{name: "unbracketed IPv6 host", change: func(config *Config) { config.Host = "::1" }, wantErr: util.ErrInvalidHost},
-		{name: "non-numeric port", change: func(config *Config) { config.Host = "ntfy.sh:abc" }, wantErr: util.ErrInvalidPort},
+		{name: "unbracketed IPv6 host", change: func(config *Config) { config.Host = "::1" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "non-numeric port", change: func(config *Config) { config.Host = "ntfy.sh:abc" }, wantErr: serviceurl.ErrInvalidPort},
 		{name: "undefined priority", change: func(config *Config) { config.Priority = 6 }, wantErr: format.ErrInvalidEnumValue},
 	}
 

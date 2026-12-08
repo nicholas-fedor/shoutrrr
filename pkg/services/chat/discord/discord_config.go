@@ -8,10 +8,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the settings required for sending Discord notifications.
@@ -222,8 +222,8 @@ func (c *Config) postURL() string {
 // Returns:
 //   - error: [ErrIllegalURLArgument] for a path other than /raw. The checks
 //     described on [Config] give an error such as [ErrInvalidWebhookID]. A
-//     malformed query gives an error wrapping [util.ErrInvalidQuery], and an
-//     invalid query value gives a query prop error.
+//     malformed query gives an error wrapping [serviceurl.ErrInvalidQuery], and
+//     an invalid query value gives a query prop error.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.WebhookID = serviceURL.Host
 	c.Token = serviceURL.User.Username()
@@ -237,7 +237,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 		}
 	}
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -261,13 +261,13 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // the thread ID is set.
 //
 // Returns:
-//   - error: [ErrMissingWebhookID] or [ErrMissingToken] for a blank webhook
-//     ID or token. [ErrInvalidWebhookID] or [ErrInvalidThreadID] for a webhook
-//     ID or thread ID that is not a snowflake. An error wrapping
-//     [util.ErrInvalidPathSegment] for a token that is not one path segment.
-//     [ErrThreadIDAndName] for a thread ID and a thread name together, and
-//     [ErrInvalidThreadName] for a thread name over 100 characters. An error
-//     wrapping [ErrInvalidMention] for a mention that cannot be read.
+//   - error: [ErrMissingWebhookID] or [ErrMissingToken] for a blank webhook ID
+//     or token. [ErrInvalidWebhookID] or [ErrInvalidThreadID] for a webhook ID
+//     or thread ID that is not a snowflake. An error wrapping
+//     [serviceurl.ErrInvalidPathSegment] for a token that is not one path
+//     segment. [ErrThreadIDAndName] for a thread ID and a thread name together,
+//     and [ErrInvalidThreadName] for a thread name over 100 characters. An
+//     error wrapping [ErrInvalidMention] for a mention that cannot be read.
 //     Otherwise nil.
 func (c *Config) validate() error {
 	webhookID := strings.TrimSpace(c.WebhookID)
@@ -284,7 +284,7 @@ func (c *Config) validate() error {
 		return ErrMissingToken
 	}
 
-	if err := util.ValidatePathSegment(token); err != nil {
+	if err := serviceurl.ValidatePathSegment(token); err != nil {
 		return fmt.Errorf("token: %w", err)
 	}
 

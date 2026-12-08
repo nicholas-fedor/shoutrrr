@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config represents the configuration for the WeCom service.
@@ -101,14 +101,14 @@ func (c *Config) getURL(_ types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, a
-//     query parameter error, [ErrEmptyKey], or [ErrInvalidKey].
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, a query parameter error, [ErrEmptyKey], or [ErrInvalidKey].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	// Extract key from host
 	c.Key = serviceURL.Host
 
 	// Handle query parameters
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

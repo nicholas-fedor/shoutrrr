@@ -15,10 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -217,7 +217,7 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrClientKeyMissing},
 		{name: "no channel", change: func(config *Config) { config.Channel = "" }, wantErr: ErrChannelMissing},
-		{name: "channel with a port", change: func(config *Config) { config.Channel = "channel:443" }, wantErr: util.ErrInvalidHost},
+		{name: "channel with a port", change: func(config *Config) { config.Channel = "channel:443" }, wantErr: serviceurl.ErrInvalidHost},
 		{name: "undefined type", change: func(config *Config) { config.Type = 99 }, wantErr: format.ErrInvalidEnumValue},
 	}
 

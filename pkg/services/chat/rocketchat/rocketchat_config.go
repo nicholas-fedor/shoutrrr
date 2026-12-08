@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds the configuration for the Rocket.Chat service.
@@ -74,8 +74,8 @@ func (c *Config) GetURL() *url.URL {
 	}
 
 	serviceURL := &url.URL{
-		User:       util.URLUserPassword(c.UserName, ""),
-		Host:       util.JoinURLHost(c.Host, c.Port),
+		User:       serviceurl.Userinfo(c.UserName, ""),
+		Host:       serviceurl.JoinHost(c.Host, c.Port),
 		Path:       path,
 		Fragment:   fragment,
 		Scheme:     Scheme,
@@ -95,12 +95,11 @@ func (c *Config) GetURL() *url.URL {
 //   - error: An error if the URL is invalid or missing required components,
 //     such as [ErrHostMissing] for a URL without a host,
 //     [ErrNotEnoughArguments] for a missing or empty integration ID or token,
-//     [ErrInvalidChannel] for a channel with a slash or path segments after
-//     the channel,
-//     [util.ErrInvalidHost] for a host that is not a hostname or a bracketed
-//     IPv6 address, an error wrapping [util.ErrInvalidQuery] for a malformed
-//     query, or [format.ErrInvalidConfigKey] for an unknown query key. A
-//     rejected URL leaves the config unchanged.
+//     [ErrInvalidChannel] for a channel with a slash or path segments after the
+//     channel, [serviceurl.ErrInvalidHost] for a host that is not a hostname or
+//     a bracketed IPv6 address, an error wrapping [serviceurl.ErrInvalidQuery]
+//     for a malformed query, or [format.ErrInvalidConfigKey] for an unknown
+//     query key. A rejected URL leaves the config unchanged.
 func (c *Config) SetURL(serviceURL *url.URL) error {
 	resolver := format.NewPropKeyResolver(c)
 
@@ -120,14 +119,14 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	userName := serviceURL.User.Username()
 
-	host, port, err := util.SplitURLHost(serviceURL)
+	host, port, err := serviceurl.SplitHost(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
 
 	// An escaped slash stays in its segment, so a token or channel holding one
 	// is rejected.
-	path := util.SplitEscapedPath(serviceURL.EscapedPath())
+	path := serviceurl.SplitEscapedPath(serviceURL.EscapedPath())
 
 	// A URL without a channel segment, or with an empty one, names no channel.
 	var channel string
@@ -181,7 +180,7 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 		return fmt.Errorf("setting default props: %w", err)
 	}
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -202,23 +201,23 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 //
 // Returns:
 //   - error: [ErrHostMissing] for a config without a host. An error wrapping
-//     [util.ErrInvalidHost] for a host that holds a port or brackets. An error
-//     wrapping [util.ErrInvalidPort] for a port that is not a number from 1 to
-//     65535. [ErrNotEnoughArguments] without the integration ID or the token.
-//     An error wrapping [util.ErrInvalidPathSegment] for an integration ID or
-//     token that is not one segment of the webhook path. [ErrInvalidChannel]
-//     for a channel with a slash. Otherwise nil.
+//     [serviceurl.ErrInvalidHost] for a host that holds a port or brackets. An
+//     error wrapping [serviceurl.ErrInvalidPort] for a port that is not a
+//     number from 1 to 65535. [ErrNotEnoughArguments] without the integration
+//     ID or the token. An error wrapping [serviceurl.ErrInvalidPathSegment] for
+//     an integration ID or token that is not one segment of the webhook path.
+//     [ErrInvalidChannel] for a channel with a slash. Otherwise nil.
 func (c *Config) validate() error {
 	// A Rocket.Chat server has no default host.
 	if c.Host == "" {
 		return ErrHostMissing
 	}
 
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 
-	if _, err := util.ParseURLPort(c.Port); err != nil {
+	if _, err := serviceurl.ParsePort(c.Port); err != nil {
 		return fmt.Errorf("port: %w", err)
 	}
 
@@ -227,11 +226,11 @@ func (c *Config) validate() error {
 		return ErrNotEnoughArguments
 	}
 
-	if err := util.ValidatePathSegment(c.TokenA); err != nil {
+	if err := serviceurl.ValidatePathSegment(c.TokenA); err != nil {
 		return fmt.Errorf("integration ID: %w", err)
 	}
 
-	if err := util.ValidatePathSegment(c.TokenB); err != nil {
+	if err := serviceurl.ValidatePathSegment(c.TokenB); err != nil {
 		return fmt.Errorf("token: %w", err)
 	}
 

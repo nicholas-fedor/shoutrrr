@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds all configuration settings for the MQTT service.
@@ -219,8 +219,8 @@ func (c *Config) QueryFields() []string {
 //   - serviceURL: The configuration URL to parse
 //
 // Returns:
-//   - error: a host error such as [util.ErrInvalidHost], a port error, a
-//     malformed query ([util.ErrInvalidQuery]) or query parameter error,
+//   - error: a host error such as [serviceurl.ErrInvalidHost], a port error, a
+//     malformed query ([serviceurl.ErrInvalidQuery]) or query parameter error,
 //     [ErrTopicRequired], [ErrInvalidTopic], or [ErrInvalidQoS].
 func (c *Config) SetURL(serviceURL *url.URL) error {
 	// Create a new property key resolver for parsing query parameters
@@ -272,7 +272,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// out, and a URL without a port reads back as port 0.
 	result := &url.URL{
 		Scheme:     c.brokerScheme(),
-		Host:       util.JoinURLHostPort(c.Host, c.Port),
+		Host:       serviceurl.JoinHostPortNumber(c.Host, c.Port),
 		ForceQuery: true, // Always include the query string separator (?)
 		// SetURL strips the path's first slash, so a topic's own leading slash,
 		// which makes it a distinct MQTT topic, follows the path's slash.
@@ -282,11 +282,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 
 	// Add user credentials if authentication is configured. A password may
 	// stand alone, since MQTT v5 allows a password without a username.
-	if c.Password != "" {
-		result.User = url.UserPassword(c.Username, c.Password)
-	} else if c.Username != "" {
-		result.User = url.User(c.Username)
-	}
+	result.User = serviceurl.Userinfo(c.Username, c.Password)
 
 	return result
 }
@@ -302,14 +298,13 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 // or a message is published.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidHost] for a host that holds a
-//     port or brackets. [ErrTopicRequired] for an empty topic, and
+//   - error: an error wrapping [serviceurl.ErrInvalidHost] for a host that
+//     holds a port or brackets. [ErrTopicRequired] for an empty topic, and
 //     [ErrInvalidTopic] for a topic an MQTT topic name cannot be.
 //     [ErrInvalidClientID] for a client ID an MQTT string cannot hold.
 //     [ErrInvalidQoS], also wrapping [format.ErrInvalidEnumValue], for a QoS
-//     that is not one of its values.
-//     An error wrapping [util.ErrInvalidPort] for a port outside 1 to 65535.
-//     Otherwise nil.
+//     that is not one of its values. An error wrapping
+//     [serviceurl.ErrInvalidPort] for a port outside 1 to 65535. Otherwise nil.
 func (c *Config) prepare() error {
 	if c.Host == "" {
 		c.Host = DefaultHost
@@ -322,7 +317,7 @@ func (c *Config) prepare() error {
 		}
 	}
 
-	if err := util.ValidateHostName(c.Host); err != nil {
+	if err := serviceurl.ValidateHostName(c.Host); err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
 
@@ -350,7 +345,7 @@ func (c *Config) prepare() error {
 		return fmt.Errorf("QoS: %w: %w", ErrInvalidQoS, err)
 	}
 
-	if err := util.ValidatePort(c.Port); err != nil {
+	if err := serviceurl.ValidatePort(c.Port); err != nil {
 		return err
 	}
 
@@ -370,12 +365,12 @@ func (c *Config) prepare() error {
 //   - serviceURL: The configuration URL to parse
 //
 // Returns:
-//   - error: an error wrapping a host error such as [util.ErrInvalidHost] for
-//     a host the URL cannot hold. A port that is not 1
-//     to 65535 returns an error wrapping [util.ErrInvalidPort]. A URL with a
-//     fragment returns [ErrInvalidTopic]. A malformed query returns
-//     [util.ErrInvalidQuery], and an invalid query parameter returns its error.
-//     A config that fails its checks returns their error, such as
+//   - error: an error wrapping a host error such as [serviceurl.ErrInvalidHost]
+//     for a host the URL cannot hold. A port that is not 1 to 65535 returns an
+//     error wrapping [serviceurl.ErrInvalidPort]. A URL with a fragment returns
+//     [ErrInvalidTopic]. A malformed query returns
+//     [serviceurl.ErrInvalidQuery], and an invalid query parameter returns its
+//     error. A config that fails its checks returns their error, such as
 //     [ErrTopicRequired].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	// The scheme selects TLS, and a disabletls key in the query, applied below,
@@ -397,7 +392,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	// Extract the hostname and port from the URL. An IPv6 host must be in brackets.
 	// A URL without a port reads as port 0, which the defaults turn into the
 	// port for the scheme.
-	host, parsedPort, err := util.SplitURLHostPort(serviceURL)
+	host, parsedPort, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)
 	}
@@ -418,7 +413,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	// Process all query parameters through the resolver
 	// This handles optional parameters like qos, retained, clientid, etc.
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

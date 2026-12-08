@@ -19,10 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -446,7 +446,7 @@ func TestSendChecksConfig(t *testing.T) {
 
 	service.Config = &Config{webhookURL: &url.URL{Scheme: "https", Host: "2001:db8::1", Path: "/webhook"}}
 
-	require.ErrorIs(t, service.Send("Message", nil), util.ErrInvalidHost)
+	require.ErrorIs(t, service.Send("Message", nil), serviceurl.ErrInvalidHost)
 }
 
 // TestSendLeavesParamsAndConfigUnchanged verifies that a send neither adds the
@@ -754,7 +754,7 @@ func TestInitializeRejectsInvalidHost(t *testing.T) {
 
 	err := (&Service{}).Initialize(serviceURL, log.New(t.Output(), "", 0))
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETpassword")
 }
 

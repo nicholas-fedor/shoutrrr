@@ -27,10 +27,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	mockTypes "github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -452,8 +452,8 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "no host", change: func(config *Config) { config.Host = "" }, wantErr: ErrHostMissing},
 		{name: "port without a host", change: func(config *Config) { config.Host = ":8080" }, wantErr: ErrHostMissing},
-		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: util.ErrInvalidHost},
-		{name: "subpath that walks up", change: func(config *Config) { config.Path = "gotify/.." }, wantErr: util.ErrInvalidPathSegment},
+		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "subpath that walks up", change: func(config *Config) { config.Path = "gotify/.." }, wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "no token", change: func(config *Config) { config.Token = "" }, wantErr: ErrInvalidToken},
 		{name: "short token", change: func(config *Config) { config.Token = "Aaa" }, wantErr: ErrInvalidToken},
 	}

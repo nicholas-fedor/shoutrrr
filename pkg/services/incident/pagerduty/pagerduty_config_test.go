@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // testIntegrationKey is a 32-character hexadecimal integration key.
@@ -144,7 +144,7 @@ func TestConfigSetURLErrors(t *testing.T) {
 		{name: "unknown prop", rawURL: "pagerduty://events.pagerduty.com/" + testIntegrationKey + "?foo=bar", wantErr: format.ErrInvalidConfigKey},
 		{name: "invalid severity", rawURL: "pagerduty:///" + testIntegrationKey + "?severity=fatal", wantErr: errInvalidSeverity},
 		{name: "invalid action", rawURL: "pagerduty:///" + testIntegrationKey + "?action=snooze", wantErr: errInvalidEventAction},
-		{name: "unbracketed IPv6 host", rawURL: "pagerduty://2001:db8::1/" + testIntegrationKey, wantErr: util.ErrInvalidHost},
+		{name: "unbracketed IPv6 host", rawURL: "pagerduty://2001:db8::1/" + testIntegrationKey, wantErr: serviceurl.ErrInvalidHost},
 		{name: "acknowledge without a dedup key", rawURL: "pagerduty:///" + testIntegrationKey + "?action=acknowledge", wantErr: errMissingDedupKey},
 		{name: "details not an object", rawURL: "pagerduty:///" + testIntegrationKey + "?details=%5B1%5D", wantErr: errInvalidDetails},
 		{name: "text context", rawURL: "pagerduty:///" + testIntegrationKey + "?contexts=text:Disk%20full", wantErr: errInvalidContextType},

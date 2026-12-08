@@ -177,8 +177,8 @@ func (s *Service) GetID() string {
 //
 // Returns:
 //   - *url.URL: the service URL.
-//   - error: an error wrapping util.ErrInvalidQuery for a malformed query, or
-//     a query prop error.
+//   - error: an error wrapping serviceurl.ErrInvalidQuery for a malformed
+//     query, or a query prop error.
 func (*Service) GetServiceURLFromCustom(serviceURL *url.URL) (*url.URL, error) {
 	// Copy the URL to modify
 	webhookURL := *serviceURL

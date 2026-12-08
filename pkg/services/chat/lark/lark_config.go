@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config represents the configuration for the Lark service.
@@ -106,14 +106,14 @@ func (c *Config) prepare() error {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query or
-//     a query prop error. Otherwise the error from the config's checks, such
-//     as [ErrInvalidHost].
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query or a query prop error. Otherwise the error from the config's
+//     checks, such as [ErrInvalidHost].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.Host = serviceURL.Host
 	c.Path = serviceURL.Path
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -133,8 +133,8 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // Returns:
 //   - error: [ErrInvalidHost] for a host other than Lark or Feishu, and
 //     [ErrNoPath] for a missing bot token. A bot token that is not one path
-//     segment gives an error wrapping [util.ErrInvalidPathSegment]. It is nil
-//     for a valid config.
+//     segment gives an error wrapping [serviceurl.ErrInvalidPathSegment]. It is
+//     nil for a valid config.
 func (c *Config) validate() error {
 	if c.Host != larkHost && c.Host != feishuHost {
 		return ErrInvalidHost
@@ -145,7 +145,7 @@ func (c *Config) validate() error {
 	}
 
 	// The token is the last segment of the webhook URL.
-	if err := util.ValidatePathSegment(c.Path); err != nil {
+	if err := serviceurl.ValidatePathSegment(c.Path); err != nil {
 		return fmt.Errorf("bot token: %w", err)
 	}
 

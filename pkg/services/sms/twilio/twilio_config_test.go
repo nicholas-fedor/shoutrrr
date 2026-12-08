@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Test credentials and numbers in the formats Twilio uses.
@@ -150,7 +150,7 @@ func TestConfigSetURLErrors(t *testing.T) {
 		{name: "API key SID", rawURL: "twilio://SK" + testAccountSID[2:] + ":authToken@" + testFrom + "/" + testTo, wantErr: ErrInvalidAccountSID},
 		{name: "API key that is not an API key SID", rawURL: "twilio://" + testAccountSID + ":keySecret@" + testFrom + "/" + testTo + "?apikey=bob", wantErr: ErrInvalidAPIKey},
 		{name: "account SID as the API key", rawURL: "twilio://" + testAccountSID + ":keySecret@" + testFrom + "/" + testTo + "?apikey=" + testAccountSID, wantErr: ErrInvalidAPIKey},
-		{name: "sender with a port", rawURL: "twilio://" + testAccountSID + ":authToken@+15551234567:443/" + testTo, wantErr: util.ErrInvalidHost},
+		{name: "sender with a port", rawURL: "twilio://" + testAccountSID + ":authToken@+15551234567:443/" + testTo, wantErr: serviceurl.ErrInvalidHost},
 		{name: "missing recipients", rawURL: "twilio://" + testAccountSID + ":authToken@" + testFrom, wantErr: ErrToNumbersMissing},
 		{name: "recipient equals sender", rawURL: "twilio://" + testAccountSID + ":authToken@" + testFrom + "/" + testTo + "/" + testFrom, wantErr: ErrToFromNumberSame},
 		{name: "unknown prop", rawURL: "twilio://" + testAccountSID + ":authToken@" + testFrom + "/" + testTo + "?foo=bar", wantErr: format.ErrInvalidConfigKey},

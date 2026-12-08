@@ -3,6 +3,7 @@ package join
 import (
 	"net/url"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -104,14 +105,14 @@ func (c *Config) prepare() error {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query or
-//     a query prop error. Otherwise the error from the config's checks, such
-//     as [ErrAPIKeyMissing].
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query or a query prop error. Otherwise the error from the config's
+//     checks, such as [ErrAPIKeyMissing].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	password, _ := serviceURL.User.Password()
 	c.APIKey = password
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

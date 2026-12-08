@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -238,7 +238,7 @@ func TestSendChecksConfig(t *testing.T) {
 		name    string
 	}{
 		{name: "no webhook ID", change: func(config *Config) { config.WebHookID = "" }, wantErr: ErrMissingWebhookID},
-		{name: "webhook ID with a port", change: func(config *Config) { config.WebHookID = "id:443" }, wantErr: util.ErrInvalidHost},
+		{name: "webhook ID with a port", change: func(config *Config) { config.WebHookID = "id:443" }, wantErr: serviceurl.ErrInvalidHost},
 	}
 
 	for _, tt := range tests {
@@ -378,7 +378,7 @@ func TestSendContextErrors(t *testing.T) {
 		{name: "titlevalue equals messagevalue", params: &types.Params{"titlevalue": "2"}, wantErr: ErrTitleMessageConflict},
 		{name: "events cleared", params: &types.Params{"events": ""}, wantErr: ErrMissingEvents},
 		{name: "only empty event names", params: &types.Params{"events": ","}, wantErr: ErrMissingEvents},
-		{name: "dot-dot event name", params: &types.Params{"events": ".."}, wantErr: util.ErrInvalidPathSegment},
+		{name: "dot-dot event name", params: &types.Params{"events": ".."}, wantErr: serviceurl.ErrInvalidPathSegment},
 	}
 
 	for _, tt := range rejectedParams {

@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -658,7 +658,7 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "no integration key", change: func(config *Config) { config.IntegrationKey = "" }, wantErr: errMissingIntegrationKey},
 		{name: "short integration key", change: func(config *Config) { config.IntegrationKey = "abc" }, wantErr: errInvalidIntegrationKey},
-		{name: "host with a port", change: func(config *Config) { config.Host = "events.pagerduty.com:443" }, wantErr: util.ErrInvalidHost},
+		{name: "host with a port", change: func(config *Config) { config.Host = "events.pagerduty.com:443" }, wantErr: serviceurl.ErrInvalidHost},
 		{name: "no severity", change: func(config *Config) { config.Severity = "" }, wantErr: errInvalidSeverity},
 		{name: "no action", change: func(config *Config) { config.Action = "" }, wantErr: errInvalidEventAction},
 	}
@@ -705,7 +705,7 @@ func TestSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRET")
 }
 

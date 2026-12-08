@@ -20,10 +20,10 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -313,8 +313,8 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrTokenMissing},
 		{name: "no host", change: func(config *Config) { config.Host = "" }, wantErr: ErrHostMissing},
-		{name: "host with a port", change: func(config *Config) { config.Host = "ha.example.com:8123" }, wantErr: util.ErrInvalidHost},
-		{name: "path prefix that walks up", change: func(config *Config) { config.Path = "/ha/../../evil" }, wantErr: util.ErrInvalidPathSegment},
+		{name: "host with a port", change: func(config *Config) { config.Host = "ha.example.com:8123" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "path prefix that walks up", change: func(config *Config) { config.Path = "/ha/../../evil" }, wantErr: serviceurl.ErrInvalidPathSegment},
 		{name: "negative port", change: func(config *Config) { config.Port = -1 }, wantErr: ErrInvalidPort},
 		{name: "port above 65535", change: func(config *Config) { config.Port = 65536 }, wantErr: ErrInvalidPort},
 		{name: "invalid service", change: func(config *Config) { config.Service = "not a service" }, wantErr: ErrInvalidService},
@@ -482,7 +482,7 @@ func TestSendRejectsInvalidHost(t *testing.T) {
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, util.ErrInvalidHost)
+	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETprefix")
 }
 

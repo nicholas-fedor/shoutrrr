@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // MessageType indicates the type of Zulip message to send.
@@ -113,7 +113,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: a query wrapping [util.ErrInvalidQuery], or the error of
+//   - error: a query wrapping [serviceurl.ErrInvalidQuery], or the error of
 //     [format.ApplyQuery], such as an unknown key or a read_by_sender value
 //     that is not a boolean. Otherwise the error from the config's checks,
 //     such as [ErrMissingBotMail].
@@ -125,11 +125,11 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	// a colon reads as the host alone. One that does not split is kept as
 	// written for the config's checks to reject.
 	c.Host = serviceURL.Host
-	if host, port, err := util.SplitURLHost(serviceURL); err == nil {
-		c.Host = util.JoinURLHost(host, port)
+	if host, port, err := serviceurl.SplitHost(serviceURL); err == nil {
+		c.Host = serviceurl.JoinHost(host, port)
 	}
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 //   - error: [ErrMissingBotMail], [ErrMissingAPIKey], or [ErrMissingHost] for
 //     a missing field. A host that is not a host name or address with an
 //     optional port gives an error wrapping [ErrInvalidHost], and also
-//     [util.ErrInvalidPort] for a port outside 1 to 65535. An unsupported
+//     [serviceurl.ErrInvalidPort] for a port outside 1 to 65535. An unsupported
 //     message type gives [ErrInvalidMessageType]. Otherwise nil.
 func (c *Config) validate() error {
 	if c.BotMail == "" {
@@ -205,15 +205,15 @@ func CreateConfigFromURL(serviceURL *url.URL) (*Config, error) {
 //   - host: the host, as in a URL authority.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidPort] for a port outside 1 to
-//     65535, [util.ErrInvalidHost] for any other invalid host, or nil.
+//   - error: an error wrapping [serviceurl.ErrInvalidPort] for a port outside 1
+//     to 65535, [serviceurl.ErrInvalidHost] for any other invalid host, or nil.
 func validateHost(host string) error {
-	name, _, err := util.SplitURLHost(&url.URL{Host: host})
+	name, _, err := serviceurl.SplitHost(&url.URL{Host: host})
 	if err != nil {
 		return err
 	}
 
-	// SplitURLHost accepts brackets only around an IPv6 address, and an
+	// SplitHost accepts brackets only around an IPv6 address, and an
 	// unbracketed host with a colon only before its port.
 	if strings.HasPrefix(host, "[") {
 		return nil
@@ -221,7 +221,7 @@ func validateHost(host string) error {
 
 	// An IPv4 address reads as a host name of digit labels.
 	if !isHostName(name) {
-		return util.ErrInvalidHost
+		return serviceurl.ErrInvalidHost
 	}
 
 	return nil

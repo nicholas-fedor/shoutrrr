@@ -3,7 +3,7 @@ package homeassistant
 import (
 	"errors"
 
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 )
 
 // Errors returned when reading the configuration or sending.
@@ -22,8 +22,9 @@ var (
 
 	// ErrInvalidPort indicates a port that is not a number from 1 to 65535.
 	//
-	// It is [util.ErrInvalidPort], so the port rule of every service applies.
-	ErrInvalidPort = util.ErrInvalidPort
+	// It is [serviceurl.ErrInvalidPort], so the port rule of every service
+	// applies.
+	ErrInvalidPort = serviceurl.ErrInvalidPort
 
 	// ErrSendFailed indicates that sending a Home Assistant notification failed.
 	ErrSendFailed = errors.New("failed to send homeassistant notification")

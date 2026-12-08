@@ -23,8 +23,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // fakeConnection is a connection manager whose lifetime ends with its context or
@@ -337,7 +337,7 @@ func TestSendChecksConfig(t *testing.T) {
 			service := newLifecycleService(t, connector)
 			service.Config.Host = "broker.example.com:1883"
 
-			require.ErrorIs(t, service.Send("message", nil), util.ErrInvalidHost)
+			require.ErrorIs(t, service.Send("message", nil), serviceurl.ErrInvalidHost)
 			assert.Empty(t, connector.created())
 		})
 	})

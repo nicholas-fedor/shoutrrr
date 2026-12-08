@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -175,15 +176,15 @@ func (c *Config) sendBudget() time.Duration {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, a
-//     query prop error, or the error from the config's checks, such as
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, a query prop error, or the error from the config's checks, such as
 //     [ErrMissingCredentials].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.User = serviceURL.User.Username()
 	c.Password, _ = serviceURL.User.Password()
 	c.Host = serviceURL.Host
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -200,17 +201,17 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 // An empty password or access token cannot authenticate.
 //
 // Returns:
-//   - error: [ErrMissingCredentials] for a config without a password or
-//     access token, or [ErrMissingHost] for a config without a host. An error
-//     wrapping [util.ErrInvalidHost] or [util.ErrInvalidPort] for a host that
-//     a URL cannot hold. Otherwise nil.
+//   - error: [ErrMissingCredentials] for a config without a password or access
+//     token, or [ErrMissingHost] for a config without a host. An error wrapping
+//     [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort] for a host
+//     that a URL cannot hold. Otherwise nil.
 func (c *Config) validate() error {
 	if c.Password == "" {
 		return ErrMissingCredentials
 	}
 
 	// The host may carry a port, so a port alone names no host.
-	host, _, err := util.SplitURLHost(&url.URL{Host: c.Host})
+	host, _, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}

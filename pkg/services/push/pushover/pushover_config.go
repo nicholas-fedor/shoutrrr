@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -140,8 +141,8 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     timestamp. An error wrapping [ErrInvalidPriority], [ErrInvalidRetry], or
 //     [ErrInvalidExpire] for a value the Message API rejects. [ErrUserMissing]
 //     or [ErrTokenMissing] when the user or the token is missing. An error
-//     wrapping [util.ErrInvalidHost] for a user key that a URL host cannot
-//     hold. Otherwise nil.
+//     wrapping [serviceurl.ErrInvalidHost] for a user key that a URL host
+//     cannot hold. Otherwise nil.
 func (c *Config) prepare() error {
 	c.Devices = util.NonEmpty(c.Devices)
 
@@ -169,7 +170,7 @@ func (c *Config) prepare() error {
 		return ErrUserMissing
 	}
 
-	if err := util.ValidateHostToken(c.User); err != nil {
+	if err := serviceurl.ValidateHostToken(c.User); err != nil {
 		return fmt.Errorf("user key: %w", err)
 	}
 
@@ -187,15 +188,15 @@ func (c *Config) prepare() error {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, a
-//     query prop error, or the error from the config's checks, such as
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, a query prop error, or the error from the config's checks, such as
 //     [ErrUserMissing].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	password, _ := serviceURL.User.Password()
 	c.User = serviceURL.Host
 	c.Token = password
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}

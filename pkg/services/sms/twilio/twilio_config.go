@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util"
@@ -105,7 +106,7 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 //   - *url.URL: the service URL, with the recipients as path segments.
 func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// Each recipient is one escaped segment, as the path is read.
-	path, rawPath := util.JoinEscapedPath(c.ToNumbers)
+	path, rawPath := serviceurl.JoinEscapedPath(c.ToNumbers)
 
 	return &url.URL{
 		Scheme:     Scheme,
@@ -156,7 +157,7 @@ func (c *Config) messageBody(message string) (string, error) {
 //     when a recipient is the sender's phone number. An account SID in another
 //     format gives [ErrInvalidAccountSID], and an API key in another format
 //     gives [ErrInvalidAPIKey]. A sender that a URL host cannot hold gives an
-//     error wrapping [util.ErrInvalidHost]. It is nil for a valid config.
+//     error wrapping [serviceurl.ErrInvalidHost]. It is nil for a valid config.
 func (c *Config) prepare() error {
 	c.FromNumber = normalizeSender(c.FromNumber)
 	c.ToNumbers = normalizeRecipients(c.ToNumbers)
@@ -183,7 +184,7 @@ func (c *Config) prepare() error {
 		return ErrFromNumberMissing
 	}
 
-	if err := util.ValidateHostToken(c.FromNumber); err != nil {
+	if err := serviceurl.ValidateHostToken(c.FromNumber); err != nil {
 		return fmt.Errorf("sender: %w", err)
 	}
 
@@ -214,8 +215,8 @@ func (c *Config) sendBudget() time.Duration {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query, a
-//     query prop error, or the error from the config's checks, such as
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, a query prop error, or the error from the config's checks, such as
 //     [ErrToNumbersMissing].
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	c.AccountSID = serviceURL.User.Username()
@@ -226,7 +227,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	c.FromNumber = serviceURL.Host
 	c.ToNumbers = parseToNumbers(serviceURL.EscapedPath())
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -329,5 +330,5 @@ func parseToNumbers(escapedPath string) []string {
 		return nil
 	}
 
-	return util.SplitEscapedPath(trimmed)
+	return serviceurl.SplitEscapedPath(trimmed)
 }

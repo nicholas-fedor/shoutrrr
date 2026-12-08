@@ -17,10 +17,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // capturedRequest records the parts of a request that an HTTP client received.
@@ -483,8 +483,8 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "no API key", change: func(config *Config) { *config = Config{} }, wantErr: ErrAPIKeyMissing},
 		{name: "port alone as the API key", change: func(config *Config) { config.APIKey = ":8080" }, wantErr: ErrAPIKeyMissing},
-		{name: "API key with a port", change: func(config *Config) { config.APIKey = "key:443" }, wantErr: util.ErrInvalidHost},
-		{name: "dot-dot API key", change: func(config *Config) { config.APIKey = ".." }, wantErr: util.ErrInvalidPathSegment},
+		{name: "API key with a port", change: func(config *Config) { config.APIKey = "key:443" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "dot-dot API key", change: func(config *Config) { config.APIKey = ".." }, wantErr: serviceurl.ErrInvalidPathSegment},
 	}
 
 	for _, tt := range rejected {

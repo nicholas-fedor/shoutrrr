@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // parseTestURL parses rawURL and fails the test if it is invalid.
@@ -139,15 +139,15 @@ func TestConfigSetURLErrors(t *testing.T) {
 		{name: "missing password", rawURL: "xmpp://alice@xmpp.example.com/?to=bob@example.com", wantErr: ErrMissingPassword},
 		{name: "missing user", rawURL: "xmpp://:secret@xmpp.example.com/?to=bob@example.com", wantErr: ErrMissingUser},
 		{name: "missing host", rawURL: "xmpp://alice:secret@/?to=bob@example.com", wantErr: ErrMissingHost},
-		{name: "unbracketed IPv6 host", rawURL: "xmpp://alice:secret@2001:db8::1/?to=bob@example.com", wantErr: util.ErrInvalidHost},
+		{name: "unbracketed IPv6 host", rawURL: "xmpp://alice:secret@2001:db8::1/?to=bob@example.com", wantErr: serviceurl.ErrInvalidHost},
 		{name: "disabletls on xmpps", rawURL: "xmpps://alice:secret@xmpp.example.com/?to=bob@example.com&disabletls=yes", wantErr: ErrDisableTLSOnXMPPS},
 		{name: "invalid recipient JID", rawURL: "xmpp://alice:secret@xmpp.example.com/?to=not-a-jid", wantErr: ErrInvalidRecipientJID},
 		{name: "invalid room JID", rawURL: "xmpp://alice:secret@xmpp.example.com/?rooms=not-a-jid", wantErr: ErrInvalidRoomJID},
 		{name: "invalid auth JID", rawURL: "xmpp://alice%40:secret@xmpp.example.com/?to=bob@example.com", wantErr: ErrInvalidUserJID},
 		{name: "unsupported scheme", rawURL: "http://alice:secret@xmpp.example.com/?to=bob@example.com", wantErr: ErrUnsupportedScheme},
 		{name: "unknown prop", rawURL: "xmpp://alice:secret@xmpp.example.com/?to=bob@example.com&notakey=1", wantErr: format.ErrInvalidConfigKey},
-		{name: "port out of range", rawURL: "xmpp://alice:secret@xmpp.example.com:70000/?to=bob@example.com", wantErr: util.ErrInvalidPort},
-		{name: "port 0", rawURL: "xmpp://alice:secret@xmpp.example.com:0/?to=bob@example.com", wantErr: util.ErrInvalidPort},
+		{name: "port out of range", rawURL: "xmpp://alice:secret@xmpp.example.com:70000/?to=bob@example.com", wantErr: serviceurl.ErrInvalidPort},
+		{name: "port 0", rawURL: "xmpp://alice:secret@xmpp.example.com:0/?to=bob@example.com", wantErr: serviceurl.ErrInvalidPort},
 	}
 
 	for _, tt := range tests {
@@ -272,7 +272,7 @@ func TestConfigPrepareRejectsHostWithPort(t *testing.T) {
 
 	config.Host = "xmpp.example.com:5222"
 
-	require.ErrorIs(t, config.prepare(), util.ErrInvalidHost)
+	require.ErrorIs(t, config.prepare(), serviceurl.ErrInvalidHost)
 }
 
 // TestConfigPrepareDropsEmptyEntries verifies that prepare drops the empty

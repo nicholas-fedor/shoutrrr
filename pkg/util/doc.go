@@ -3,7 +3,6 @@
 //
 //   - Checks of a reflect.Kind, such as whether it is a signed integer.
 //   - Number parsing with prefixes such as 0x and #, and hex checks.
-//   - URL hosts, ports, paths, queries, and user info.
 //   - Lists without their empty elements.
 //   - A logger that discards its output.
 //

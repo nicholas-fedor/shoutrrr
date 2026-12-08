@@ -24,10 +24,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/matrix/mocks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // fakeHomeserver answers Matrix API requests and counts password logins.
@@ -1148,7 +1148,7 @@ func TestSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrMissingCredentials},
 		{name: "no password", change: func(config *Config) { config.Password = "" }, wantErr: ErrMissingCredentials},
-		{name: "port out of range", change: func(config *Config) { config.Host = "matrix.example.com:99999" }, wantErr: util.ErrInvalidPort},
+		{name: "port out of range", change: func(config *Config) { config.Host = "matrix.example.com:99999" }, wantErr: serviceurl.ErrInvalidPort},
 		{name: "no host", change: func(config *Config) { config.Host = "" }, wantErr: ErrMissingHost},
 		{name: "port without a host", change: func(config *Config) { config.Host = ":8448" }, wantErr: ErrMissingHost},
 	}

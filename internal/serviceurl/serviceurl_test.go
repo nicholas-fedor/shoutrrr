@@ -1,4 +1,4 @@
-package util
+package serviceurl
 
 import (
 	"net/url"
@@ -8,7 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestURLUserPassword(t *testing.T) {
+// TestUserinfo verifies that Userinfo keeps a user and a password, writes no
+// password when it is empty, and gives no user info for an empty user and
+// password.
+func TestUserinfo(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -81,67 +84,33 @@ func TestURLUserPassword(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := URLUserPassword(tt.user, tt.password)
+			got := Userinfo(tt.user, tt.password)
 
 			if tt.wantNil {
-				assert.Nil(t, got, "URLUserPassword(%q, %q) should return nil", tt.user, tt.password)
+				assert.Nil(t, got, "Userinfo(%q, %q) should return nil", tt.user, tt.password)
 			} else {
-				assert.NotNil(t, got, "URLUserPassword(%q, %q) should not return nil", tt.user, tt.password)
+				assert.NotNil(t, got, "Userinfo(%q, %q) should not return nil", tt.user, tt.password)
 				assert.Equal(t, tt.wantUsername, got.Username(), "Username mismatch")
-				gotPassword, _ := got.Password()
+				gotPassword, hasPassword := got.Password()
 				assert.Equal(t, tt.wantPassword, gotPassword, "Password mismatch")
+				assert.Equal(t, tt.wantPassword != "", hasPassword, "Password presence mismatch")
 			}
 		})
 	}
 }
 
-func TestURLUserPassword_Integration(t *testing.T) {
-	t.Parallel()
-
-	// Verify the returned Userinfo works correctly with url.URL
-	t.Run("works with url.URL", func(t *testing.T) {
-		t.Parallel()
-
-		userinfo := URLUserPassword("admin", "secret")
-		testURL := &url.URL{
-			Scheme: "https",
-			Host:   "example.com",
-			User:   userinfo,
-			Path:   "/path",
-		}
-
-		expected := "https://admin:secret@example.com/path"
-		assert.Equal(t, expected, testURL.String(), "URL with userinfo should serialize correctly")
-	})
-
-	t.Run("nil userinfo serializes to empty string", func(t *testing.T) {
-		t.Parallel()
-
-		userinfo := URLUserPassword("", "")
-		testURL := &url.URL{
-			Scheme: "https",
-			Host:   "example.com",
-			User:   userinfo,
-			Path:   "/path",
-		}
-
-		expected := "https://example.com/path"
-		assert.Equal(t, expected, testURL.String(), "URL with nil userinfo should not include @")
-	})
-}
-
-// TestSplitURLHost verifies that SplitURLHost returns the hostname without
+// TestSplitHost verifies that SplitHost returns the hostname without
 // brackets and the port of a URL's authority.
 //
 // It rejects an unbracketed host with several colons and a port that is not a
 // number, which url.Parse either splits at the wrong colon or only lets through
 // in a hand-built URL. It also rejects a port outside 1 to 65535, and brackets
 // around anything but an IPv6 address, as url.Parse does.
-func TestSplitURLHost(t *testing.T) {
+func TestSplitHost(t *testing.T) {
 	t.Parallel()
 
 	// tests lists URL authorities with the hostname and port, or error,
-	// SplitURLHost should return.
+	// SplitHost should return.
 	tests := []struct {
 		wantErr  error
 		name     string
@@ -186,7 +155,7 @@ func TestSplitURLHost(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			host, port, err := SplitURLHost(&url.URL{Host: tt.host})
+			host, port, err := SplitHost(&url.URL{Host: tt.host})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -201,15 +170,15 @@ func TestSplitURLHost(t *testing.T) {
 	}
 }
 
-// TestSplitURLHostEscapedZone verifies that SplitURLHost accepts an IPv6 zone
+// TestSplitHostEscapedZone verifies that SplitHost accepts an IPv6 zone
 // read from a URL that wrote one of its characters escaped.
 //
 // Windows interface names hold spaces, written as %20, and an interface alias
 // holds a colon, which may be written as %3A. url.Parse decodes both.
-func TestSplitURLHostEscapedZone(t *testing.T) {
+func TestSplitHostEscapedZone(t *testing.T) {
 	t.Parallel()
 
-	// tests lists service URLs with the hostname SplitURLHost should return.
+	// tests lists service URLs with the hostname SplitHost should return.
 	tests := []struct {
 		name     string
 		rawURL   string
@@ -226,7 +195,7 @@ func TestSplitURLHostEscapedZone(t *testing.T) {
 			serviceURL, err := url.Parse(tt.rawURL)
 			require.NoError(t, err)
 
-			host, port, err := SplitURLHost(serviceURL)
+			host, port, err := SplitHost(serviceURL)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantHost, host)
 			assert.Equal(t, "80", port)
@@ -234,16 +203,16 @@ func TestSplitURLHostEscapedZone(t *testing.T) {
 	}
 }
 
-// TestSplitURLHostPort verifies that SplitURLHostPort reads a URL's authority
-// as SplitURLHost does, with the port as a number.
+// TestSplitHostPortNumber verifies that SplitHostPortNumber reads a URL's authority
+// as SplitHost does, with the port as a number.
 //
-// A URL without a port gives port 0, and a host or port that SplitURLHost
+// A URL without a port gives port 0, and a host or port that SplitHost
 // rejects fails the same way.
-func TestSplitURLHostPort(t *testing.T) {
+func TestSplitHostPortNumber(t *testing.T) {
 	t.Parallel()
 
 	// tests lists URL authorities with the hostname and port, or error,
-	// SplitURLHostPort should return.
+	// SplitHostPortNumber should return.
 	tests := []struct {
 		wantErr  error
 		name     string
@@ -263,7 +232,7 @@ func TestSplitURLHostPort(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			host, port, err := SplitURLHostPort(&url.URL{Host: tt.host})
+			host, port, err := SplitHostPortNumber(&url.URL{Host: tt.host})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -309,22 +278,22 @@ func TestValidatePort(t *testing.T) {
 	}
 }
 
-// TestJoinURLHostPort verifies that a port number follows the host and that
+// TestJoinHostPortNumber verifies that a port number follows the host and that
 // port 0 writes the host alone.
 //
 // An IPv6 host keeps its brackets with or without a port.
-func TestJoinURLHostPort(t *testing.T) {
+func TestJoinHostPortNumber(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "example.com:8080", JoinURLHostPort("example.com", 8080))
-	assert.Equal(t, "example.com", JoinURLHostPort("example.com", 0))
-	assert.Equal(t, "[::1]:443", JoinURLHostPort("::1", 443))
-	assert.Equal(t, "[::1]", JoinURLHostPort("::1", 0))
+	assert.Equal(t, "example.com:8080", JoinHostPortNumber("example.com", 8080))
+	assert.Equal(t, "example.com", JoinHostPortNumber("example.com", 0))
+	assert.Equal(t, "[::1]:443", JoinHostPortNumber("::1", 443))
+	assert.Equal(t, "[::1]", JoinHostPortNumber("::1", 0))
 }
 
-// TestParseURLPort verifies that a URL port reads as its number and an empty
+// TestParsePort verifies that a URL port reads as its number and an empty
 // port as 0. A port outside 1 to 65535 or not a number is rejected.
-func TestParseURLPort(t *testing.T) {
+func TestParsePort(t *testing.T) {
 	t.Parallel()
 
 	// tests lists ports with the number each reads as.
@@ -342,7 +311,7 @@ func TestParseURLPort(t *testing.T) {
 		t.Run(tt.port, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := ParseURLPort(tt.port)
+			got, err := ParsePort(tt.port)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
@@ -353,7 +322,7 @@ func TestParseURLPort(t *testing.T) {
 		t.Run("invalid "+port, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := ParseURLPort(port)
+			_, err := ParsePort(port)
 
 			require.ErrorIs(t, err, ErrInvalidPort)
 		})
@@ -450,13 +419,13 @@ func TestValidateHostToken(t *testing.T) {
 	}
 }
 
-// TestJoinURLHost verifies that JoinURLHost writes a hostname and optional
+// TestJoinHost verifies that JoinHost writes a hostname and optional
 // port as a URL authority, with an IPv6 hostname in brackets whether or not a
-// port follows it, and that SplitURLHost reads the authority back.
-func TestJoinURLHost(t *testing.T) {
+// port follows it, and that SplitHost reads the authority back.
+func TestJoinHost(t *testing.T) {
 	t.Parallel()
 
-	// tests lists hostnames and ports with the authority JoinURLHost should
+	// tests lists hostnames and ports with the authority JoinHost should
 	// write.
 	tests := []struct {
 		name string
@@ -477,10 +446,10 @@ func TestJoinURLHost(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := JoinURLHost(tt.host, tt.port)
+			got := JoinHost(tt.host, tt.port)
 			assert.Equal(t, tt.want, got)
 
-			host, port, err := SplitURLHost(&url.URL{Host: got})
+			host, port, err := SplitHost(&url.URL{Host: got})
 			require.NoError(t, err)
 			assert.Equal(t, tt.host, host)
 			assert.Equal(t, tt.port, port)
@@ -488,13 +457,13 @@ func TestJoinURLHost(t *testing.T) {
 	}
 }
 
-// TestParseURLQuery verifies that ParseURLQuery returns the query values of a
+// TestParseQuery verifies that ParseQuery returns the query values of a
 // URL and rejects a malformed escape or a semicolon separator, which
 // url.URL.Query drops without an error.
-func TestParseURLQuery(t *testing.T) {
+func TestParseQuery(t *testing.T) {
 	t.Parallel()
 
-	// tests lists raw queries with the values, or error, ParseURLQuery should
+	// tests lists raw queries with the values, or error, ParseQuery should
 	// return.
 	tests := []struct {
 		want     url.Values
@@ -514,7 +483,7 @@ func TestParseURLQuery(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			query, err := ParseURLQuery(&url.URL{RawQuery: tt.rawQuery})
+			query, err := ParseQuery(&url.URL{RawQuery: tt.rawQuery})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)

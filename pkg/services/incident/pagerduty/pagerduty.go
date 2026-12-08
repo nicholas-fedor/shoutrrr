@@ -15,10 +15,10 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
@@ -171,7 +171,7 @@ func (s *Service) SendContext(
 
 	endpointURL := (&url.URL{
 		Scheme: "https",
-		Host:   util.JoinURLHostPort(config.Host, int(config.Port)),
+		Host:   serviceurl.JoinHostPortNumber(config.Host, int(config.Port)),
 		Path:   eventEndpointPath,
 	}).String()
 

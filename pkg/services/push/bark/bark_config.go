@@ -6,10 +6,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util"
 )
 
 // Config holds configuration settings for the Bark service.
@@ -185,9 +185,9 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - serviceURL: the service URL.
 //
 // Returns:
-//   - error: an error wrapping [util.ErrInvalidQuery] for a malformed query or
-//     a query parameter error, such as a scheme other than http or https.
-//     Otherwise the error from the config's checks, such as
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query or a query parameter error, such as a scheme other than http or
+//     https. Otherwise the error from the config's checks, such as
 //     [ErrMissingDeviceKey] for a missing device key.
 func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
 	password, _ := serviceURL.User.Password()
@@ -195,7 +195,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	c.Host = serviceURL.Host
 	c.Path = serviceURL.Path
 
-	query, err := util.ParseURLQuery(serviceURL)
+	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
 	}
@@ -231,17 +231,18 @@ func (c *Config) urlPath() string {
 //
 // Returns:
 //   - error: [ErrMissingDeviceKey] or [ErrMissingHost] for a missing field. An
-//     error wrapping [util.ErrInvalidHost] or [util.ErrInvalidPort] for a host
-//     that a URL cannot hold. An error wrapping [util.ErrInvalidPathSegment]
-//     for a server path with a "." or ".." segment. An error wrapping
-//     [ErrInvalidBadge] for a negative badge. Otherwise nil.
+//     error wrapping [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort]
+//     for a host that a URL cannot hold. An error wrapping
+//     [serviceurl.ErrInvalidPathSegment] for a server path with a "." or ".."
+//     segment. An error wrapping [ErrInvalidBadge] for a negative badge.
+//     Otherwise nil.
 func (c *Config) validate() error {
 	if c.DeviceKey == "" {
 		return ErrMissingDeviceKey
 	}
 
 	// The host may carry a port, so a port alone names no host.
-	host, _, err := util.SplitURLHost(&url.URL{Host: c.Host})
+	host, _, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
 	if err != nil {
 		return fmt.Errorf("host: %w", err)
 	}
@@ -250,7 +251,7 @@ func (c *Config) validate() error {
 		return ErrMissingHost
 	}
 
-	if err := util.ValidatePathSegments(c.Path); err != nil {
+	if err := serviceurl.ValidatePathSegments(c.Path); err != nil {
 		return fmt.Errorf("server path: %w", err)
 	}
 
