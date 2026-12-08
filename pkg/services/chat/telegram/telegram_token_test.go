@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestIsTokenValid verifies the bot token format. A token needs a numeric bot
@@ -40,4 +41,13 @@ func TestIsTokenValid(t *testing.T) {
 			assert.Equal(t, tt.want, IsTokenValid(tt.token))
 		})
 	}
+}
+
+// TestCheckToken verifies that a token without Telegram's format fails with
+// ErrInvalidToken and a valid one passes.
+func TestCheckToken(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, checkToken("110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"))
+	require.ErrorIs(t, checkToken("bot:secret"), ErrInvalidToken)
 }

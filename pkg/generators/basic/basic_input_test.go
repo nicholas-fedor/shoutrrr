@@ -7,9 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/discord"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util/generator"
 )
 
 // generateTimeout bounds each generation in these tests, so a generator that
@@ -32,13 +32,13 @@ func TestGenerateWithClosedInput(t *testing.T) {
 			name:    "a required field without a value",
 			service: &discord.Service{},
 			props:   map[string]string{},
-			wantErr: generator.ErrInputClosed,
+			wantErr: prompt.ErrInputClosed,
 		},
 		{
 			name:    "a rejected prop value",
 			service: &mockServiceConfig{Config: &mockConfig{}},
 			props:   map[string]string{"port": "not-a-number"},
-			wantErr: generator.ErrInputClosed,
+			wantErr: prompt.ErrInputClosed,
 		},
 		{
 			name:    "props for every required field",

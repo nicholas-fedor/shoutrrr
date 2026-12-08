@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util/generator"
 )
 
 // Fixtures for the generator tests.
@@ -168,7 +168,7 @@ func TestGeneratorStopsWithoutToken(t *testing.T) {
 
 	_, err := gen.Generate(nil, nil, nil)
 
-	require.ErrorIs(t, err, generator.ErrInputClosed)
+	require.ErrorIs(t, err, prompt.ErrInputClosed)
 	assert.Zero(t, httpmock.GetTotalCallCount())
 }
 

@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
-	"github.com/nicholas-fedor/shoutrrr/pkg/util/generator"
 )
 
 // Generator facilitates Telegram-specific URL generation via user interaction.
@@ -23,8 +23,6 @@ type Generator struct {
 	Reader io.Reader
 	// Writer receives the prompts and progress, or os.Stdout when nil.
 	Writer io.Writer
-	// userDialog asks the questions and reads the answers.
-	userDialog *generator.UserDialog
 	// client calls the Bot API with the token the user entered.
 	client *apiClient
 	// botName is the bot's username, shown in the prompts.
@@ -73,7 +71,7 @@ var (
 //
 // Returns:
 //   - types.ServiceConfig: the Telegram configuration.
-//   - error: an error wrapping [generator.ErrInputClosed] when no token was read,
+//   - error: an error wrapping [prompt.ErrInputClosed] when no token was read,
 //     [ErrInvalidAPIURL], an error wrapping [format.ErrInvalidBoolValue] for an
 //     invalid skiptlsverify property, a Telegram API error, or
 //     [ErrNoChatsSelected].
@@ -92,21 +90,20 @@ func (g *Generator) Generate(
 		g.Writer = os.Stdout
 	}
 
-	g.userDialog = generator.NewUserDialog(g.Reader, g.Writer, props)
-	userDialog := g.userDialog
+	dialog := prompt.NewDialog(g.Reader, g.Writer, props)
 
-	userDialog.Writelnf(
+	dialog.Writelnf(
 		"To start we need your bot token. If you haven't created a bot yet, you can use this link:",
 	)
-	userDialog.Writelnf("  %v", format.ColorizeLink("https://t.me/botfather?start"))
-	userDialog.Writelnf("")
+	dialog.Writelnf("  %v", format.ColorizeLink("https://t.me/botfather?start"))
+	dialog.Writelnf("")
 
-	token := userDialog.QueryString(
+	token := dialog.QueryString(
 		"Enter your bot token:",
-		generator.ValidateFormat(IsTokenValid),
+		checkToken,
 		"token",
 	)
-	if err := userDialog.Err(); err != nil {
+	if err := dialog.Err(); err != nil {
 		return &Config{}, fmt.Errorf("reading the bot token: %w", err)
 	}
 
@@ -133,12 +130,12 @@ func (g *Generator) Generate(
 	var roundTripper http.RoundTripper
 
 	if skipTLSVerify {
-		userDialog.Writelnf("Skipping TLS certificate verification of the Bot API server.")
+		dialog.Writelnf("Skipping TLS certificate verification of the Bot API server.")
 
 		roundTripper = transport.New(transport.InsecureTLSConfig(""))
 	}
 
-	userDialog.Writelnf("Fetching bot info...")
+	dialog.Writelnf("Fetching bot info...")
 
 	// Fetch the bot info with the default timeout, and switch to a client that
 	// outlasts the long poll only once polling starts. Both refuse a redirect
@@ -156,8 +153,8 @@ func (g *Generator) Generate(
 
 	g.botName = botInfo.Username
 
-	userDialog.Writelnf("")
-	userDialog.Writelnf(
+	dialog.Writelnf("")
+	dialog.Writelnf(
 		"Okay! %v will listen for any messages in PMs and group chats it is invited to.",
 		format.ColorizeString("@", g.botName),
 	)
@@ -167,7 +164,7 @@ func (g *Generator) Generate(
 	lastUpdate := 0
 
 	for !g.done {
-		userDialog.Writelnf("Waiting for messages to arrive...")
+		dialog.Writelnf("Waiting for messages to arrive...")
 
 		updates, err := g.client.getUpdates(
 			lastUpdate,
@@ -199,12 +196,12 @@ func (g *Generator) Generate(
 					source = "@" + message.From.Username
 				}
 
-				userDialog.Writelnf("Got Message '%v' from %v in %v chat %v",
+				dialog.Writelnf("Got Message '%v' from %v in %v chat %v",
 					format.ColorizeString(message.Text),
 					format.ColorizeProp(source),
 					format.ColorizeEnum(chat.Type),
 					format.ColorizeNumber(chat.ID))
-				userDialog.Writelnf(g.addChat(chat))
+				dialog.Writelnf("%s", g.addChat(chat))
 				// Another chat was added, prompt user to continue
 				promptDone = true
 
@@ -212,7 +209,7 @@ func (g *Generator) Generate(
 				cmu := update.ChatMemberUpdate
 				oldStatus := cmu.OldChatMember.Status
 				newStatus := cmu.NewChatMember.Status
-				userDialog.Writelnf(
+				dialog.Writelnf(
 					"Got a bot chat member update for %v, status was changed from %v to %v",
 					format.ColorizeProp(cmu.Chat.Name()),
 					format.ColorizeEnum(oldStatus),
@@ -220,14 +217,14 @@ func (g *Generator) Generate(
 				)
 
 			default:
-				userDialog.Writelnf("Got unknown Update. Ignored!")
+				dialog.Writelnf("Got unknown Update. Ignored!")
 			}
 		}
 
 		if promptDone {
-			userDialog.Writelnf("")
+			dialog.Writelnf("")
 
-			g.done = !userDialog.QueryBool(
+			g.done = !dialog.QueryBool(
 				fmt.Sprintf("Got %v chat ID(s) so far. Want to add some more?",
 					format.ColorizeNumber(len(g.chats))),
 				"",
@@ -235,12 +232,12 @@ func (g *Generator) Generate(
 		}
 	}
 
-	userDialog.Writelnf("")
-	userDialog.Writelnf("Cleaning up the bot session...")
+	dialog.Writelnf("")
+	dialog.Writelnf("Cleaning up the bot session...")
 
 	// Notify API that we got the updates
 	if _, err = g.client.getUpdates(lastUpdate, 0, 0, nil); err != nil {
-		g.userDialog.Writelnf(
+		dialog.Writelnf(
 			"Failed to mark last updates as received: %v",
 			format.ColorizeError(err),
 		)
@@ -250,12 +247,12 @@ func (g *Generator) Generate(
 		return nil, ErrNoChatsSelected
 	}
 
-	userDialog.Writelnf("Selected chats:")
+	dialog.Writelnf("Selected chats:")
 
 	for i, id := range g.chats {
 		name := g.chatNames[i]
 		chatType := g.chatTypes[i]
-		userDialog.Writelnf(
+		dialog.Writelnf(
 			"  %v (%v) %v",
 			format.ColorizeNumber(id),
 			format.ColorizeEnum(chatType),
@@ -263,7 +260,7 @@ func (g *Generator) Generate(
 		)
 	}
 
-	userDialog.Writelnf("")
+	dialog.Writelnf("")
 
 	config = Config{
 		Notification:  true,

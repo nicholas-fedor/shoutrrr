@@ -33,3 +33,18 @@ func IsTokenValid(token string) bool {
 
 	return true
 }
+
+// checkToken checks that a bot token has the format Telegram issues.
+//
+// Parameters:
+//   - token: the bot token.
+//
+// Returns:
+//   - error: [ErrInvalidToken] for a token without that format, else nil.
+func checkToken(token string) error {
+	if !IsTokenValid(token) {
+		return ErrInvalidToken
+	}
+
+	return nil
+}
