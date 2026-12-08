@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Write url hosts in one stack buffer by @nicholas-fedor in [#2475](https://github.com/nicholas-fedor/shoutrrr/pull/2475)
 - Decide a plain send's content form once by @nicholas-fedor in [#2465](https://github.com/nicholas-fedor/shoutrrr/pull/2465)
 
 ### Changed
