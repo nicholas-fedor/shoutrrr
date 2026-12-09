@@ -84,6 +84,27 @@ type ruleConfig struct {
 	Note string `key:"note" optional:""`
 }
 
+// propConfig has fields that props name in different ways.
+//
+// The embedded config provides the service config methods and is not prompted
+// for. Every field is optional, so a generation without input succeeds.
+type propConfig struct {
+	mockConfig
+
+	// ThreadID has a key that differs from its lowercased name.
+	ThreadID string `key:"thread_id" optional:""`
+	// Avatar has a key and an alias.
+	Avatar string `key:"avatar,avatarurl" optional:""`
+	// SkipTLSVerify has a key and a deprecated key.
+	SkipTLSVerify bool `default:"No" deprecatedkeys:"insecureskipverify" key:"skiptlsverify"`
+	// Token has no key, as a field read from a URL part has none.
+	Token string `optional:"" url:"user"`
+	// Note has no key, and its lowercased name is the key of Remark.
+	Note string `optional:"" url:"path"`
+	// Remark has a key that is the lowercased name of Note.
+	Remark string `key:"note" optional:""`
+}
+
 // configService is a test service whose Config is a config of type C.
 //
 // The embedded service provides the service methods.
@@ -891,57 +912,110 @@ func TestGenerator_ServiceWithoutConfigField(t *testing.T) {
 	}
 }
 
-// TestGenerator_IgnoresInvalidFieldNames tests that invalid/unknown field names
-// in props are silently ignored and do not cause errors.
-func TestGenerator_IgnoresInvalidFieldNames(t *testing.T) {
+// TestGenerator_GeneratePropKeys verifies which field each prop answers.
+//
+// A rejected prop fails the generation before any question is asked.
+func TestGenerator_GeneratePropKeys(t *testing.T) {
 	t.Parallel()
 
-	// Set up pipe for stdin simulation
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	// tests lists the props with the config, output, or errors they give.
+	tests := []struct {
+		props   map[string]string
+		wantErr error
+		name    string
+		wantOut string
+		want    propConfig
+	}{
+		{
+			name:    "key that differs from the field name",
+			props:   map[string]string{"thread_id": "123"},
+			want:    propConfig{ThreadID: "123"},
+			wantOut: "Using prop value 123 for thread_id",
+		},
+		{
+			name:  "alias",
+			props: map[string]string{"avatarurl": "https://example.com/a.png"},
+			want:  propConfig{Avatar: "https://example.com/a.png"},
+		},
+		{
+			name:  "deprecated key",
+			props: map[string]string{"insecureskipverify": "yes"},
+			want:  propConfig{SkipTLSVerify: true},
+		},
+		{
+			name:    "key in another case",
+			props:   map[string]string{"THREAD_ID": "123"},
+			want:    propConfig{ThreadID: "123"},
+			wantOut: "Using prop value 123 for THREAD_ID",
+		},
+		{
+			name:  "lowercased field name",
+			props: map[string]string{"threadid": "123"},
+			want:  propConfig{ThreadID: "123"},
+		},
+		{
+			name:  "field without a key",
+			props: map[string]string{"Token": "secret"},
+			want:  propConfig{Token: "secret"},
+		},
+		{
+			name:  "key that is another field's name",
+			props: map[string]string{"note": "hello"},
+			want:  propConfig{Remark: "hello"},
+		},
+		{
+			name:    "prop that names no field",
+			props:   map[string]string{"bogus": "1"},
+			wantErr: format.ErrInvalidConfigKey,
+		},
+		{
+			name:    "field name with a look-alike letter",
+			props:   map[string]string{"ſkiptlsverify": "yes"},
+			wantErr: format.ErrInvalidConfigKey,
+		},
+		{
+			name:    "key and alias of one field",
+			props:   map[string]string{"avatar": "a", "avatarurl": "b"},
+			wantErr: format.ErrConflictingKeys,
+		},
+		{
+			name:    "key and field name of one field",
+			props:   map[string]string{"thread_id": "1", "threadid": "2"},
+			wantErr: format.ErrConflictingKeys,
+		},
 	}
 
-	g := &Generator{Input: r, Output: io.Discard}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	defer func() {
-		_ = w.Close()
-		_ = r.Close()
-	}()
+			var out strings.Builder
 
-	// Write input to the pipe
-	_, err = w.WriteString("\n8080\n")
-	if err != nil {
-		t.Fatal(err)
-	}
+			service := &configService[propConfig]{Config: &propConfig{}}
+			g := &Generator{Input: strings.NewReader(""), Output: &out}
 
-	_ = w.Close()
+			err := generateWithTimeout(t, g, service, tt.props)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 
-	// Props with invalid field name should not cause an error,
-	// it should just be ignored (unknown props are silently ignored)
-	service := newMockServiceConfig()
+				for key := range tt.props {
+					require.ErrorContains(t, err, key)
+				}
 
-	got, err := g.Generate(service, map[string]string{"invalid_field": "value"}, nil)
-	if err != nil {
-		t.Errorf("Generate() error = %v, wantErr false", err)
+				assert.Empty(t, out.String(), "no question may be asked")
 
-		return
-	}
+				return
+			}
 
-	// Verify that the config was still generated with defaults
-	gotConfig, ok := got.(*mockConfig)
-	if !ok {
-		t.Errorf("Generate() returned type %T, want *mockConfig", got)
-
-		return
-	}
-
-	if gotConfig.Host != "localhost" {
-		t.Errorf("Generate() host = %v, want localhost (default)", gotConfig.Host)
-	}
-
-	if gotConfig.Port != 8080 {
-		t.Errorf("Generate() port = %v, want 8080", gotConfig.Port)
+			require.NoError(t, err)
+			assert.Contains(t, out.String(), tt.wantOut)
+			assert.Equal(t, tt.want.ThreadID, service.Config.ThreadID)
+			assert.Equal(t, tt.want.Avatar, service.Config.Avatar)
+			assert.Equal(t, tt.want.SkipTLSVerify, service.Config.SkipTLSVerify)
+			assert.Equal(t, tt.want.Token, service.Config.Token)
+			assert.Equal(t, tt.want.Note, service.Config.Note)
+			assert.Equal(t, tt.want.Remark, service.Config.Remark)
+		})
 	}
 }
 
