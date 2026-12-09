@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update module golang.org/x/sys to v0.51.0 by @renovate[bot] in [#2502](https://github.com/nicholas-fedor/shoutrrr/pull/2502)
+- Update github/codeql-action action to v4.39.6 by @renovate[bot] in [#2501](https://github.com/nicholas-fedor/shoutrrr/pull/2501)
 - Update dependency python to v3.15.3 by @renovate[bot] in [#2499](https://github.com/nicholas-fedor/shoutrrr/pull/2499)
 - Update dependency platformdirs to v4.14.10 by @renovate[bot] in [#2498](https://github.com/nicholas-fedor/shoutrrr/pull/2498)
 - Update module golang.org/x/net to v0.64.0 by @renovate[bot] in [#2492](https://github.com/nicholas-fedor/shoutrrr/pull/2492)
