@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Match generate props by the field's URL keys by @nicholas-fedor in [#2506](https://github.com/nicholas-fedor/shoutrrr/pull/2506)
 - Ask the basic generator's questions through the shared dialog by @nicholas-fedor in [#2496](https://github.com/nicholas-fedor/shoutrrr/pull/2496)
 - Stop coloring the typed answer by @nicholas-fedor in [#2494](https://github.com/nicholas-fedor/shoutrrr/pull/2494)
 - Write the answer color to the dialog's writer by @nicholas-fedor in [#2490](https://github.com/nicholas-fedor/shoutrrr/pull/2490)
