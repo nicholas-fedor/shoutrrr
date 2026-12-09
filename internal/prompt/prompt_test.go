@@ -61,9 +61,10 @@ func TestDialogQueryBool(t *testing.T) {
 
 			dialog := NewDialog(strings.NewReader(tt.input), &out, tt.props)
 
-			assert.Equal(t, tt.want, dialog.QueryBool("Continue?", "key"))
+			got, err := dialog.QueryBool("Continue?", "key")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 			assert.Contains(t, out.String(), tt.wantOut)
-			assert.NoError(t, dialog.Err())
 		})
 	}
 }
@@ -104,16 +105,17 @@ func TestDialogQueryString(t *testing.T) {
 
 			dialog := NewDialog(strings.NewReader(tt.input), &out, tt.props)
 
-			assert.Equal(t, tt.want, dialog.QueryString("Enter:", tt.validator, "key"))
+			got, err := dialog.QueryString("Enter:", tt.validator, "key")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 			assert.Contains(t, out.String(), tt.wantOut)
-			assert.NoError(t, dialog.Err())
 		})
 	}
 }
 
-// TestQueryStringStopsWhenInputCloses verifies that a query returns once the
-// input ends, records ErrInputClosed, and that later queries return without
-// prompting.
+// TestQueryStringStopsWhenInputCloses verifies that a query returns
+// ErrInputClosed once the input ends, and that a later query returns it
+// without prompting.
 func TestQueryStringStopsWhenInputCloses(t *testing.T) {
 	t.Parallel()
 
@@ -121,12 +123,15 @@ func TestQueryStringStopsWhenInputCloses(t *testing.T) {
 
 	dialog := NewDialog(strings.NewReader(""), &out, nil)
 
-	assert.Empty(t, queryWithTimeout(t, dialog, "token"))
-	require.ErrorIs(t, dialog.Err(), ErrInputClosed)
+	answer, err := queryWithTimeout(t, dialog, "token")
+	assert.Empty(t, answer)
+	require.ErrorIs(t, err, ErrInputClosed)
 
 	prompts := strings.Count(out.String(), "Enter:")
 
-	assert.Empty(t, queryWithTimeout(t, dialog, "chat"))
+	answer, err = queryWithTimeout(t, dialog, "chat")
+	assert.Empty(t, answer)
+	require.ErrorIs(t, err, ErrInputClosed)
 	assert.Equal(t, prompts, strings.Count(out.String(), "Enter:"), "a later query must not prompt")
 }
 
@@ -137,19 +142,24 @@ func TestQueryStringUsesPropsAfterInputCloses(t *testing.T) {
 
 	dialog := NewDialog(strings.NewReader(""), io.Discard, map[string]string{"chat": "12345"})
 
-	assert.Empty(t, queryWithTimeout(t, dialog, "token"))
-	assert.Equal(t, "12345", queryWithTimeout(t, dialog, "chat"))
+	_, err := queryWithTimeout(t, dialog, "token")
+	require.ErrorIs(t, err, ErrInputClosed)
+
+	answer, err := queryWithTimeout(t, dialog, "chat")
+	require.NoError(t, err)
+	assert.Equal(t, "12345", answer)
 }
 
 // TestQueryStringStopsOnReadError verifies that a read error ends the query and
-// is reported by Err, instead of prompting again.
+// is returned, instead of prompting again.
 func TestQueryStringStopsOnReadError(t *testing.T) {
 	t.Parallel()
 
 	dialog := NewDialog(iotest.ErrReader(errReadFailed), io.Discard, nil)
 
-	assert.Empty(t, queryWithTimeout(t, dialog, "token"))
-	require.ErrorIs(t, dialog.Err(), errReadFailed)
+	answer, err := queryWithTimeout(t, dialog, "token")
+	assert.Empty(t, answer)
+	require.ErrorIs(t, err, errReadFailed)
 }
 
 // TestQueryStringWritesOnlyThePrompt verifies that a question writes only its
@@ -159,9 +169,9 @@ func TestQueryStringWritesOnlyThePrompt(t *testing.T) {
 
 	var out strings.Builder
 
-	dialog := NewDialog(strings.NewReader("typed\n"), &out, nil)
-
-	assert.Equal(t, "typed", dialog.QueryString("Enter:", acceptAny, "key"))
+	answer, err := NewDialog(strings.NewReader("typed\n"), &out, nil).QueryString("Enter:", acceptAny, "key")
+	require.NoError(t, err)
+	assert.Equal(t, "typed", answer)
 	assert.Equal(t, "Enter: ", out.String())
 }
 
@@ -192,6 +202,15 @@ func TestDialogWritelnf(t *testing.T) {
 			assert.Equal(t, tt.want, out.String())
 		})
 	}
+}
+
+// TestNewDialogWithoutReaderOrWriter verifies that a dialog given neither a
+// reader nor a writer writes where a dialog given os.Stdout writes. The
+// comparison holds when a Windows console wraps os.Stdout.
+func TestNewDialogWithoutReaderOrWriter(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, NewDialog(nil, os.Stdout, nil).writer, NewDialog(nil, nil, nil).writer)
 }
 
 // TestNewDialogFileWriter verifies that a dialog writes to a file it is given,
@@ -288,19 +307,29 @@ func noSpaces(answer string) error {
 //
 // Returns:
 //   - string: the answer.
-func queryWithTimeout(t *testing.T, dialog *Dialog, key string) string {
+//   - error: the error the query returned.
+func queryWithTimeout(t *testing.T, dialog *Dialog, key string) (string, error) {
 	t.Helper()
 
-	answer := make(chan string, 1)
+	// result holds what the query returned.
+	type result struct {
+		err    error
+		answer string
+	}
 
-	go func() { answer <- dialog.QueryString("Enter:", nonEmpty, key) }()
+	done := make(chan result, 1)
+
+	go func() {
+		answer, err := dialog.QueryString("Enter:", nonEmpty, key)
+		done <- result{err: err, answer: answer}
+	}()
 
 	select {
-	case got := <-answer:
-		return got
+	case got := <-done:
+		return got.answer, got.err
 	case <-time.After(queryTimeout):
 		t.Fatalf("query for %q did not return", key)
 
-		return ""
+		return "", nil
 	}
 }

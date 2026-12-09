@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"time"
@@ -71,7 +70,8 @@ var (
 //
 // Returns:
 //   - types.ServiceConfig: the Telegram configuration.
-//   - error: an error wrapping [prompt.ErrInputClosed] when no token was read,
+//   - error: an error wrapping [prompt.ErrInputClosed] or the read error when
+//     no token was read,
 //     [ErrInvalidAPIURL], an error wrapping [format.ErrInvalidBoolValue] for an
 //     invalid skiptlsverify property, a Telegram API error, an error wrapping
 //     the read error when reading an answer fails while selecting chats, or
@@ -83,14 +83,6 @@ func (g *Generator) Generate(
 ) (types.ServiceConfig, error) {
 	var config Config
 
-	if g.Reader == nil {
-		g.Reader = os.Stdin
-	}
-
-	if g.Writer == nil {
-		g.Writer = os.Stdout
-	}
-
 	dialog := prompt.NewDialog(g.Reader, g.Writer, props)
 
 	dialog.Writelnf(
@@ -99,12 +91,12 @@ func (g *Generator) Generate(
 	dialog.Writelnf("  %v", format.ColorizeLink("https://t.me/botfather?start"))
 	dialog.Writelnf("")
 
-	token := dialog.QueryString(
+	token, err := dialog.QueryString(
 		"Enter your bot token:",
 		checkToken,
 		"token",
 	)
-	if err := dialog.Err(); err != nil {
+	if err != nil {
 		return &Config{}, fmt.Errorf("reading the bot token: %w", err)
 	}
 
@@ -163,6 +155,9 @@ func (g *Generator) Generate(
 	g.client.httpClient = httpclient.NewClient(roundTripper, generatorHTTPTimeout)
 	g.done = false
 	lastUpdate := 0
+
+	// readErr is why reading an answer about more chats failed, if it did.
+	var readErr error
 
 	for !g.done {
 		dialog.Writelnf("Waiting for messages to arrive...")
@@ -225,11 +220,20 @@ func (g *Generator) Generate(
 		if promptDone {
 			dialog.Writelnf("")
 
-			g.done = !dialog.QueryBool(
+			more, err := dialog.QueryBool(
 				fmt.Sprintf("Got %v chat ID(s) so far. Want to add some more?",
 					format.ColorizeNumber(len(g.chats))),
 				"",
 			)
+
+			// Input that ends finishes the selection with the chats chosen so
+			// far, as piped answers expect. A failed read fails the generation
+			// once the updates are acknowledged.
+			if err != nil && !errors.Is(err, prompt.ErrInputClosed) {
+				readErr = err
+			}
+
+			g.done = !more
 		}
 	}
 
@@ -244,9 +248,7 @@ func (g *Generator) Generate(
 		)
 	}
 
-	// Input that ends finishes the selection with the chats chosen so far, as
-	// piped answers expect. A failed read fails the generation instead.
-	if readErr := dialog.Err(); readErr != nil && !errors.Is(readErr, prompt.ErrInputClosed) {
+	if readErr != nil {
 		return &Config{}, fmt.Errorf("selecting chats: %w", readErr)
 	}
 
