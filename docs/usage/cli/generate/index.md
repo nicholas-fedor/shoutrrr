@@ -28,8 +28,8 @@ The default generator that dynamically prompts for service configuration fields.
 
 - Inspects service struct tags (`key`, `desc`, `default`) to generate prompts, in alphabetical order of the field names.
 - Reads each answer as a service URL reads the field, so an enum field takes one of its names and a number may use a `0x` or `#` prefix for base 16. An invalid answer is reported, and the field is prompted for again until it gets a valid answer or input ends, which fails the generation.
-- Fails when a required field is left blank, or when input ends before a required field has a value.
-- Integrates with `-p` properties to skip prompts for prefilled fields. A property whose value is invalid is reported, and the field is prompted for instead.
+- Takes a field's default for a blank answer, and asks again when a required field is left blank. When input ends, an optional field takes its default, and a required field without a value fails the generation.
+- Integrates with `-p` properties to skip prompts for prefilled fields. A property answers its field even when empty. A property whose value is invalid is reported, and the field is prompted for instead.
 
 !!! Example
     ```bash
@@ -125,7 +125,7 @@ Replace the following:
     Waiting for messages to arrive...
     Got Message 'Hello' from @User in private chat -100123456789
     Added new chat User!
-    Got %0 chat ID(s) so far. Want to add some more? [Yes]: No
+    Got 1 chat ID(s) so far. Want to add some more? No
     ```
 
     ```text
@@ -155,8 +155,10 @@ Replace the following:
     ColorInfo[0x2488ff]:
     ColorWarn[0xffc441]:
     JSON[No]:
+    Mentions:
     SplitLines[Yes]:
     ThreadID:
+    ThreadName:
     Title:
     Token: TOKEN
     Username:

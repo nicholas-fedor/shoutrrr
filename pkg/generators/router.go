@@ -30,7 +30,8 @@ var ErrUnknownGenerator = errors.New("unknown generator")
 var generatorMap = map[string]func(config generatorConfig) types.Generator{
 	"basic": func(config generatorConfig) types.Generator {
 		return &basic.Generator{
-			Input: config.input,
+			Input:  config.input,
+			Output: nil,
 		}
 	},
 	"oauth2": func(config generatorConfig) types.Generator {

@@ -23,7 +23,7 @@ type Dialog struct {
 	scanner *bufio.Scanner
 	// props holds the prop values that answer questions by key.
 	props map[string]string
-	// err records why the input stopped, such as [ErrInputClosed].
+	// err records why the input stopped, so every later query returns it.
 	err error
 }
 
@@ -41,13 +41,21 @@ var (
 // to a writer.
 //
 // Parameters:
-//   - reader: the answers, one per line.
-//   - writer: the destination for prompts and messages.
+//   - reader: the answers, one per line, or nil for os.Stdin.
+//   - writer: the destination for prompts and messages, or nil for os.Stdout.
 //   - props: the prop values that answer questions by key, or nil for none.
 //
 // Returns:
 //   - *Dialog: the dialog.
 func NewDialog(reader io.Reader, writer io.Writer, props map[string]string) *Dialog {
+	if reader == nil {
+		reader = os.Stdin
+	}
+
+	if writer == nil {
+		writer = os.Stdout
+	}
+
 	// A Windows console without terminal processing prints escape codes as
 	// text. The colorable writer translates them there and returns any other
 	// file unchanged.
@@ -63,19 +71,6 @@ func NewDialog(reader io.Reader, writer io.Writer, props map[string]string) *Dia
 	}
 }
 
-// Err reports why the dialog stopped reading input.
-//
-// Once the input ends or fails, every query returns without prompting, and the
-// prop values supplied for later queries are still used. Generators check Err
-// after their queries to tell an empty answer from missing input.
-//
-// Returns:
-//   - error: [ErrInputClosed] when the input ended before a valid answer, the
-//     read error when reading failed, or nil while input is still available.
-func (d *Dialog) Err() error {
-	return d.err
-}
-
 // QueryBool asks for a yes or no answer and asks again until it gets one.
 //
 // It accepts the answers [format.ParseBool] reads, such as yes, no, true, and
@@ -86,11 +81,12 @@ func (d *Dialog) Err() error {
 //   - key: the prop key whose value answers the question.
 //
 // Returns:
-//   - bool: the answer, or false when the input ended first.
-func (d *Dialog) QueryBool(prompt, key string) bool {
+//   - bool: the answer, or false without one.
+//   - error: nil for an answer, else the error [Dialog.QueryString] returns.
+func (d *Dialog) QueryBool(prompt, key string) (bool, error) {
 	var value bool
 
-	d.QueryString(prompt, func(answer string) error {
+	_, err := d.QueryString(prompt, func(answer string) error {
 		parsed, ok := format.ParseBool(answer, false)
 		if ok {
 			value = parsed
@@ -106,7 +102,7 @@ func (d *Dialog) QueryBool(prompt, key string) bool {
 		)
 	}, key)
 
-	return value
+	return value, err
 }
 
 // QueryString asks for an answer and asks again until the answer passes the
@@ -114,9 +110,8 @@ func (d *Dialog) QueryBool(prompt, key string) bool {
 //
 // A prop value under the key that passes the validator answers it without
 // asking. A prop value that fails is reported and the question is asked. Once
-// the input ends or fails, QueryString and every later query return an empty
-// answer without asking, unless a valid prop value answers them, and
-// [Dialog.Err] reports why.
+// the input ends or fails, QueryString and every later query return without
+// asking, unless a valid prop value answers them.
 //
 // Parameters:
 //   - prompt: the question.
@@ -124,8 +119,10 @@ func (d *Dialog) QueryBool(prompt, key string) bool {
 //   - key: the prop key whose value answers the question.
 //
 // Returns:
-//   - string: the answer, or an empty string when the input ended first.
-func (d *Dialog) QueryString(prompt string, validator func(string) error, key string) string {
+//   - string: the answer, or an empty string without one.
+//   - error: nil for an answer, else why the input stopped, as [ScanError]
+//     reports it.
+func (d *Dialog) QueryString(prompt string, validator func(string) error, key string) (string, error) {
 	answer, foundProp := d.props[key]
 	if foundProp {
 		err := validator(answer)
@@ -135,7 +132,7 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 		if err == nil {
 			d.Writelnf("Using prop value %v for %v", colAnswer, colKey)
 
-			return answer
+			return answer, nil
 		}
 
 		d.Writelnf("Supplied prop value %v is not valid for %v: %v", colAnswer, colKey, err)
@@ -143,7 +140,7 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 
 	for {
 		if d.err != nil {
-			return ""
+			return "", d.err
 		}
 
 		_, _ = fmt.Fprint(d.writer, prompt, " ")
@@ -155,7 +152,7 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 
 			d.Writelnf("")
 
-			return ""
+			return "", d.err
 		}
 
 		answer = d.scanner.Text()
@@ -166,7 +163,7 @@ func (d *Dialog) QueryString(prompt string, validator func(string) error, key st
 			continue
 		}
 
-		return answer
+		return answer, nil
 	}
 }
 

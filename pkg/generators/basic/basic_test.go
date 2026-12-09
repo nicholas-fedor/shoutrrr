@@ -1,15 +1,16 @@
 package basic
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"text/template"
 	"time"
 
@@ -67,15 +68,38 @@ type answerConfig struct {
 	Timeout time.Duration `default:"10s" key:"timeout"`
 }
 
-// answerService is a test service whose Config is an [answerConfig].
+// ruleConfig has a required field and two optional fields. One optional field
+// has a default and the other has none.
+//
+// The embedded config provides the service config methods and is not prompted
+// for. The fields are asked for by name, so Mode comes first.
+type ruleConfig struct {
+	mockConfig
+
+	// Mode is optional with a default.
+	Mode string `default:"auto" key:"mode"`
+	// Name is required, since it has neither a default nor an optional tag.
+	Name string `key:"name"`
+	// Note is optional without a default.
+	Note string `key:"note" optional:""`
+}
+
+// configService is a test service whose Config is a config of type C.
 //
 // The embedded service provides the service methods.
-type answerService struct {
+type configService[C any] struct {
 	mockServiceConfig
 
 	// Config is the config the generator fills.
-	Config *answerConfig
+	Config *C
 }
+
+// generateTimeout bounds each generation in these tests, so a generator that
+// loops fails the test instead of hanging until the test binary times out.
+const generateTimeout = 5 * time.Second
+
+// errReadFailed is the error a failing input reader returns.
+var errReadFailed = errors.New("read failed")
 
 func (m *mockConfig) Enums() map[string]types.EnumFormatter {
 	return nil
@@ -303,7 +327,7 @@ func TestGenerator_Generate(t *testing.T) {
 			}
 
 			// Use dependency injection instead of global os.Stdin manipulation
-			g := &Generator{Input: r}
+			g := &Generator{Input: r, Output: io.Discard}
 
 			defer func() {
 				_ = w.Close()
@@ -405,8 +429,8 @@ func TestGenerator_GenerateParsesAnswers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			service := &answerService{Config: &answerConfig{}}
-			g := &Generator{Input: strings.NewReader(tt.input)}
+			service := &configService[answerConfig]{Config: &answerConfig{}}
+			g := &Generator{Input: strings.NewReader(tt.input), Output: io.Discard}
 
 			got, err := g.Generate(service, map[string]string{}, nil)
 			if tt.wantErr != nil {
@@ -424,29 +448,68 @@ func TestGenerator_GenerateParsesAnswers(t *testing.T) {
 	}
 }
 
-func TestGenerator_promptUserForFields(t *testing.T) {
+// TestGenerator_GenerateAnswerRules verifies how answers, props, and the end
+// of the input fill each field, and that the questions and messages go to the
+// generator's output.
+func TestGenerator_GenerateAnswerRules(t *testing.T) {
 	t.Parallel()
 
+	// tests lists the input and props with the config or errors they give.
 	tests := []struct {
-		name    string
-		config  *mockConfig
-		props   map[string]string
-		input   string
-		wantErr bool
+		input    io.Reader
+		props    map[string]string
+		name     string
+		wantOut  string
+		wantErr  string
+		want     ruleConfig
+		wantErrs []error
 	}{
 		{
-			name:    "valid input with defaults",
-			config:  newMockServiceConfig().Config,
-			props:   map[string]string{},
-			input:   "\n8080\n",
-			wantErr: false,
+			name:    "empty answer to a required field is asked again",
+			input:   strings.NewReader("\n\nalice\n\n"),
+			want:    ruleConfig{Mode: "auto", Name: "alice"},
+			wantOut: "field is required and has no default value",
 		},
 		{
-			name:    "valid props",
-			config:  newMockServiceConfig().Config,
-			props:   map[string]string{"host": "test.com", "port": "1234"},
-			input:   "",
-			wantErr: false,
+			name:     "input ends at a required field",
+			input:    strings.NewReader("\n"),
+			wantErrs: []error{ErrRequiredFieldMissing, prompt.ErrInputClosed},
+		},
+		{
+			name:     "input ends after an empty answer to a required field",
+			input:    strings.NewReader("\n\n"),
+			wantErr:  "Name: ",
+			wantErrs: []error{ErrRequiredFieldMissing, prompt.ErrInputClosed},
+		},
+		{
+			name:  "input ends at an optional field",
+			input: strings.NewReader("\nalice\n"),
+			want:  ruleConfig{Mode: "auto", Name: "alice"},
+		},
+		{
+			name:    "empty prop answers an optional field",
+			input:   strings.NewReader("alice\n\n"),
+			props:   map[string]string{"mode": ""},
+			want:    ruleConfig{Mode: "auto", Name: "alice"},
+			wantOut: "Using prop value",
+		},
+		{
+			name:  "prop answers after the input ends",
+			input: strings.NewReader(""),
+			props: map[string]string{"name": "alice"},
+			want:  ruleConfig{Mode: "auto", Name: "alice"},
+		},
+		{
+			name:     "read error fails an optional field",
+			input:    iotest.ErrReader(errReadFailed),
+			wantErr:  "Mode: ",
+			wantErrs: []error{errReadFailed},
+		},
+		{
+			name:    "questions go to the output",
+			input:   strings.NewReader("\nalice\n\n"),
+			want:    ruleConfig{Mode: "auto", Name: "alice"},
+			wantOut: "Mode[auto]: Name: Note: ",
 		},
 	}
 
@@ -454,113 +517,90 @@ func TestGenerator_promptUserForFields(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &Generator{}
-			scanner := bufio.NewScanner(strings.NewReader(tt.input))
+			var out strings.Builder
 
-			err := g.promptUserForFields(tt.config, tt.props, scanner)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("promptUserForFields() error = %v, wantErr %v", err, tt.wantErr)
-			}
+			service := &configService[ruleConfig]{Config: &ruleConfig{}}
+			err := generateWithTimeout(t, &Generator{Input: tt.input, Output: &out}, service, tt.props)
+			assert.Contains(t, out.String(), tt.wantOut)
 
-			if err == nil {
-				got := tt.config
-				if tt.props["host"] != "" && got.Host != tt.props["host"] {
-					t.Errorf("promptUserForFields() host = %v, want %v", got.Host, tt.props["host"])
+			if tt.wantErrs != nil {
+				for _, target := range tt.wantErrs {
+					require.ErrorIs(t, err, target)
 				}
 
-				if tt.props["port"] != "" {
-					wantPort := atoiOrZero(tt.props["port"])
-					if got.Port != wantPort {
-						t.Errorf("promptUserForFields() port = %v, want %v", got.Port, wantPort)
-					}
+				if tt.wantErr != "" {
+					require.ErrorContains(t, err, tt.wantErr)
 				}
-			}
-		})
-	}
-}
-
-// TestGenerator_promptUserForFieldsSkipsDeprecated verifies that the
-// generator prompts only for the field that replaces a deprecated one.
-func TestGenerator_promptUserForFieldsSkipsDeprecated(t *testing.T) {
-	t.Parallel()
-
-	config := &deprecatedFieldConfig{}
-	scanner := bufio.NewScanner(strings.NewReader("example\n"))
-
-	require.NoError(t, (&Generator{}).promptUserForFields(config, map[string]string{}, scanner))
-	assert.Equal(t, "example", config.Name)
-	assert.Empty(t, config.OldName)
-}
-
-func TestGenerator_getInputValue(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		field   *format.FieldInfo
-		propKey string
-		props   map[string]string
-		input   string
-		want    string
-		wantErr bool
-	}{
-		{
-			name:    "from props",
-			field:   &format.FieldInfo{Name: "Host"},
-			propKey: "host",
-			props:   map[string]string{"host": "example.com"},
-			input:   "",
-			want:    "example.com",
-			wantErr: false,
-		},
-		{
-			name:    "from user input",
-			field:   &format.FieldInfo{Name: "Port", Type: reflect.TypeFor[int]()}, // Add Type
-			propKey: "port",
-			props:   map[string]string{},
-			input:   "8080\n",
-			want:    "8080",
-			wantErr: false,
-		},
-		{
-			name:    "default value",
-			field:   &format.FieldInfo{Name: "Host", DefaultValue: "localhost"},
-			propKey: "host",
-			props:   map[string]string{},
-			input:   "\n",
-			want:    "localhost",
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			g := &Generator{}
-			scanner := bufio.NewScanner(strings.NewReader(tt.input))
-			consumed := make(map[string]struct{})
-
-			got, err := g.getInputValue(tt.field, tt.propKey, tt.props, consumed, scanner, false)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("getInputValue() error = %v, wantErr %v", err, tt.wantErr)
 
 				return
 			}
 
-			if got != tt.want {
-				t.Errorf("getInputValue() = %v, want %v", got, tt.want)
-			}
-
-			// Verify that props from input are marked as consumed
-			if _, wasConsumed := consumed[tt.propKey]; tt.props[tt.propKey] != "" && !wasConsumed {
-				t.Errorf("getInputValue() did not mark prop as consumed")
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want.Mode, service.Config.Mode)
+			assert.Equal(t, tt.want.Name, service.Config.Name)
+			assert.Equal(t, tt.want.Note, service.Config.Note)
 		})
 	}
 }
 
-func TestGenerator_formatPrompt(t *testing.T) {
+// TestGenerator_GenerateRejectedProp verifies that a prop that does not parse
+// is reported and its field is asked for, and that input ending then fails the
+// generation.
+func TestGenerator_GenerateRejectedProp(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the input after the rejected prop, with the count it gives or
+	// the error the generation fails with.
+	tests := []struct {
+		wantErr   error
+		name      string
+		input     string
+		wantCount int
+	}{
+		{name: "answer", input: "7\n\n\n", wantCount: 7},
+		{name: "input ends", input: "", wantErr: prompt.ErrInputClosed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out strings.Builder
+
+			service := &configService[answerConfig]{Config: &answerConfig{}}
+			g := &Generator{Input: strings.NewReader(tt.input), Output: &out}
+
+			err := generateWithTimeout(t, g, service, map[string]string{"count": "many"})
+			assert.Contains(t, out.String(), "is not valid for")
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCount, service.Config.Count)
+		})
+	}
+}
+
+// TestGenerator_GenerateSkipsDeprecated verifies that the generator asks only
+// for the field that replaces a deprecated one.
+func TestGenerator_GenerateSkipsDeprecated(t *testing.T) {
+	t.Parallel()
+
+	service := &configService[deprecatedFieldConfig]{Config: &deprecatedFieldConfig{}}
+	g := &Generator{Input: strings.NewReader("example\n"), Output: io.Discard}
+
+	_, err := g.Generate(service, map[string]string{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "example", service.Config.Name)
+	assert.Empty(t, service.Config.OldName)
+}
+
+// TestFieldPrompt verifies that a question names the field and its default.
+func TestFieldPrompt(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -571,12 +611,12 @@ func TestGenerator_formatPrompt(t *testing.T) {
 		{
 			name:  "field with default",
 			field: &format.FieldInfo{Name: "Host", DefaultValue: "localhost"},
-			want:  "Host[localhost]: ",
+			want:  "Host[localhost]:",
 		},
 		{
 			name:  "field without default",
 			field: &format.FieldInfo{Name: "Port"},
-			want:  "Port: ",
+			want:  "Port:",
 		},
 	}
 
@@ -584,139 +624,9 @@ func TestGenerator_formatPrompt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &Generator{}
-
-			got := g.formatPrompt(tt.field)
-			if got != tt.want {
-				t.Errorf("formatPrompt() = %q, want %q", got, tt.want)
-			}
+			assert.Equal(t, tt.want, fieldPrompt(tt.field))
 		})
 	}
-}
-
-func TestGenerator_setFieldValue(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		config     reflect.Value
-		field      *format.FieldInfo
-		inputValue string
-		want       bool
-		wantErr    bool
-	}{
-		{
-			name:       "valid value",
-			config:     reflect.ValueOf(newMockServiceConfig().Config).Elem(),
-			field:      &format.FieldInfo{Name: "Port", Type: reflect.TypeFor[int](), Required: true},
-			inputValue: "8080",
-			want:       true,
-			wantErr:    false,
-		},
-		{
-			name:       "required field empty",
-			config:     reflect.ValueOf(newMockServiceConfig().Config).Elem(),
-			field:      &format.FieldInfo{Name: "Port", Type: reflect.TypeFor[int](), Required: true},
-			inputValue: "",
-			want:       false,
-			wantErr:    false,
-		},
-		{
-			name:       "invalid value",
-			config:     reflect.ValueOf(newMockServiceConfig().Config).Elem(),
-			field:      &format.FieldInfo{Name: "Port", Type: reflect.TypeFor[int]()},
-			inputValue: "invalid",
-			want:       false,
-			wantErr:    true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			g := &Generator{}
-
-			got, err := g.setFieldValue(tt.config, tt.field, tt.inputValue)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("setFieldValue() error = %v, wantErr %v", err, tt.wantErr)
-
-				return
-			}
-
-			if got != tt.want {
-				t.Errorf("setFieldValue() = %v, want %v", got, tt.want)
-			}
-
-			if got && !tt.wantErr {
-				if tt.field.Name == "Port" {
-					wantPort := atoiOrZero(tt.inputValue)
-					if gotPort := tt.config.FieldByName("Port").Int(); int(gotPort) != wantPort {
-						t.Errorf("setFieldValue() set Port = %v, want %v", gotPort, wantPort)
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestGenerator_printError(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		fieldName string
-		errorMsg  string
-	}{
-		{
-			name:      "basic error",
-			fieldName: "Port",
-			errorMsg:  "invalid format",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			g := &Generator{}
-
-			g.printError(tt.fieldName, tt.errorMsg)
-		})
-	}
-}
-
-func TestGenerator_printInvalidType(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		fieldName string
-		typeName  string
-	}{
-		{
-			name:      "invalid type",
-			fieldName: "Port",
-			typeName:  "int",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			g := &Generator{}
-
-			g.printInvalidType(tt.fieldName, tt.typeName)
-		})
-	}
-}
-
-// atoiOrZero converts a string to an int, returning 0 on error.
-func atoiOrZero(s string) int {
-	i, _ := strconv.Atoi(s)
-
-	return i
 }
 
 // newMockServiceConfig creates a new mockServiceConfig with an initialized Config.
@@ -783,7 +693,7 @@ func TestGenerator_NilConfigInitialization(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			g := &Generator{Input: r}
+			g := &Generator{Input: r, Output: io.Discard}
 
 			defer func() {
 				_ = w.Close()
@@ -843,7 +753,7 @@ func TestGenerator_FillsExistingConfig(t *testing.T) {
 	t.Parallel()
 
 	service := newMockServiceConfig()
-	g := &Generator{Input: strings.NewReader("")}
+	g := &Generator{Input: strings.NewReader(""), Output: io.Discard}
 
 	got, err := g.Generate(service, map[string]string{"host": "example.com", "port": "9090"}, nil)
 	require.NoError(t, err)
@@ -900,7 +810,7 @@ func TestGenerator_DefaultsAndPropsOverrideExistingConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			g := &Generator{Input: r}
+			g := &Generator{Input: r, Output: io.Discard}
 
 			defer func() {
 				_ = w.Close()
@@ -953,7 +863,7 @@ func TestGenerator_ServiceWithoutConfigField(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	g := &Generator{Input: r}
+	g := &Generator{Input: r, Output: io.Discard}
 
 	defer func() {
 		_ = w.Close()
@@ -992,7 +902,7 @@ func TestGenerator_IgnoresInvalidFieldNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	g := &Generator{Input: r}
+	g := &Generator{Input: r, Output: io.Discard}
 
 	defer func() {
 		_ = w.Close()
@@ -1032,5 +942,37 @@ func TestGenerator_IgnoresInvalidFieldNames(t *testing.T) {
 
 	if gotConfig.Port != 8080 {
 		t.Errorf("Generate() port = %v, want 8080", gotConfig.Port)
+	}
+}
+
+// generateWithTimeout runs Generate and fails the test when it does not return
+// within the generation timeout, so a generator that keeps asking after its
+// input ends fails instead of hanging.
+//
+// Parameters:
+//   - t: the test.
+//   - g: the generator.
+//   - service: the service to generate a config for.
+//   - props: the props.
+//
+// Returns:
+//   - error: the error Generate returned.
+func generateWithTimeout(t *testing.T, g *Generator, service types.Service, props map[string]string) error {
+	t.Helper()
+
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := g.Generate(service, props, nil)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(generateTimeout):
+		t.Fatal("Generate did not return after the input ended")
+
+		return nil
 	}
 }
