@@ -140,16 +140,12 @@ func configField(config types.ServiceConfig, name string) *format.FieldInfo {
 //
 // Returns:
 //   - string: the errorResult as JSON.
-//
-//nolint:errcheck // errorResult struct always marshals successfully.
 func marshalError(err error) string {
 	if err == nil {
 		return marshalErrorStr("unknown error")
 	}
 
-	data, _ := json.Marshal(&errorResult{Error: err.Error()}, jsonopts.Default)
-
-	return string(data)
+	return marshalErrorStr(err.Error())
 }
 
 // marshalErrorStr encodes an error message as a JSON errorResult.
@@ -160,7 +156,7 @@ func marshalError(err error) string {
 // Returns:
 //   - string: the errorResult as JSON.
 //
-//nolint:errcheck // errorResult struct always marshals.
+//nolint:errcheck,errchkjson // A struct of one string cannot fail to encode, since jsonopts.Default allows invalid UTF-8.
 func marshalErrorStr(msg string) string {
 	data, _ := json.Marshal(&errorResult{Error: msg}, jsonopts.Default)
 
