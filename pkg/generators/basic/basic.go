@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
@@ -37,18 +39,21 @@ var (
 // one, as the router's NewService builds it, gets a new zero config from
 // [format.GetServiceConfig], which the service does not keep.
 //
-// Each field is asked for in turn. A prop under the field's lowercased name
-// answers it, and an invalid prop or answer is reported and asked again. An
-// empty answer takes the field's default. When the input ends, an optional
-// field takes its default.
+// Each field is asked for in turn. A prop answers its field, and an invalid
+// prop or answer is reported and asked again. An empty answer takes the
+// field's default. When the input ends, an optional field takes its default.
 //
 // Parameters:
 //   - service: the service to generate a config for.
-//   - props: field values by lowercased field name, used instead of prompting.
+//   - props: field values used instead of prompting, each under one of the
+//     field's URL keys or its name, in any case.
 //
 // Returns:
 //   - types.ServiceConfig: the generated config.
 //   - error: [ErrInvalidConfigField] for a service without a Config field.
+//     Before any question, an error wrapping [format.ErrInvalidConfigKey] for
+//     a prop that names no field, or [format.ErrConflictingKeys] for two props
+//     that name one field.
 //     When the input ends before a required field has a value, or after a
 //     rejected prop or answer, it wraps [prompt.ErrInputClosed] and why the
 //     field has no value, such as [ErrRequiredFieldMissing]. When reading
@@ -65,11 +70,19 @@ func (g *Generator) Generate(
 	}
 
 	config := format.GetServiceConfig(service)
+	items := format.GetConfigFormat(config).Items
+
+	propKeys, err := propKeysByField(items, props)
+	if err != nil {
+		return nil, err
+	}
+
 	dialog := prompt.NewDialog(g.Input, g.Output, props)
 	fields := reflect.Indirect(reflect.ValueOf(config))
 
-	for _, item := range format.GetConfigFormat(config).Items {
-		if err := askField(dialog, fields, item.Field()); err != nil {
+	for _, item := range items {
+		field := item.Field()
+		if err := askField(dialog, fields, field, propKeys[field.Name]); err != nil {
 			return nil, err
 		}
 	}
@@ -83,11 +96,12 @@ func (g *Generator) Generate(
 //   - dialog: the dialog that asks the question.
 //   - config: the config struct value to set.
 //   - field: the field to ask for.
+//   - propKey: the key of the prop that answers the field, or empty for none.
 //
 // Returns:
 //   - error: an error naming the field when the input stops before it has a
 //     value, or nil.
-func askField(dialog *prompt.Dialog, config reflect.Value, field *format.FieldInfo) error {
+func askField(dialog *prompt.Dialog, config reflect.Value, field *format.FieldInfo, propKey string) error {
 	// rejection holds why the last prop or answer was rejected, if one was.
 	var rejection error
 
@@ -95,7 +109,7 @@ func askField(dialog *prompt.Dialog, config reflect.Value, field *format.FieldIn
 		rejection = setField(config, field, answer)
 
 		return rejection
-	}, strings.ToLower(field.Name))
+	}, propKey)
 	if err == nil {
 		return nil
 	}
@@ -132,6 +146,59 @@ func fieldPrompt(field *format.FieldInfo) string {
 	}
 
 	return name + ":"
+}
+
+// propKeysByField finds the field each prop names.
+//
+// A prop names a field by one of the field's keys or deprecated keys, or by
+// the field's name in lower case. The name is the only way to name a field
+// without keys, such as one read from a URL part. A key takes precedence over
+// another field's name.
+//
+// Parameters:
+//   - items: the config's fields, as [format.GetConfigFormat] lists them.
+//   - props: the props by key.
+//
+// Returns:
+//   - map[string]string: the key of the prop that names each field, by field
+//     name.
+//   - error: an error wrapping [format.ErrInvalidConfigKey] for a prop that
+//     names no field, or [format.ErrConflictingKeys] for two props that name
+//     one field.
+func propKeysByField(items []format.Node, props map[string]string) (map[string]string, error) {
+	propKeys := make(map[string]string, len(props))
+
+	// The keys are sorted, so the error names the same props on every run.
+	for _, key := range slices.Sorted(maps.Keys(props)) {
+		// Keys are matched in lower case, as a URL's keys are read.
+		lower := strings.ToLower(key)
+
+		index := slices.IndexFunc(items, func(item format.Node) bool {
+			field := item.Field()
+
+			return slices.Contains(field.Keys, lower) || slices.Contains(field.DeprecatedKeys, lower)
+		})
+		if index < 0 {
+			index = slices.IndexFunc(items, func(item format.Node) bool {
+				// Lower case, not strings.EqualFold, which would read ſ in the
+				// key as s.
+				return strings.ToLower(item.Field().Name) == lower
+			})
+		}
+
+		if index < 0 {
+			return nil, fmt.Errorf("%w: %q", format.ErrInvalidConfigKey, key)
+		}
+
+		name := items[index].Field().Name
+		if other, found := propKeys[name]; found {
+			return nil, fmt.Errorf("%w: %q and %q", format.ErrConflictingKeys, other, key)
+		}
+
+		propKeys[name] = key
+	}
+
+	return propKeys, nil
 }
 
 // setField sets a field from an answer.

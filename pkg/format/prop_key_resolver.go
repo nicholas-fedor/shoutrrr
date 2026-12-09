@@ -44,9 +44,9 @@ var (
 	// ErrInvalidValueForType indicates a value that does not parse as its
 	// prop's type.
 	ErrInvalidValueForType = errors.New("invalid value for type")
-	// ErrConflictingKeys indicates a URL query or send params that give one
-	// config key in two spellings, such as disabletls and DisableTLS.
-	ErrConflictingKeys = errors.New("config key given in more than one spelling")
+	// ErrConflictingKeys indicates one config setting given under more than
+	// one key, such as disabletls and DisableTLS.
+	ErrConflictingKeys = errors.New("config setting given under more than one key")
 )
 
 // NewPropKeyResolver creates a new PropKeyResolver and initializes it using the provided config.

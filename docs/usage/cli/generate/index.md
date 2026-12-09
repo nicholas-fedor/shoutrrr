@@ -10,12 +10,12 @@ The `generate` command creates a notification service URL by guiding the user th
 shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 ```
 
-| Flag                         | Description                                                                                                                                                                              |
-|------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `-g, --generator string`     | Specifies the generator to use (e.g., `basic`, `oauth2`, `telegram`). Defaults to a service-specific generator if available, or `basic` otherwise.                                       |
-| `-p, --property stringArray` | Provides configuration properties in `key=value` format (e.g., `token=abc123`). Multiple properties can be specified by repeating the flag. Invalid properties are reported but ignored. |
-| `-s, --service string`       | Specifies the notification service to generate a URL for (e.g., `discord`, `smtp`, `telegram`). Can also be provided as a positional argument.                                           |
-| `-x, --show-sensitive`       | Displays sensitive data (e.g., tokens, passwords) in the generated URL. By default, sensitive fields are masked with `REDACTED` for security.                                            |
+| Flag                         | Description                                                                                                                                                                                   |
+|------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `-g, --generator string`     | Specifies the generator to use (e.g., `basic`, `oauth2`, `telegram`). Defaults to a service-specific generator if available, or `basic` otherwise.                                            |
+| `-p, --property stringArray` | Provides configuration properties in `key=value` format (e.g., `token=abc123`). Multiple properties can be specified by repeating the flag. One without a key or `=` is reported and ignored. |
+| `-s, --service string`       | Specifies the notification service to generate a URL for (e.g., `discord`, `smtp`, `telegram`). Can also be provided as a positional argument.                                                |
+| `-x, --show-sensitive`       | Displays sensitive data (e.g., tokens, passwords) in the generated URL. By default, sensitive fields are masked with `REDACTED` for security.                                                 |
 
 !!! Note
     Positional arguments fill the `SERVICE` and then the `GENERATOR`, skipping any of them already given with `-s` or `-g`, so `generate smtp oauth2` and `generate -s smtp oauth2` both select the `oauth2` generator. Any remaining arguments are passed to the generator, such as the credentials file for `oauth2`. If no generator is specified, a service-specific generator is used if available; otherwise, the `basic` generator is used. Flags can also be set with `SHOUTRRR_` environment variables, as listed in the [CLI overview](../index.md#environment_variables).
@@ -29,7 +29,8 @@ The default generator that dynamically prompts for service configuration fields.
 - Inspects service struct tags (`key`, `desc`, `default`) to generate prompts, in alphabetical order of the field names.
 - Reads each answer as a service URL reads the field, so an enum field takes one of its names and a number may use a `0x` or `#` prefix for base 16. An invalid answer is reported, and the field is prompted for again until it gets a valid answer or input ends, which fails the generation.
 - Takes a field's default for a blank answer, and asks again when a required field is left blank. When input ends, an optional field takes its default, and a required field without a value fails the generation.
-- Integrates with `-p` properties to skip prompts for prefilled fields. A property answers its field even when empty. A property whose value is invalid is reported, and the field is prompted for instead.
+- Integrates with `-p` properties to skip prompts for prefilled fields. A property names its field by one of the field's URL query keys or by the field's name, in any case. A property answers its field even when empty. A property whose value is invalid is reported, and the field is prompted for instead.
+- Fails before asking anything when a property names no field, or when two properties name the same field.
 
 !!! Example
     ```bash
@@ -74,10 +75,11 @@ Interactive generator tailored for Telegram bot and chat configuration.
 
 Properties prefill configuration fields, reducing or eliminating interactive prompts.
 For example, `-p token=abc123` sets the token field without prompting.
+The [basic generator](#basic) reads `token` below as Discord's field name and `thread_id` as its URL query key.
 
 !!! Example
     ```bash
-    shoutrrr generate discord -p token=abc123
+    shoutrrr generate discord -p token=abc123 -p thread_id=1234567890
     ```
 
 ### Services
