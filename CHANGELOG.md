@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency python to v3.15.3 by @renovate[bot] in [#2499](https://github.com/nicholas-fedor/shoutrrr/pull/2499)
+- Update dependency platformdirs to v4.14.10 by @renovate[bot] in [#2498](https://github.com/nicholas-fedor/shoutrrr/pull/2498)
 - Update module golang.org/x/net to v0.64.0 by @renovate[bot] in [#2492](https://github.com/nicholas-fedor/shoutrrr/pull/2492)
 - Update go toolchain directive to v1.27.5 by @renovate[bot] in [#2485](https://github.com/nicholas-fedor/shoutrrr/pull/2485)
 - Update matrixdotorg/synapse:latest docker digest to e2fe2a5 by @renovate[bot] in [#2481](https://github.com/nicholas-fedor/shoutrrr/pull/2481)
