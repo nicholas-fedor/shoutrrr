@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update module golang.org/x/tools to v0.54.0 by @renovate[bot] in [#2513](https://github.com/nicholas-fedor/shoutrrr/pull/2513)
 - Update module golang.org/x/net to v0.65.0 by @renovate[bot] in [#2507](https://github.com/nicholas-fedor/shoutrrr/pull/2507)
 - Pass errchkjson on the error encoding by @nicholas-fedor in [#2511](https://github.com/nicholas-fedor/shoutrrr/pull/2511)
 - Update module golang.org/x/mod to v0.44.0 by @renovate[bot] in [#2504](https://github.com/nicholas-fedor/shoutrrr/pull/2504)
