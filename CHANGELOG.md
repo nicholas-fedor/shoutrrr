@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency idna to v3.22 by @renovate[bot] in [#2517](https://github.com/nicholas-fedor/shoutrrr/pull/2517)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to 03c0f60 by @renovate[bot] in [#2515](https://github.com/nicholas-fedor/shoutrrr/pull/2515)
 - Update module golang.org/x/tools to v0.54.0 by @renovate[bot] in [#2513](https://github.com/nicholas-fedor/shoutrrr/pull/2513)
 - Update module golang.org/x/net to v0.65.0 by @renovate[bot] in [#2507](https://github.com/nicholas-fedor/shoutrrr/pull/2507)
