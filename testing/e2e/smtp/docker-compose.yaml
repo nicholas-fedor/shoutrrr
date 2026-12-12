@@ -13,7 +13,7 @@
 
 services:
   mailpit:
-    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: axllent/mailpit:v1.35.0@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     container_name: shoutrrr-smtp-mailpit
     ports:
       - "127.0.0.1:1587:1025"
@@ -27,7 +27,7 @@ services:
       - ./certs:/certs:ro
 
   mailpit-tls:
-    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: axllent/mailpit:v1.35.0@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     container_name: shoutrrr-smtp-mailpit-tls
     ports:
       - "127.0.0.1:1465:1025"
