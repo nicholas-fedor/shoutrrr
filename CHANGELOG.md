@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Chores
+
+- Update module github.com/stretchr/objx to v0.9.0 by @renovate[bot] in [#2529](https://github.com/nicholas-fedor/shoutrrr/pull/2529)
+
+## [0.27.0] - 2026-12-15
+
 ### Fixed
 
 - Match generate props by the field's URL keys by @nicholas-fedor in [#2506](https://github.com/nicholas-fedor/shoutrrr/pull/2506)
@@ -33,6 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency platformdirs to v4.15.1 by @renovate[bot] in [#2528](https://github.com/nicholas-fedor/shoutrrr/pull/2528)
+- Update peter-evans/create-pull-request action to v8.1.4 by @renovate[bot] in [#2527](https://github.com/nicholas-fedor/shoutrrr/pull/2527)
+- Update github/codeql-action action to v4.39.7 by @renovate[bot] in [#2524](https://github.com/nicholas-fedor/shoutrrr/pull/2524)
+- Update dependency urllib3 to v2.8.1 by @renovate[bot] in [#2525](https://github.com/nicholas-fedor/shoutrrr/pull/2525)
+- Update nicholas-fedor/govulncheck-action action to v1.1.3 by @renovate[bot] in [#2526](https://github.com/nicholas-fedor/shoutrrr/pull/2526)
+- Update dependency pyyaml to v6.0.5 by @renovate[bot] in [#2523](https://github.com/nicholas-fedor/shoutrrr/pull/2523)
+- Update dependency pymdown-extensions to v14 by @renovate[bot] in [#2522](https://github.com/nicholas-fedor/shoutrrr/pull/2522)
+- Update dependency backrefs to v8.3.2 by @renovate[bot] in [#2521](https://github.com/nicholas-fedor/shoutrrr/pull/2521)
+- Update axllent/mailpit docker tag to v1.35.1 by @renovate[bot] in [#2520](https://github.com/nicholas-fedor/shoutrrr/pull/2520)
+- Update axllent/mailpit docker tag to v1.35.0 by @renovate[bot] in [#2519](https://github.com/nicholas-fedor/shoutrrr/pull/2519)
 - Update dependency idna to v3.22 by @renovate[bot] in [#2517](https://github.com/nicholas-fedor/shoutrrr/pull/2517)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to 03c0f60 by @renovate[bot] in [#2515](https://github.com/nicholas-fedor/shoutrrr/pull/2515)
 - Update module golang.org/x/tools to v0.54.0 by @renovate[bot] in [#2513](https://github.com/nicholas-fedor/shoutrrr/pull/2513)
@@ -2966,7 +2982,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Compare Releases
 
-- [unreleased](https://github.com/nicholas-fedor/shoutrrr/compare/v0.26.0...HEAD)
+- [unreleased](https://github.com/nicholas-fedor/shoutrrr/compare/v0.27.0...HEAD)
+- [0.27.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.26.0...v0.27.0)
 - [0.26.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.25.1...v0.26.0)
 - [0.25.1](https://github.com/nicholas-fedor/shoutrrr/compare/v0.25.0...v0.25.1)
 - [0.25.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.24.0...v0.25.0)
