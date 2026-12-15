@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update module golang.org/x/crypto to v0.62.0 by @renovate[bot] in [#2531](https://github.com/nicholas-fedor/shoutrrr/pull/2531)
 - Update module github.com/stretchr/objx to v0.9.0 by @renovate[bot] in [#2529](https://github.com/nicholas-fedor/shoutrrr/pull/2529)
 
 ## [0.27.0] - 2026-12-15
