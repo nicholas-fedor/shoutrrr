@@ -94,9 +94,10 @@ the service needs, then prints the finished URL to stdout. The prompts and
 progress go to stderr, which leaves the URL on its own for a script to capture.
 
 A service with its own generator, such as telegram, uses it unless --generator
-names another. Settings given with --property are used without asking. A
-property the generator does not read is an error. The basic generator takes a
-setting's URL query key or field name in any case.
+names another. Settings given with --property are used without asking. An
+invalid one is asked for again. A property the generator does not read is an
+error. So is a value it cannot use for a setting it does not ask about. The
+basic generator takes a setting's URL query key or field name in any case.
 
 Secrets in the printed URL are masked unless --show-sensitive is given. Any flag
 not given on the command line is read from its SHOUTRRR_ environment variable.`,
@@ -165,9 +166,9 @@ not given on the command line is read from its SHOUTRRR_ environment variable.`,
 //
 // Returns:
 //   - error: an [options.ErrUsage] error for a missing or unknown service, an
-//     unknown generator, or a malformed property or one the generator does not
-//     read. It is an [options.ErrGenerate] error when the generator fails. It
-//     is the context's error when the context ended.
+//     unknown generator, or a malformed property or one the generator rejects.
+//     It is an [options.ErrGenerate] error when the generator fails. It is the
+//     context's error when the context ended.
 func run(ctx context.Context, std streams, opts *settings, generatorArgs []string) error {
 	props, err := parseProperties(opts.properties)
 	if err != nil {
@@ -208,9 +209,8 @@ func run(ctx context.Context, std streams, opts *settings, generatorArgs []strin
 	case result = <-done:
 	}
 
-	// A property the generator does not read, or two that name one setting, is a
-	// flag the user got wrong. The generator rejects it before asking anything.
-	if errors.Is(result.err, format.ErrInvalidConfigKey) || errors.Is(result.err, format.ErrConflictingKeys) {
+	// A property the generator rejects is a flag the user got wrong.
+	if errors.Is(result.err, types.ErrInvalidProp) {
 		return fmt.Errorf("%w: %w", options.ErrUsage, result.err)
 	}
 

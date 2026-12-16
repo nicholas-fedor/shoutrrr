@@ -14,3 +14,12 @@ var (
 	// instead.
 	ErrNilHTTPClient = errors.New("injected HTTP client is nil")
 )
+
+// ErrInvalidProp indicates a generator property that the generator rejects
+// before it asks anything.
+//
+// Such a property names no setting the generator reads or repeats one in another
+// spelling. It can also hold a value the generator cannot use for a setting that
+// no question asks for. A property that answers a question is checked like a
+// typed answer and asked again when it is not valid.
+var ErrInvalidProp = errors.New("invalid property")

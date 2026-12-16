@@ -23,6 +23,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -69,8 +70,13 @@ const (
 // StateLength is the length in bytes for OAuth 2.0 state randomness (128 bits).
 const StateLength int = 16
 
-// propProvider is the property key that names the OAuth2 provider, such as gmail.
-const propProvider = "provider"
+// The provider property and the provider it can name.
+const (
+	// propProvider is the property key that names the OAuth2 provider.
+	propProvider = "provider"
+	// providerGmail names Google, whose credentials file the generator reads.
+	providerGmail = "gmail"
+)
 
 // SMTP settings the generated configuration shares with the SMTP service's
 // defaults, so the generated URL works as the service would configure itself.
@@ -139,16 +145,18 @@ var (
 // OAuth2 settings, and without one the settings are asked for interactively.
 //
 // Parameters:
-//   - props: the provider property, keyed in any case.
+//   - props: the provider property, keyed in any case. Its value, gmail in any
+//     case, selects Google. Without one, the generic flow runs.
 //   - args: the generator arguments, which may name a credentials or settings file.
 //
 // Returns:
 //   - types.ServiceConfig: the SMTP configuration.
-//   - error: before anything is asked, an error wrapping
-//     format.ErrInvalidConfigKey for any other property or
-//     format.ErrConflictingKeys for one given in two spellings. Otherwise
-//     [ErrCredentialsFileRequired], a file error wrapping [ErrReadFileFailed]
-//     or [ErrUnmarshalFailed], or an input, authorization, or token exchange error.
+//   - error: before anything is asked, an error wrapping [types.ErrInvalidProp]
+//     for a property other than provider or one given in two spellings. It
+//     also wraps [format.ErrInvalidEnumValue] for a provider other than gmail.
+//     Otherwise [ErrCredentialsFileRequired], a file error wrapping
+//     [ErrReadFileFailed] or [ErrUnmarshalFailed], or an input, authorization,
+//     or token exchange error.
 func (g *Generator) Generate(
 	_ types.Service,
 	props map[string]string,
@@ -169,7 +177,16 @@ func (g *Generator) Generate(
 		return nil, err
 	}
 
-	gmail := props[propProvider] == "gmail"
+	// Case folding matches only the ASCII spellings of gmail. Lowering the
+	// value would read İ as i.
+	provider := props[propProvider]
+
+	gmail := strings.EqualFold(provider, providerGmail)
+	if provider != "" && !gmail {
+		return nil, fmt.Errorf("%w: %w: %s %q (available: %s)",
+			types.ErrInvalidProp, format.ErrInvalidEnumValue, propProvider, provider, providerGmail)
+	}
+
 	if gmail && len(args) == 0 {
 		return nil, ErrCredentialsFileRequired
 	}

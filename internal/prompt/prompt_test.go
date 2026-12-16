@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // queryTimeout bounds each query in these tests, so a query that loops fails the
@@ -280,13 +281,13 @@ func TestKnownProps(t *testing.T) {
 			name:    "unknown key",
 			props:   map[string]string{"token": "a", "apiurll": "b"},
 			wantErr: format.ErrInvalidConfigKey,
-			wantMsg: `not a valid config key: "apiurll" (available: apiurl, token)`,
+			wantMsg: `invalid property: not a valid config key: "apiurll" (available: apiurl, token)`,
 		},
 		{
 			name:    "two spellings",
 			props:   map[string]string{"token": "a", "Token": "b"},
 			wantErr: format.ErrConflictingKeys,
-			wantMsg: `config setting given under more than one key: "Token" and "token"`,
+			wantMsg: `invalid property: config setting given under more than one key: "Token" and "token"`,
 		},
 	}
 
@@ -297,6 +298,7 @@ func TestKnownProps(t *testing.T) {
 			got, err := KnownProps(tt.props, "token", "apiurl")
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorIs(t, err, types.ErrInvalidProp)
 				require.EqualError(t, err, tt.wantMsg)
 				assert.Nil(t, got)
 

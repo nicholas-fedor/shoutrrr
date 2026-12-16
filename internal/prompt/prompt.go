@@ -13,6 +13,7 @@ import (
 	"github.com/mattn/go-colorable"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // Dialog asks the user questions and reads the answers line by line.
@@ -204,9 +205,10 @@ func ScanError(scanner *bufio.Scanner) error {
 //
 // Returns:
 //   - map[string]string: the props by lower-case key.
-//   - error: an error wrapping [format.ErrInvalidConfigKey] that names a prop the
-//     caller does not read and lists the keys, or [format.ErrConflictingKeys]
-//     that names both spellings of one key.
+//   - error: an error wrapping [types.ErrInvalidProp] and either
+//     [format.ErrInvalidConfigKey], which names a prop the caller does not read
+//     and lists the keys, or [format.ErrConflictingKeys], which names both
+//     spellings of one key.
 func KnownProps(props map[string]string, keys ...string) (map[string]string, error) {
 	// given holds each prop's key as the user spelled it, by its lower-case key.
 	given := make(map[string]string, len(props))
@@ -215,12 +217,12 @@ func KnownProps(props map[string]string, keys ...string) (map[string]string, err
 	for _, key := range slices.Sorted(maps.Keys(props)) {
 		lower := strings.ToLower(key)
 		if !slices.Contains(keys, lower) {
-			return nil, fmt.Errorf("%w: %q (available: %s)",
-				format.ErrInvalidConfigKey, key, strings.Join(slices.Sorted(slices.Values(keys)), ", "))
+			return nil, fmt.Errorf("%w: %w: %q (available: %s)",
+				types.ErrInvalidProp, format.ErrInvalidConfigKey, key, strings.Join(slices.Sorted(slices.Values(keys)), ", "))
 		}
 
 		if first, repeated := given[lower]; repeated {
-			return nil, fmt.Errorf("%w: %q and %q", format.ErrConflictingKeys, first, key)
+			return nil, fmt.Errorf("%w: %w: %q and %q", types.ErrInvalidProp, format.ErrConflictingKeys, first, key)
 		}
 
 		given[lower] = key

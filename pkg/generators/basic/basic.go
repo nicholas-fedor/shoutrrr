@@ -51,9 +51,9 @@ var (
 // Returns:
 //   - types.ServiceConfig: the generated config.
 //   - error: [ErrInvalidConfigField] for a service without a Config field.
-//     Before any question, an error wrapping [format.ErrInvalidConfigKey] for
-//     a prop that names no field, or [format.ErrConflictingKeys] for two props
-//     that name one field.
+//     Before any question, an error wrapping [types.ErrInvalidProp] and either
+//     [format.ErrInvalidConfigKey] for a prop that names no field or
+//     [format.ErrConflictingKeys] for two props that name one field.
 //     When the input ends before a required field has a value, or after a
 //     rejected prop or answer, it wraps [prompt.ErrInputClosed] and why the
 //     field has no value, such as [ErrRequiredFieldMissing]. When reading
@@ -74,7 +74,7 @@ func (g *Generator) Generate(
 
 	propKeys, err := propKeysByField(items, props)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", types.ErrInvalidProp, err)
 	}
 
 	dialog := prompt.NewDialog(g.Input, g.Output, props)
