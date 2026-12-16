@@ -21,6 +21,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // Fixtures for the generator tests.
@@ -234,8 +235,8 @@ func TestGeneratorStopsWithoutToken(t *testing.T) {
 }
 
 // TestGeneratorPropertyKeys verifies that a property the generator does not
-// read fails before any question or request. The properties it reads match in
-// any case.
+// read, or an apiurl or skiptlsverify it cannot use, fails before any question or
+// request. The properties it reads match in any case.
 //
 //nolint:paralleltest // httpmock replaces the shared http.DefaultTransport.
 func TestGeneratorPropertyKeys(t *testing.T) {
@@ -246,16 +247,25 @@ func TestGeneratorPropertyKeys(t *testing.T) {
 
 	gen := &Generator{Reader: strings.NewReader(""), Writer: &output}
 
-	_, err := gen.Generate(nil, map[string]string{"token": generatorToken, "apiurll": "x"}, nil)
-	require.ErrorIs(t, err, format.ErrInvalidConfigKey)
-	assert.Empty(t, output.String(), "nothing is asked before the properties are checked")
+	for _, props := range []map[string]string{
+		{"token": generatorToken, "apiurll": "x"},
+		{"apiurl": "ftp://example.com"},
+		{"skiptlsverify": "maybe"},
+	} {
+		output.Reset()
+
+		_, err := gen.Generate(nil, props, nil)
+		require.ErrorIs(t, err, types.ErrInvalidProp, props)
+		assert.Empty(t, output.String(), "nothing is asked before the properties are checked")
+	}
+
 	assert.Zero(t, httpmock.GetTotalCallCount())
 
 	// A token given as TOKEN answers the token question, so the generator asks
 	// Telegram for the bot's details instead of waiting for input.
 	gen = &Generator{Reader: strings.NewReader(""), Writer: io.Discard}
 
-	_, err = gen.Generate(nil, map[string]string{"TOKEN": generatorToken}, nil)
+	_, err := gen.Generate(nil, map[string]string{"TOKEN": generatorToken}, nil)
 	require.Error(t, err)
 	assert.Equal(t, 1, httpmock.GetTotalCallCount())
 }

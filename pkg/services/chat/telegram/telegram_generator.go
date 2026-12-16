@@ -81,14 +81,14 @@ var (
 //
 // Returns:
 //   - types.ServiceConfig: the Telegram configuration.
-//   - error: before anything is asked, an error wrapping
-//     [format.ErrInvalidConfigKey] for any other property or
-//     [format.ErrConflictingKeys] for one given in two spellings. Otherwise an
-//     error wrapping [prompt.ErrInputClosed] or the read error when no token
-//     was read, [ErrInvalidAPIURL], an error wrapping
-//     [format.ErrInvalidBoolValue] for an invalid skiptlsverify property, a
-//     Telegram API error, an error wrapping the read error when reading an
-//     answer fails while selecting chats, or [ErrNoChatsSelected].
+//   - error: before anything is asked, an error wrapping [types.ErrInvalidProp]
+//     for another property or one given in two spellings. That error also
+//     wraps [ErrInvalidAPIURL] for an apiurl that is not an http or https URL.
+//     It wraps [format.ErrInvalidBoolValue] for a skiptlsverify that is not a
+//     boolean. Otherwise an error wrapping [prompt.ErrInputClosed] or the read error
+//     when no token was read, a Telegram API error, an error wrapping the read
+//     error when reading an answer fails while selecting chats, or
+//     [ErrNoChatsSelected].
 func (g *Generator) Generate(
 	_ types.Service,
 	props map[string]string,
@@ -99,6 +99,26 @@ func (g *Generator) Generate(
 	props, err := prompt.KnownProps(props, propToken, propAPIURL, propSkipTLSVerify)
 	if err != nil {
 		return &Config{}, err
+	}
+
+	// An apiurl property selects a Bot API server other than api.telegram.org.
+	apiURL := props[propAPIURL]
+	if err := validateAPIURL(apiURL); err != nil {
+		return &Config{}, fmt.Errorf("%w: %s: %w", types.ErrInvalidProp, propAPIURL, err)
+	}
+
+	// A skiptlsverify property skips verifying the Bot API server's
+	// certificate, such as that of a proxy in front of a self-hosted server.
+	skipTLSVerify := false
+
+	if value, set := props[propSkipTLSVerify]; set {
+		parsed, ok := format.ParseBool(value, false)
+		if !ok {
+			return &Config{}, fmt.Errorf("%w: %s %q: %w",
+				types.ErrInvalidProp, propSkipTLSVerify, value, format.ErrInvalidBoolValue)
+		}
+
+		skipTLSVerify = parsed
 	}
 
 	dialog := prompt.NewDialog(g.Reader, g.Writer, props)
@@ -116,25 +136,6 @@ func (g *Generator) Generate(
 	)
 	if err != nil {
 		return &Config{}, fmt.Errorf("reading the bot token: %w", err)
-	}
-
-	// An apiurl property selects a Bot API server other than api.telegram.org.
-	apiURL := props[propAPIURL]
-	if err := validateAPIURL(apiURL); err != nil {
-		return &Config{}, err
-	}
-
-	// A skiptlsverify property skips verifying the Bot API server's
-	// certificate, such as that of a proxy in front of a self-hosted server.
-	skipTLSVerify := false
-
-	if value, set := props[propSkipTLSVerify]; set {
-		parsed, ok := format.ParseBool(value, false)
-		if !ok {
-			return &Config{}, fmt.Errorf("%s %q: %w", propSkipTLSVerify, value, format.ErrInvalidBoolValue)
-		}
-
-		skipTLSVerify = parsed
 	}
 
 	// A nil round tripper keeps the default transport.

@@ -997,6 +997,7 @@ func TestGenerator_GeneratePropKeys(t *testing.T) {
 			err := generateWithTimeout(t, g, service, tt.props)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorIs(t, err, types.ErrInvalidProp)
 
 				for key := range tt.props {
 					require.ErrorContains(t, err, key)

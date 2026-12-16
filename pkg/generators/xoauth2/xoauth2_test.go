@@ -28,6 +28,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // tokenEndpoint is a fake OAuth2 token endpoint that answers every request with
@@ -434,12 +435,6 @@ func TestGenerator_Generate(t *testing.T) {
 			args:      []string{},
 			errMsg:    "credentials file",
 			wantErrIs: []error{ErrCredentialsFileRequired},
-		},
-		{
-			name:   "non-gmail provider with file arg",
-			props:  map[string]string{"provider": "other"},
-			args:   []string{"/nonexistent/config.json"},
-			errMsg: "failed to read file",
 		},
 		{
 			name:   "no provider with file arg",
@@ -1043,10 +1038,23 @@ func TestGeneratePropertyKeys(t *testing.T) {
 
 	_, err := gen.Generate(nil, map[string]string{"provider": "gmail", "providr": "gmail"}, nil)
 	require.ErrorIs(t, err, format.ErrInvalidConfigKey)
+	require.ErrorIs(t, err, types.ErrInvalidProp)
+
+	_, err = gen.Generate(nil, map[string]string{"provider": "gmial"}, nil)
+	require.ErrorIs(t, err, format.ErrInvalidEnumValue)
+	require.ErrorIs(t, err, types.ErrInvalidProp)
+	require.EqualError(t, err, `invalid property: not a valid enum value: provider "gmial" (available: gmail)`)
+
+	// A dotted capital I lowers to i, but it does not spell gmail.
+	_, err = gen.Generate(nil, map[string]string{"provider": "GMAİL"}, nil)
+	require.ErrorIs(t, err, types.ErrInvalidProp)
 
 	// The gmail provider fails at once without a credentials file. That failure
 	// shows the property was read.
 	_, err = gen.Generate(nil, map[string]string{"Provider": "gmail"}, nil)
+	require.ErrorIs(t, err, ErrCredentialsFileRequired)
+
+	_, err = gen.Generate(nil, map[string]string{"provider": "GMail"}, nil)
 	require.ErrorIs(t, err, ErrCredentialsFileRequired)
 }
 

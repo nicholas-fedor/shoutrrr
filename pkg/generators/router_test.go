@@ -10,6 +10,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/generators/basic"
 	"github.com/nicholas-fedor/shoutrrr/pkg/generators/xoauth2"
+	"github.com/nicholas-fedor/shoutrrr/pkg/router"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/telegram"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -78,6 +79,33 @@ func TestListGenerators(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{"basic", "oauth2", "telegram"}, ListGenerators())
+}
+
+// TestGeneratorsRejectUnknownProps verifies that every listed generator rejects
+// a property it does not read with types.ErrInvalidProp before it asks
+// anything, which the generate command reports as a usage error.
+func TestGeneratorsRejectUnknownProps(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range ListGenerators() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// The basic generator reads the service's config. The others ignore
+			// the service.
+			service, err := (&router.ServiceRouter{}).NewService("discord")
+			require.NoError(t, err)
+
+			var output strings.Builder
+
+			generator, err := NewGenerator(name, WithInput(strings.NewReader("")), WithOutput(&output))
+			require.NoError(t, err)
+
+			_, err = generator.Generate(service, map[string]string{"no-such-prop": "x"}, nil)
+			require.ErrorIs(t, err, types.ErrInvalidProp)
+			assert.Empty(t, output.String(), "nothing is asked before the props are checked")
+		})
+	}
 }
 
 // TestNewGeneratorStreams verifies that each generator reads from the reader
