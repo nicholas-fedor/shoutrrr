@@ -23,3 +23,10 @@ var (
 // no question asks for. A property that answers a question is checked like a
 // typed answer and asked again when it is not valid.
 var ErrInvalidProp = errors.New("invalid property")
+
+// ErrInvalidArgs indicates generator arguments that the generator rejects
+// before it asks anything.
+//
+// An argument the generator needs is missing, or more were given than it reads.
+// A named file that cannot be read is a generation failure instead.
+var ErrInvalidArgs = errors.New("invalid generator arguments")

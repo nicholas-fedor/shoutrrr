@@ -14,6 +14,6 @@ type Generator interface {
 	// Returns:
 	//   - ServiceConfig: the generated configuration.
 	//   - error: the generation failure, or nil on success. A rejected prop
-	//     wraps [ErrInvalidProp].
+	//     wraps [ErrInvalidProp]. Rejected args wrap [ErrInvalidArgs].
 	Generate(service Service, props map[string]string, args []string) (ServiceConfig, error)
 }

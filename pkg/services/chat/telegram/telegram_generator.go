@@ -78,12 +78,14 @@ var (
 //     Bot API server to talk to and to store in the configuration. A
 //     skiptlsverify property skips verifying that server's certificate, and is
 //     stored too.
+//   - args: none are read.
 //
 // Returns:
 //   - types.ServiceConfig: the Telegram configuration.
-//   - error: before anything is asked, an error wrapping [types.ErrInvalidProp]
-//     for another property or one given in two spellings. That error also
-//     wraps [ErrInvalidAPIURL] for an apiurl that is not an http or https URL.
+//   - error: before anything is asked, an error wrapping [types.ErrInvalidArgs]
+//     for any argument, or one wrapping [types.ErrInvalidProp] for another
+//     property or one given in two spellings. The property error also wraps
+//     [ErrInvalidAPIURL] for an apiurl that is not an http or https URL.
 //     It wraps [format.ErrInvalidBoolValue] for a skiptlsverify that is not a
 //     boolean. Otherwise an error wrapping [prompt.ErrInputClosed] or the read error
 //     when no token was read, a Telegram API error, an error wrapping the read
@@ -92,8 +94,12 @@ var (
 func (g *Generator) Generate(
 	_ types.Service,
 	props map[string]string,
-	_ []string,
+	args []string,
 ) (types.ServiceConfig, error) {
+	if err := prompt.KnownArgs(args, 0); err != nil {
+		return &Config{}, err
+	}
+
 	var config Config
 
 	props, err := prompt.KnownProps(props, propToken, propAPIURL, propSkipTLSVerify)

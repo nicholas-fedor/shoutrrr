@@ -270,6 +270,20 @@ func TestGeneratorPropertyKeys(t *testing.T) {
 	assert.Equal(t, 1, httpmock.GetTotalCallCount())
 }
 
+// TestGeneratorRejectsArgs verifies that the generator, which reads no
+// arguments, rejects one with types.ErrInvalidArgs before it asks anything.
+func TestGeneratorRejectsArgs(t *testing.T) {
+	t.Parallel()
+
+	var output bytes.Buffer
+
+	gen := &Generator{Reader: strings.NewReader(""), Writer: &output}
+
+	_, err := gen.Generate(nil, nil, []string{"extra"})
+	require.ErrorIs(t, err, types.ErrInvalidArgs)
+	assert.Empty(t, output.String(), "nothing is asked before the arguments are checked")
+}
+
 // TestGeneratorUsesAPIURL verifies that an apiurl property sends the
 // generator's requests to that Bot API server and stores it in the generated
 // URL, and that an invalid one fails before any request.

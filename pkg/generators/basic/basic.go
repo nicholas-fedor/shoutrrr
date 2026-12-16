@@ -47,11 +47,13 @@ var (
 //   - service: the service to generate a config for.
 //   - props: field values used instead of prompting, each under one of the
 //     field's URL keys or its name, in any case.
+//   - args: none are read.
 //
 // Returns:
 //   - types.ServiceConfig: the generated config.
 //   - error: [ErrInvalidConfigField] for a service without a Config field.
-//     Before any question, an error wrapping [types.ErrInvalidProp] and either
+//     Before any question, an error wrapping [types.ErrInvalidArgs] for any
+//     argument, or one wrapping [types.ErrInvalidProp] and either
 //     [format.ErrInvalidConfigKey] for a prop that names no field or
 //     [format.ErrConflictingKeys] for two props that name one field.
 //     When the input ends before a required field has a value, or after a
@@ -61,8 +63,12 @@ var (
 func (g *Generator) Generate(
 	service types.Service,
 	props map[string]string,
-	_ []string,
+	args []string,
 ) (types.ServiceConfig, error) {
+	if err := prompt.KnownArgs(args, 0); err != nil {
+		return nil, err
+	}
+
 	// format.GetServiceConfig panics for a service without a Config field, so
 	// the field is checked first.
 	if !reflect.Indirect(reflect.ValueOf(service)).FieldByName("Config").IsValid() {

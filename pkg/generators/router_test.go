@@ -81,30 +81,43 @@ func TestListGenerators(t *testing.T) {
 	assert.Equal(t, []string{"basic", "oauth2", "telegram"}, ListGenerators())
 }
 
-// TestGeneratorsRejectUnknownProps verifies that every listed generator rejects
-// a property it does not read with types.ErrInvalidProp before it asks
-// anything, which the generate command reports as a usage error.
-func TestGeneratorsRejectUnknownProps(t *testing.T) {
+// TestGeneratorsRejectInvalidInput verifies that every listed generator rejects
+// a property it does not read and more arguments than it reads before it asks
+// anything, which the generate command reports as a usage error. No generator
+// reads four arguments.
+func TestGeneratorsRejectInvalidInput(t *testing.T) {
 	t.Parallel()
 
+	tests := []struct {
+		wantErr error
+		props   map[string]string
+		name    string
+		args    []string
+	}{
+		{name: "unknown property", props: map[string]string{"no-such-prop": "x"}, wantErr: types.ErrInvalidProp},
+		{name: "extra arguments", args: []string{"a", "b", "c", "d"}, wantErr: types.ErrInvalidArgs},
+	}
+
 	for _, name := range ListGenerators() {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		for _, tt := range tests {
+			t.Run(name+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
 
-			// The basic generator reads the service's config. The others ignore
-			// the service.
-			service, err := (&router.ServiceRouter{}).NewService("discord")
-			require.NoError(t, err)
+				// The basic generator reads the service's config. The others
+				// ignore the service.
+				service, err := (&router.ServiceRouter{}).NewService("discord")
+				require.NoError(t, err)
 
-			var output strings.Builder
+				var output strings.Builder
 
-			generator, err := NewGenerator(name, WithInput(strings.NewReader("")), WithOutput(&output))
-			require.NoError(t, err)
+				generator, err := NewGenerator(name, WithInput(strings.NewReader("")), WithOutput(&output))
+				require.NoError(t, err)
 
-			_, err = generator.Generate(service, map[string]string{"no-such-prop": "x"}, nil)
-			require.ErrorIs(t, err, types.ErrInvalidProp)
-			assert.Empty(t, output.String(), "nothing is asked before the props are checked")
-		})
+				_, err = generator.Generate(service, tt.props, tt.args)
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, output.String(), "nothing is asked before the input is checked")
+			})
+		}
 	}
 }
 

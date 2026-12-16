@@ -118,6 +118,10 @@ func TestGenerateUsage(t *testing.T) {
 		{name: "property telegram does not read", args: []string{"telegram", "-p", "nope=1"}, wantErr: `not a valid config key: "nope" (available: apiurl, skiptlsverify, token)`},
 		{name: "provider oauth2 does not know", args: []string{"smtp", "oauth2", "-p", "provider=gmial"}, wantErr: `provider "gmial" (available: gmail)`},
 		{name: "telegram API URL that is not http", args: []string{"telegram", "-p", "apiurl=ftp://example.com"}, wantErr: "invalid telegram API URL"},
+		{name: "gmail without a credentials file", args: []string{"smtp", "oauth2", "-p", "provider=gmail"}, wantErr: "the gmail provider needs a credentials file argument"},
+		{name: "oauth2 with two files", args: []string{"smtp", "oauth2", "a.json", "b.json"}, wantErr: "invalid generator arguments: 2 given, at most 1 read"},
+		{name: "argument basic does not read", args: []string{"discord", "basic", "extra"}, wantErr: "invalid generator arguments: 1 given, none read"},
+		{name: "argument telegram does not read", args: []string{"telegram", "telegram", "extra"}, wantErr: "invalid generator arguments: 1 given, none read"},
 	}
 
 	for _, tc := range tests {

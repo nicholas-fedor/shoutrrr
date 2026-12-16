@@ -147,14 +147,17 @@ var (
 // Parameters:
 //   - props: the provider property, keyed in any case. Its value, gmail in any
 //     case, selects Google. Without one, the generic flow runs.
-//   - args: the generator arguments, which may name a credentials or settings file.
+//   - args: at most one argument, the credentials or settings file. The gmail
+//     provider needs it.
 //
 // Returns:
 //   - types.ServiceConfig: the SMTP configuration.
 //   - error: before anything is asked, an error wrapping [types.ErrInvalidProp]
 //     for a property other than provider or one given in two spellings. It
 //     also wraps [format.ErrInvalidEnumValue] for a provider other than gmail.
-//     Otherwise [ErrCredentialsFileRequired], a file error wrapping
+//     An error wrapping [types.ErrInvalidArgs] for more than one argument. The
+//     gmail provider without an argument gives one that also wraps
+//     [ErrCredentialsFileRequired]. Otherwise a file error wrapping
 //     [ErrReadFileFailed] or [ErrUnmarshalFailed], or an input, authorization,
 //     or token exchange error.
 func (g *Generator) Generate(
@@ -187,8 +190,12 @@ func (g *Generator) Generate(
 			types.ErrInvalidProp, format.ErrInvalidEnumValue, propProvider, provider, providerGmail)
 	}
 
+	if err := prompt.KnownArgs(args, 1); err != nil {
+		return nil, err
+	}
+
 	if gmail && len(args) == 0 {
-		return nil, ErrCredentialsFileRequired
+		return nil, fmt.Errorf("%w: %w", types.ErrInvalidArgs, ErrCredentialsFileRequired)
 	}
 
 	lines := newLineReader(input)
