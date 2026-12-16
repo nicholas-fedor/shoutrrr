@@ -28,7 +28,7 @@ project_name: "shoutrrr"
 ################################################################################
 builds:
   - id: "shoutrrr-binary"
-    main: "./shoutrrr"
+    main: "./cmd/shoutrrr"
     binary: "shoutrrr"
     flags:
       - -trimpath

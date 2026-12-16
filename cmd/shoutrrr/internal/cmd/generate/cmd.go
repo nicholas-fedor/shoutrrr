@@ -1,0 +1,291 @@
+package generate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/nicholas-fedor/shoutrrr/cmd/shoutrrr/internal/cmd/options"
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
+	"github.com/nicholas-fedor/shoutrrr/pkg/generators"
+	"github.com/nicholas-fedor/shoutrrr/pkg/router"
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
+)
+
+// settings holds the generate command's flags.
+type settings struct {
+	// service is the scheme of the service to build a URL for.
+	service string
+	// generator is the name of the generator that asks for the settings, or
+	// empty for the service's own.
+	generator string
+	// properties are the settings given as key=value pairs.
+	properties []string
+	// showSensitive prints secrets in the URL instead of masking them.
+	showSensitive bool
+}
+
+// streams are the readers and writers the generate command uses.
+type streams struct {
+	// stdin holds the answers to the generator's prompts.
+	stdin io.Reader
+	// stdout receives the URL.
+	stdout io.Writer
+	// stderr receives the prompts and progress.
+	stderr io.Writer
+}
+
+// outcome is what a generator returned.
+type outcome struct {
+	// config is the generated config.
+	config types.ServiceConfig
+	// err is the generator's error.
+	err error
+}
+
+// Flag names and defaults of the generate command.
+const (
+	// flagService names the flag that holds the service.
+	flagService = "service"
+	// flagGenerator names the flag that holds the generator.
+	flagGenerator = "generator"
+	// flagProperty names the flag that holds the properties.
+	flagProperty = "property"
+	// flagShowSensitive names the flag that prints secrets instead of masking them.
+	flagShowSensitive = "show-sensitive"
+	// defaultGenerator asks for each setting of the service in turn. It builds
+	// the URL for a service without a generator of its own.
+	defaultGenerator = "basic"
+)
+
+// positionalFlags are the flags that positional arguments fill, in order.
+var positionalFlags = []string{flagService, flagGenerator}
+
+// NewCommand creates the generate command.
+//
+// Parameters:
+//   - lookupEnv: reads the SHOUTRRR_ environment variables.
+//
+// Returns:
+//   - *cobra.Command: the command.
+func NewCommand(lookupEnv options.LookupEnv) *cobra.Command {
+	opts := &settings{service: "", generator: "", properties: nil, showSensitive: false}
+
+	// completions complete the value of each flag that positional arguments can
+	// fill, as a flag value or as an argument.
+	completions := map[string]cobra.CompletionFunc{
+		flagService: func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			return router.SupportedSchemas(), cobra.ShellCompDirectiveNoFileComp
+		},
+		flagGenerator: func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			return generators.ListGenerators(), cobra.ShellCompDirectiveNoFileComp
+		},
+	}
+
+	command := &cobra.Command{
+		Use:   "generate [service] [generator] [generator args...]",
+		Short: "Build a service URL by answering prompts",
+		Long: `Build a service URL by answering prompts. A generator asks for each setting
+the service needs, then prints the finished URL to stdout. The prompts and
+progress go to stderr, which leaves the URL on its own for a script to capture.
+
+A service with its own generator, such as telegram, uses it unless --generator
+names another. Settings given with --property are used without asking. A
+property names a setting by its URL query key or its field name, in any case.
+
+Secrets in the printed URL are masked unless --show-sensitive is given. Any flag
+not given on the command line is read from its SHOUTRRR_ environment variable.`,
+		Example: `  # Answer prompts for a Discord URL.
+  shoutrrr generate discord
+
+  # Give every setting as a property and keep the URL with its secrets.
+  URL=$(shoutrrr generate discord -p token=TOKEN -p webhookid=WEBHOOK_ID --show-sensitive)
+
+  # Use the OAuth2 generator for SMTP with a provider's settings file.
+  shoutrrr generate smtp oauth2 credentials.json`,
+		Args: cobra.ArbitraryArgs,
+		ValidArgsFunction: func(command *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			slots := options.UnsetFlags(command.Flags(), positionalFlags...)
+
+			// The arguments after the generator are the generator's own, such as
+			// a provider's settings file.
+			if len(args) >= len(slots) {
+				return nil, cobra.ShellCompDirectiveDefault
+			}
+
+			return completions[slots[len(args)]](command, args, toComplete)
+		},
+		RunE: func(command *cobra.Command, args []string) error {
+			flags := command.Flags()
+
+			generatorArgs, err := options.ApplyArgs(flags, args, positionalFlags...)
+			if err != nil {
+				return err
+			}
+
+			if err := options.ApplyEnv(flags, lookupEnv); err != nil {
+				return err
+			}
+
+			return run(command.Context(), streams{
+				stdin:  command.InOrStdin(),
+				stdout: command.OutOrStdout(),
+				stderr: command.ErrOrStderr(),
+			}, opts, generatorArgs)
+		},
+	}
+
+	flags := command.Flags()
+	flags.StringVarP(&opts.service, flagService, "s", "", "service to build a URL for, such as discord or smtp")
+	flags.StringVarP(&opts.generator, flagGenerator, "g", "",
+		"generator that asks for the settings, such as basic or oauth2 (default: the service's own, else basic)")
+	flags.StringArrayVarP(&opts.properties, flagProperty, "p", nil, "setting as key=value, repeatable")
+	flags.BoolVarP(&opts.showSensitive, flagShowSensitive, "x", false, "print secrets in the URL instead of masking them")
+
+	for name, complete := range completions {
+		//nolint:errcheck // Registering fails only for a missing flag or a second completion.
+		_ = command.RegisterFlagCompletionFunc(name, complete)
+	}
+
+	return command
+}
+
+// run builds the URL and prints it.
+//
+// Parameters:
+//   - ctx: ends the command when canceled.
+//   - std: the streams for the answers, the URL, and the prompts.
+//   - opts: the resolved flags.
+//   - generatorArgs: the arguments for the generator.
+//
+// Returns:
+//   - error: an [options.ErrUsage] error for a missing or unknown service, an
+//     unknown generator, or a malformed property or one that names no field.
+//     It is an [options.ErrGenerate] error when the generator fails. It is the
+//     context's error when the context ended.
+func run(ctx context.Context, std streams, opts *settings, generatorArgs []string) error {
+	props, err := parseProperties(opts.properties)
+	if err != nil {
+		return err
+	}
+
+	if opts.service == "" {
+		return options.UnknownService("")
+	}
+
+	service, err := (&router.ServiceRouter{}).NewService(opts.service)
+	if err != nil {
+		return options.UnknownService(opts.service)
+	}
+
+	name, generator, err := chooseGenerator(std, opts)
+	if err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(std.stderr, "Generating a URL for %s with the %s generator\n", opts.service, name)
+
+	// A generator can wait on the network, such as Telegram's long poll, without
+	// a context. The command stops waiting when the context ends, and the process
+	// exits with the generator still running.
+	done := make(chan outcome, 1)
+
+	go func() {
+		config, err := generator.Generate(service, props, generatorArgs)
+		done <- outcome{config: config, err: err}
+	}()
+
+	var result outcome
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("generating: %w", ctx.Err())
+	case result = <-done:
+	}
+
+	// A property that names no field, or two that name one field, is a flag the
+	// user got wrong. The generator rejects it before asking anything.
+	if errors.Is(result.err, format.ErrInvalidConfigKey) || errors.Is(result.err, format.ErrConflictingKeys) {
+		return fmt.Errorf("%w: %w", options.ErrUsage, result.err)
+	}
+
+	if result.err != nil {
+		return fmt.Errorf("%w: %w", options.ErrGenerate, result.err)
+	}
+
+	url := format.MaskedURL(result.config)
+	if opts.showSensitive {
+		url = result.config.GetURL()
+	}
+
+	if _, err := fmt.Fprintln(std.stdout, url); err != nil {
+		return fmt.Errorf("writing the URL: %w", err)
+	}
+
+	return nil
+}
+
+// chooseGenerator returns the generator that builds the URL. A generator named by
+// the user is used as given. Otherwise the service's own generator is used, or
+// the basic generator when the service has none.
+//
+// Parameters:
+//   - std: the streams the generator reads answers from and writes prompts to.
+//   - opts: the resolved flags.
+//
+// Returns:
+//   - string: the name of the chosen generator.
+//   - types.Generator: the generator.
+//   - error: an [options.ErrUsage] error for an unknown generator.
+func chooseGenerator(std streams, opts *settings) (string, types.Generator, error) {
+	streamOpts := []generators.GeneratorOption{generators.WithInput(std.stdin), generators.WithOutput(std.stderr)}
+
+	name := opts.generator
+	if name == "" {
+		if generator, err := generators.NewGenerator(opts.service, streamOpts...); err == nil {
+			return opts.service, generator, nil
+		}
+
+		name = defaultGenerator
+	}
+
+	generator, err := generators.NewGenerator(name, streamOpts...)
+	if err != nil {
+		return "", nil, fmt.Errorf("%w: unknown generator %q (available: %s)",
+			options.ErrUsage, name, strings.Join(generators.ListGenerators(), ", "))
+	}
+
+	return name, generator, nil
+}
+
+// parseProperties reads key=value pairs into a map.
+//
+// Parameters:
+//   - properties: the pairs as given.
+//
+// Returns:
+//   - map[string]string: the values by key.
+//   - error: an [options.ErrUsage] error for a pair without a key or "=", or a key
+//     given twice.
+func parseProperties(properties []string) (map[string]string, error) {
+	props := make(map[string]string, len(properties))
+
+	for _, property := range properties {
+		key, value, found := strings.Cut(property, "=")
+		if !found || key == "" {
+			return nil, fmt.Errorf("%w: property %q is not key=value", options.ErrUsage, property)
+		}
+
+		if _, repeated := props[key]; repeated {
+			return nil, fmt.Errorf("%w: property %q is given more than once", options.ErrUsage, key)
+		}
+
+		props[key] = value
+	}
+
+	return props, nil
+}

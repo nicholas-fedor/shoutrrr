@@ -58,10 +58,6 @@ The [Discord](../../services/chat/discord/index.md) and [Slack](../../guides/sla
     docker run --rm nickfedor/shoutrrr:latest send --url "discord://TOKEN@WEBHOOK_ID" --message "Hello, Docker!"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 ### Generate a Service URL
 
 !!! Example
@@ -70,14 +66,17 @@ The [Discord](../../services/chat/discord/index.md) and [Slack](../../guides/sla
     ```
 
     ```text title="Expected Prompt Inputs"
-    Generating URL for discord using basic generator
-
+    Generating a URL for discord with the basic generator
     Token: TOKEN
     WebhookID: WEBHOOK_ID
     ```
 
+    The prompts go to stderr.
+    The URL goes to stdout with its secrets masked.
+    Add `--show-sensitive` to print the token.
+
     ```text title="Expected Output"
-    URL: discord://TOKEN@WEBHOOK_ID
+    discord://REDACTED@WEBHOOK_ID
     ```
 
 ### Verify a URL
@@ -98,12 +97,6 @@ The [Discord](../../services/chat/discord/index.md) and [Slack](../../guides/sla
 !!! Example
     ```bash title="Send with Env Vars and Stdin"
     echo "Message from stdin" | docker run --rm -i -e SHOUTRRR_URL="slack://hook:WEBHOOK_TOKEN@webhook" -e SHOUTRRR_MESSAGE="-" nickfedor/shoutrrr:latest send
-    ```
-
-    ```text title="Expected Output"
-    Reading from STDIN...
-    Read 20 byte(s)
-    Notification sent
     ```
 
 ### Multi-Architecture Pull and Run

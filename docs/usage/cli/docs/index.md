@@ -2,14 +2,14 @@
 
 ## Overview
 
-The `docs` command prints documentation for the respective service.
+The `docs` command prints each setting a service's URL takes, with its description, type, and default.
 
 This is primarily used to generate service-specific information for the Shoutrrr website.
 
 ## Usage
 
 ```bash title="Docs Command Syntax"
-shoutrrr docs [FLAG] <SERVICE>
+shoutrrr docs [FLAGS] SERVICE...
 ```
 
 ### Flags
@@ -34,7 +34,7 @@ shoutrrr docs [FLAG] <SERVICE>
 shoutrrr docs discord
 ```
 
-```bash title="Expected Result"
+```text title="Expected Result"
 Avatar     string          Override the webhook default avatar with specified URL       <Aliases: avatarurl>
 Color      uint            The color of the left border for plain messages              <Default: 0x50D9ff>
 ColorDebug uint            The color of the left border for debug messages              <Default: 0x7b00ab>
@@ -42,8 +42,10 @@ ColorError uint            The color of the left border for error messages      
 ColorInfo  uint            The color of the left border for info messages               <Default: 0x2488ff>
 ColorWarn  uint            The color of the left border for warning messages            <Default: 0xffc441>
 JSON       bool            Whether to send the whole message as the JSON payload instead of using it as the 'content' field  <Default: No>
+Mentions   []string        Mentions to add to each message, the only ones that ping: everyone, here, user:ID, or role:ID
 SplitLines bool            Whether to send each line as a separate embedded item        <Default: Yes>
 ThreadID   string          The thread ID to send the message to
+ThreadName string          The name of a thread to create for each message in a forum or media channel
 Title      string          The title of the first embedded item
 Token      string                                                                       <URL: User> <Required>
 Username   string          Override the webhook default username
@@ -66,8 +68,7 @@ shoutrrr docs --format markdown discord
 
 ### Query/Param Props
 
-Props can be either supplied using the params argument or through the URL using
-`?key=value&key=value` etc.
+Props can be given in the params argument or in the URL query, as `?key=value&key=value`.
 
 * __avatar__ - Override the webhook default avatar with specified URL
   Default: *empty*

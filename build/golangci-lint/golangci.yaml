@@ -491,12 +491,6 @@ linters:
       # This allows you to add specific signatures to the ignore list
       # while retaining the defaults or any items in 'ignore-sigs'.
       # Default: []
-      # The CLI's exit error constructors build the error a command returns, as
-      # errors.New does, so their results need no wrapping.
-      extra-ignore-sigs:
-        - shoutrrr/cmd.ConfigurationError(
-        - shoutrrr/cmd.InvalidUsage(
-        - shoutrrr/cmd.TaskUnavailable(
       # An array of strings that specify substrings of signatures to ignore.
       # If this set, it will override the default set of ignored signatures.
       # See https://github.com/tomarrell/wrapcheck#configuration for more information.
@@ -520,6 +514,7 @@ linters:
       ignore-package-globs:
         - github.com/nicholas-fedor/shoutrrr/internal/*
         - github.com/nicholas-fedor/shoutrrr/pkg/*
+        - github.com/nicholas-fedor/shoutrrr/cmd/shoutrrr/internal/cmd/options
       # An array of strings that specify regular expressions of interfaces to ignore.
       # Default: []
       # ignore-interface-regexps:
@@ -639,11 +634,6 @@ linters:
       - path: "doc.go$"
         linters:
           - dupword
-      # Exclude revive from flagging the internal/util package's name.
-      - path: "internal/util/.*"
-        linters:
-          - revive
-        text: "avoid meaningless package names"
 
       # Run some linter only for test files by excluding its issues for everything else.
       # - path-except: _test\.go

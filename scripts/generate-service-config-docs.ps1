@@ -51,7 +51,7 @@ function Generate-Docs {
     New-Item -ItemType Directory -Path $docsPath -Force | Out-Null
 
     # Run shoutrrr docs command
-    $shoutrrrPath = Join-Path $repoRoot "shoutrrr"
+    $shoutrrrPath = Join-Path $repoRoot "cmd/shoutrrr"
     $outputFile = Join-Path $docsPath "config.md"
 
     $process = Start-Process -FilePath "go" -ArgumentList "run", "`"$shoutrrrPath`"", "docs", "-f", "markdown", $Service -RedirectStandardOutput $outputFile -NoNewWindow -Wait -PassThru

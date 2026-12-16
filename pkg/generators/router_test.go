@@ -72,37 +72,71 @@ func TestWithInput(t *testing.T) {
 	}
 }
 
-// TestListGenerators tests that ListGenerators returns the expected list
-// of available generators.
+// TestListGenerators verifies that every generator is listed, sorted by name,
+// so messages that list them read the same on every run.
 func TestListGenerators(t *testing.T) {
 	t.Parallel()
 
+	assert.Equal(t, []string{"basic", "oauth2", "telegram"}, ListGenerators())
+}
+
+// TestNewGeneratorStreams verifies that each generator reads from the reader
+// WithInput gives and writes to the writer WithOutput gives.
+func TestNewGeneratorStreams(t *testing.T) {
+	t.Parallel()
+
+	input := strings.NewReader("answers")
+	output := &strings.Builder{}
+
 	tests := []struct {
-		name        string
-		wantContain []string
-		wantLen     int
+		name    string
+		streams func(t *testing.T, generator types.Generator) (io.Reader, io.Writer)
 	}{
 		{
-			name:        "returns non-empty list with expected generators",
-			wantContain: []string{"basic", "oauth2", "telegram"},
-			wantLen:     3,
+			name: "basic",
+			streams: func(t *testing.T, generator types.Generator) (io.Reader, io.Writer) {
+				t.Helper()
+
+				typed, ok := generator.(*basic.Generator)
+				require.True(t, ok)
+
+				return typed.Input, typed.Output
+			},
+		},
+		{
+			name: "oauth2",
+			streams: func(t *testing.T, generator types.Generator) (io.Reader, io.Writer) {
+				t.Helper()
+
+				typed, ok := generator.(*xoauth2.Generator)
+				require.True(t, ok)
+
+				return typed.Input, typed.Output
+			},
+		},
+		{
+			name: "telegram",
+			streams: func(t *testing.T, generator types.Generator) (io.Reader, io.Writer) {
+				t.Helper()
+
+				typed, ok := generator.(*telegram.Generator)
+				require.True(t, ok)
+
+				return typed.Reader, typed.Writer
+			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := ListGenerators()
+			generator, err := NewGenerator(tc.name, WithInput(input), WithOutput(output))
+			require.NoError(t, err)
 
-			// Verify the list is not empty and has expected length
-			require.NotEmpty(t, got, "ListGenerators() should return non-empty list")
-			assert.Len(t, got, tt.wantLen, "ListGenerators() should return %d generators", tt.wantLen)
-
-			// Verify it contains expected generators
-			for _, want := range tt.wantContain {
-				assert.Contains(t, got, want, "ListGenerators() should contain %q", want)
-			}
+			reader, writer := tc.streams(t, generator)
+			assert.Same(t, input, reader)
+			assert.Same(t, output, writer)
 		})
 	}
 }

@@ -8,7 +8,7 @@ on:
     paths:
       - internal/**
       - pkg/**
-      - shoutrrr/**
+      - cmd/**
       - testing/**
       - go.mod
       - go.sum

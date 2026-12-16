@@ -47,7 +47,6 @@ A deprecated client field on a service and `Service.SetHTTPClient` both set the 
 | `Service.SendWithContext` | `pkg/services/chat/matrix` | `Service.SendContext` | v0.22.0 |
 | `Service.SendWithContext` | `pkg/services/chat/zulip` | `Service.SendContext` | v0.22.0 |
 | `Service.SendWithContext` | `pkg/services/incident/pagerduty` | `Service.SendContext` | v0.22.0 |
-| `MaximumNArgs` | `shoutrrr/cmd/generate` | None. `generate` takes any number of generator arguments. | v0.22.0 |
 | `EventPayload.Details` | `pkg/services/incident/pagerduty` | `Payload.CustomDetails` | v0.22.1 |
 | `EventPayload.Contexts` | `pkg/services/incident/pagerduty` | `EventPayload.Links` and `EventPayload.Images` | v0.22.1 |
 | `Config.Date` | `pkg/services/push/gotify` | None. The date is not sent. | v0.22.1 |

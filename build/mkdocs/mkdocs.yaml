@@ -113,6 +113,7 @@ nav:
               - Help: usage/cli/help/index.md
               - Send: usage/cli/send/index.md
               - Verify: usage/cli/verify/index.md
+              - Version: usage/cli/version/index.md
       - Docker: usage/docker/index.md
       - GitHub Action: usage/github-action/index.md
       - Go Package: usage/go-package/index.md

@@ -33,10 +33,6 @@ Replace the following:
     shoutrrr send --url "homeassistant://LONG_LIVED_TOKEN@homeassistant.local:8123/?disabletls=yes&title=Update" --message "Hello, Home Assistant!"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 Reuse `nid` when later messages should replace the same persistent notification instead of stacking.
 
 ```url
@@ -75,10 +71,6 @@ In the automation, read the message from `{{ trigger.json.message }}`.
 !!! Example
     ```bash title="Send Command to a webhook"
     shoutrrr send --url "generic://192.0.2.10:8123/api/webhook/WEBHOOK_ID?template=json&disabletls=yes" --message "Hello, Home Assistant!"
-    ```
-
-    ```text title="Expected Output"
-    Notification sent
     ```
 
 !!! Note

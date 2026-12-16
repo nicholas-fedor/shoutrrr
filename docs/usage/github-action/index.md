@@ -55,9 +55,7 @@ Replace `SERVICE_URL`, `NOTIFICATION_TITLE`, and `NOTIFICATION_MESSAGE` with the
               message: See changes at ${{ github.event.compare }}.
     ```
 
-    ```text title="Expected Output (Success)"
-    Notification sent
-    ```
+    The step succeeds once the service accepts the notification.
 
 ### Send on Pull Request with Custom Message
 
@@ -80,9 +78,7 @@ Replace `SERVICE_URL`, `NOTIFICATION_TITLE`, and `NOTIFICATION_MESSAGE` with the
               message: "${{ github.event.pull_request.title }} by ${{ github.actor }}: ${{ github.event.pull_request.html_url }}"
     ```
 
-    ```text title="Expected Output (Success)"
-    Notification sent
-    ```
+    The step succeeds once the service accepts the notification.
 
 ### Send on Failure with Verbose Logging
 
@@ -105,9 +101,7 @@ Replace `SERVICE_URL`, `NOTIFICATION_TITLE`, and `NOTIFICATION_MESSAGE` with the
               message: "Build failed for ${{ github.ref }}. Check logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
     ```
 
-    ```text title="Expected Output (Success)"
-    Notification sent
-    ```
+    The step succeeds once the service accepts the notification.
 <!-- markdownlint-restore -->
 
 ## Notes

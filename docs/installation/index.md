@@ -11,7 +11,7 @@ Shoutrrr is available via source code, released binaries, container images, and 
 ## Build and Install from Source
 
 ```bash title="Install from Source"
-go install github.com/nicholas-fedor/shoutrrr/shoutrrr@latest
+go install github.com/nicholas-fedor/shoutrrr/cmd/shoutrrr@latest
 ```
 
 ## GitHub Release Binary Installation
