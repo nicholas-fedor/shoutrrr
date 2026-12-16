@@ -122,6 +122,8 @@ func TestGenerateUsage(t *testing.T) {
 		{name: "oauth2 with two files", args: []string{"smtp", "oauth2", "a.json", "b.json"}, wantErr: "invalid generator arguments: 2 given, at most 1 read"},
 		{name: "argument basic does not read", args: []string{"discord", "basic", "extra"}, wantErr: "invalid generator arguments: 1 given, none read"},
 		{name: "argument telegram does not read", args: []string{"telegram", "telegram", "extra"}, wantErr: "invalid generator arguments: 1 given, none read"},
+		{name: "oauth2 for another service", args: []string{"discord", "oauth2"}, wantErr: "service not supported by the generator: it configures smtp only"},
+		{name: "telegram for another service", args: []string{"discord", "telegram"}, wantErr: "service not supported by the generator: it configures telegram only"},
 	}
 
 	for _, tc := range tests {
@@ -201,13 +203,13 @@ func TestGenerateArgsGoToGenerator(t *testing.T) {
 }
 
 // TestCompletion verifies that completion offers the next value a positional
-// argument fills. That is a service, then a generator, then files. A flag already
-// set takes its value's place, so completion moves on to the next one.
+// argument fills. That is a service, then a generator that supports it, then
+// files while the generator reads more arguments. A flag already set takes its
+// value's place, so completion moves on to the next one.
 func TestCompletion(t *testing.T) {
 	t.Parallel()
 
 	services := router.SupportedSchemas()
-	generatorNames := []cobra.Completion{"basic", "oauth2", "telegram"}
 
 	tests := []struct {
 		// name describes the case.
@@ -216,15 +218,26 @@ func TestCompletion(t *testing.T) {
 		flags map[string]string
 		// args are the positional arguments already given.
 		args []string
-		// want is the expected completion, or nil for file names.
+		// want is the expected completion.
 		want []cobra.Completion
+		// files reports whether the shell offers file names.
+		files bool
 	}{
 		{name: "first argument", want: services},
-		{name: "second argument", args: []string{"smtp"}, want: generatorNames},
-		{name: "third argument", args: []string{"smtp", "oauth2"}},
-		{name: "service flag", flags: map[string]string{flagService: "smtp"}, want: generatorNames},
+		{name: "generators for smtp", args: []string{"smtp"}, want: []cobra.Completion{"basic", "oauth2"}},
+		{name: "generators for telegram", args: []string{"telegram"}, want: []cobra.Completion{"basic", "telegram"}},
+		{name: "generators for discord", args: []string{"discord"}, want: []cobra.Completion{"basic"}},
+		{name: "generators for an unknown service", args: []string{"nope"}, want: []cobra.Completion{"basic", "oauth2", "telegram"}},
+		{name: "oauth2 settings file", args: []string{"smtp", "oauth2"}, files: true},
+		{name: "after the oauth2 settings file", args: []string{"smtp", "oauth2", "a.json"}},
+		{name: "after a generator without arguments", args: []string{"discord", "basic"}},
+		{name: "after an unknown generator", args: []string{"discord", "nope"}},
+		{name: "after a generator for another service", args: []string{"discord", "oauth2"}},
+		{name: "service flag", flags: map[string]string{flagService: "smtp"}, want: []cobra.Completion{"basic", "oauth2"}},
 		{name: "generator flag", flags: map[string]string{flagGenerator: "basic"}, want: services},
-		{name: "both flags", flags: map[string]string{flagService: "smtp", flagGenerator: "basic"}},
+		{name: "both flags", flags: map[string]string{flagService: "smtp", flagGenerator: "oauth2"}, files: true},
+		{name: "both flags and the settings file", flags: map[string]string{flagService: "smtp", flagGenerator: "oauth2"}, args: []string{"a.json"}},
+		{name: "service flag and generator argument", flags: map[string]string{flagService: "smtp"}, args: []string{"oauth2"}, files: true},
 	}
 
 	for _, tc := range tests {
@@ -239,9 +252,9 @@ func TestCompletion(t *testing.T) {
 			got, directive := command.ValidArgsFunction(command, tc.args, "")
 			assert.Equal(t, tc.want, got)
 
-			wantDirective := cobra.ShellCompDirectiveDefault
-			if tc.want != nil {
-				wantDirective = cobra.ShellCompDirectiveNoFileComp
+			wantDirective := cobra.ShellCompDirectiveNoFileComp
+			if tc.files {
+				wantDirective = cobra.ShellCompDirectiveDefault
 			}
 
 			assert.Equal(t, wantDirective, directive)
@@ -250,7 +263,8 @@ func TestCompletion(t *testing.T) {
 }
 
 // TestFlagCompletion verifies that the service and generator flags complete the
-// same values as the arguments that fill them, without file names.
+// same values as the arguments that fill them, without file names. Without a
+// service, every generator is offered.
 func TestFlagCompletion(t *testing.T) {
 	t.Parallel()
 
@@ -267,4 +281,11 @@ func TestFlagCompletion(t *testing.T) {
 		assert.Equal(t, want, got, name)
 		assert.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive, name)
 	}
+
+	// The service given as an argument limits the generators offered.
+	complete, found := command.GetFlagCompletionFunc(flagGenerator)
+	require.True(t, found)
+
+	got, _ := complete(command, []string{"smtp"}, "")
+	assert.Equal(t, []cobra.Completion{"basic", "oauth2"}, got)
 }

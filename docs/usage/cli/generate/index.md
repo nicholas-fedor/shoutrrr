@@ -25,6 +25,7 @@ shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 
 - The URL alone goes to stdout. The prompts and progress go to stderr.
 - A missing or unknown service or generator fails before any prompt with an error that lists the available ones.
+- A generator that does not build URLs for the service fails before any prompt with exit code `64`, such as `oauth2` for any service but `smtp`.
 - A property the generator does not read fails before any prompt with exit code `64`. So do two properties that name the same setting. So does a value the generator cannot use for a setting it does not ask about. So does a generator argument that is missing or that the generator does not read.
 - A property that answers a question is checked like a typed answer. An invalid one is reported and the question is asked again.
 - Pressing Ctrl-C at a prompt ends the command with exit code `130`.
@@ -36,6 +37,7 @@ shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 
 The default generator that dynamically prompts for service configuration fields.
 
+- Builds a URL for any service.
 - Inspects service struct tags (`key`, `desc`, `default`) to generate prompts, in alphabetical order of the field names.
 - Reads each answer as a service URL reads the field. An enum field takes one of its names. A number may use a `0x` or `#` prefix for base 16. The generator reports an invalid answer and asks for the field again until it gets a valid one. Input that ends first fails the generation.
 - Takes a field's default for a blank answer and asks again when a required field is left blank. When input ends, an optional field takes its default. A required field without a value then fails the generation.
@@ -52,6 +54,7 @@ The default generator that dynamically prompts for service configuration fields.
 
 Specialized generator for OAuth2 authentication in SMTP services.
 
+- Builds SMTP URLs only. Any other service fails before anything is asked.
 - Supports JSON credential files (specified as a positional argument after the service and generator) or interactive prompts for details like Client ID, Client Secret, and Auth URL. The `gmail` provider requires a credentials file.
 - Prints an authorization URL and exchanges the code the provider returns for tokens, with PKCE.
 - Receives the browser's redirect on a local server when the redirect URL is on the loopback interface, such as `http://127.0.0.1` or `http://localhost`, and picks a free port when the URL names none.
@@ -74,6 +77,7 @@ Specialized generator for OAuth2 authentication in SMTP services.
 
 Interactive generator tailored for Telegram bot and chat configuration.
 
+- Builds Telegram URLs only. Any other service fails before anything is asked.
 - Prompts for bot token (from `@BotFather`) and fetches bot info.
 - Listens for real-time messages to collect chat IDs (PMs, groups, channels).
 - Supports dynamic chat addition via user interaction.

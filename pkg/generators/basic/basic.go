@@ -51,7 +51,8 @@ var (
 //
 // Returns:
 //   - types.ServiceConfig: the generated config.
-//   - error: [ErrInvalidConfigField] for a service without a Config field.
+//   - error: an error wrapping [types.ErrUnsupportedService] and
+//     [ErrInvalidConfigField] for a service without a Config field.
 //     Before any question, an error wrapping [types.ErrInvalidArgs] for any
 //     argument, or one wrapping [types.ErrInvalidProp] and either
 //     [format.ErrInvalidConfigKey] for a prop that names no field or
@@ -65,14 +66,14 @@ func (g *Generator) Generate(
 	props map[string]string,
 	args []string,
 ) (types.ServiceConfig, error) {
-	if err := prompt.KnownArgs(args, 0); err != nil {
+	if err := prompt.KnownArgs(args, g.MaxArgs()); err != nil {
 		return nil, err
 	}
 
 	// format.GetServiceConfig panics for a service without a Config field, so
 	// the field is checked first.
-	if !reflect.Indirect(reflect.ValueOf(service)).FieldByName("Config").IsValid() {
-		return nil, ErrInvalidConfigField
+	if !g.Supports(service) {
+		return nil, fmt.Errorf("%w: %w", types.ErrUnsupportedService, ErrInvalidConfigField)
 	}
 
 	config := format.GetServiceConfig(service)
@@ -94,6 +95,28 @@ func (g *Generator) Generate(
 	}
 
 	return config, nil
+}
+
+// MaxArgs returns the most arguments [Generator.Generate] reads, which is none.
+//
+// Returns:
+//   - int: the most arguments.
+func (g *Generator) MaxArgs() int {
+	return 0
+}
+
+// Supports reports whether the generator can build a config for the service,
+// which it can for any service with a Config field.
+//
+// Parameters:
+//   - service: the service to check.
+//
+// Returns:
+//   - bool: true for a service with a Config field.
+func (g *Generator) Supports(service types.Service) bool {
+	value := reflect.Indirect(reflect.ValueOf(service))
+
+	return value.Kind() == reflect.Struct && value.FieldByName("Config").IsValid()
 }
 
 // askField asks for a field's value and sets it.

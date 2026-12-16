@@ -73,6 +73,7 @@ var (
 // ends before a token is given.
 //
 // Parameters:
+//   - service: a Telegram service, the only service the generator configures.
 //   - props: the token, apiurl, and skiptlsverify properties, keyed in any case.
 //     A token property answers the token question. An apiurl property sets the
 //     Bot API server to talk to and to store in the configuration. A
@@ -82,9 +83,11 @@ var (
 //
 // Returns:
 //   - types.ServiceConfig: the Telegram configuration.
-//   - error: before anything is asked, an error wrapping [types.ErrInvalidArgs]
-//     for any argument, or one wrapping [types.ErrInvalidProp] for another
-//     property or one given in two spellings. The property error also wraps
+//   - error: before anything is asked, an error wrapping
+//     [types.ErrUnsupportedService] for a service other than Telegram, one
+//     wrapping [types.ErrInvalidArgs] for any argument, or one wrapping
+//     [types.ErrInvalidProp] for another property or one given in two
+//     spellings. The property error also wraps
 //     [ErrInvalidAPIURL] for an apiurl that is not an http or https URL.
 //     It wraps [format.ErrInvalidBoolValue] for a skiptlsverify that is not a
 //     boolean. Otherwise an error wrapping [prompt.ErrInputClosed] or the read error
@@ -92,11 +95,15 @@ var (
 //     error when reading an answer fails while selecting chats, or
 //     [ErrNoChatsSelected].
 func (g *Generator) Generate(
-	_ types.Service,
+	service types.Service,
 	props map[string]string,
 	args []string,
 ) (types.ServiceConfig, error) {
-	if err := prompt.KnownArgs(args, 0); err != nil {
+	if !g.Supports(service) {
+		return &Config{}, fmt.Errorf("%w: it configures telegram only", types.ErrUnsupportedService)
+	}
+
+	if err := prompt.KnownArgs(args, g.MaxArgs()); err != nil {
 		return &Config{}, err
 	}
 
@@ -305,6 +312,28 @@ func (g *Generator) Generate(
 	}
 
 	return &config, nil
+}
+
+// MaxArgs returns the most arguments [Generator.Generate] reads, which is none.
+//
+// Returns:
+//   - int: the most arguments.
+func (g *Generator) MaxArgs() int {
+	return 0
+}
+
+// Supports reports whether the generator can build a config for the service.
+// It builds Telegram configs only.
+//
+// Parameters:
+//   - service: the service to check.
+//
+// Returns:
+//   - bool: true for a Telegram service.
+func (g *Generator) Supports(service types.Service) bool {
+	_, ok := service.(*Service)
+
+	return ok
 }
 
 // addChat adds a chat to the selected chats unless it is already selected.

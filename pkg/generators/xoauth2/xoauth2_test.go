@@ -275,7 +275,7 @@ func startGenerateFlow(t *testing.T, props map[string]string, args []string) *fl
 	t.Helper()
 
 	return startFlow(t, func(input io.Reader, output io.Writer) (*smtp.Config, error) {
-		config, err := (&Generator{Input: input, Output: output}).Generate(nil, props, args)
+		config, err := (&Generator{Input: input, Output: output}).Generate(&smtp.Service{}, props, args)
 		if err != nil {
 			return nil, err
 		}
@@ -483,7 +483,7 @@ func TestGenerator_Generate(t *testing.T) {
 
 			g := &Generator{Input: input, Output: io.Discard}
 
-			got, err := g.Generate(nil, tt.props, tt.args)
+			got, err := g.Generate(&smtp.Service{}, tt.props, tt.args)
 
 			require.Error(t, err)
 			assert.Nil(t, got)
@@ -1043,25 +1043,25 @@ func TestGeneratePropertyKeys(t *testing.T) {
 
 	gen := &Generator{Input: strings.NewReader(""), Output: io.Discard}
 
-	_, err := gen.Generate(nil, map[string]string{"provider": "gmail", "providr": "gmail"}, nil)
+	_, err := gen.Generate(&smtp.Service{}, map[string]string{"provider": "gmail", "providr": "gmail"}, nil)
 	require.ErrorIs(t, err, format.ErrInvalidConfigKey)
 	require.ErrorIs(t, err, types.ErrInvalidProp)
 
-	_, err = gen.Generate(nil, map[string]string{"provider": "gmial"}, nil)
+	_, err = gen.Generate(&smtp.Service{}, map[string]string{"provider": "gmial"}, nil)
 	require.ErrorIs(t, err, format.ErrInvalidEnumValue)
 	require.ErrorIs(t, err, types.ErrInvalidProp)
 	require.EqualError(t, err, `invalid property: not a valid enum value: provider "gmial" (available: gmail)`)
 
 	// A dotted capital I lowers to i, but it does not spell gmail.
-	_, err = gen.Generate(nil, map[string]string{"provider": "GMAİL"}, nil)
+	_, err = gen.Generate(&smtp.Service{}, map[string]string{"provider": "GMAİL"}, nil)
 	require.ErrorIs(t, err, types.ErrInvalidProp)
 
 	// The gmail provider fails at once without a credentials file. That failure
 	// shows the property was read.
-	_, err = gen.Generate(nil, map[string]string{"Provider": "gmail"}, nil)
+	_, err = gen.Generate(&smtp.Service{}, map[string]string{"Provider": "gmail"}, nil)
 	require.ErrorIs(t, err, ErrCredentialsFileRequired)
 
-	_, err = gen.Generate(nil, map[string]string{"provider": "GMail"}, nil)
+	_, err = gen.Generate(&smtp.Service{}, map[string]string{"provider": "GMail"}, nil)
 	require.ErrorIs(t, err, ErrCredentialsFileRequired)
 }
 

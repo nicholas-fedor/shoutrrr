@@ -15,6 +15,15 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
+// supportedSchemes are the schemes each listed generator supports, so the
+// generator tests can give each one a service it accepts. A generator missing
+// here fails the tests.
+var supportedSchemes = map[string][]string{
+	"basic":    router.SupportedSchemas(),
+	"oauth2":   {"smtp"},
+	"telegram": {"telegram"},
+}
+
 // TestWithInput tests the WithInput option function to ensure it properly
 // sets the input reader in generatorConfig.
 func TestWithInput(t *testing.T) {
@@ -103,9 +112,10 @@ func TestGeneratorsRejectInvalidInput(t *testing.T) {
 			t.Run(name+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				// The basic generator reads the service's config. The others
-				// ignore the service.
-				service, err := (&router.ServiceRouter{}).NewService("discord")
+				schemes := supportedSchemes[name]
+				require.NotEmpty(t, schemes, "no supported service listed for %s", name)
+
+				service, err := (&router.ServiceRouter{}).NewService(schemes[0])
 				require.NoError(t, err)
 
 				var output strings.Builder
@@ -118,6 +128,49 @@ func TestGeneratorsRejectInvalidInput(t *testing.T) {
 				assert.Empty(t, output.String(), "nothing is asked before the input is checked")
 			})
 		}
+	}
+}
+
+// TestGeneratorsSupportedServices verifies which services each listed generator
+// supports. The generator rejects every other service and a nil one with
+// [types.ErrUnsupportedService] before it asks anything. The generate command
+// reports that error as a usage error.
+func TestGeneratorsSupportedServices(t *testing.T) {
+	t.Parallel()
+
+	for name, newGenerator := range generatorMap {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var output strings.Builder
+
+			generator := newGenerator(generatorConfig{input: strings.NewReader(""), output: &output})
+
+			var supported []string
+
+			for _, scheme := range router.SupportedSchemas() {
+				service, err := (&router.ServiceRouter{}).NewService(scheme)
+				require.NoError(t, err)
+
+				if generator.Supports(service) {
+					supported = append(supported, scheme)
+
+					continue
+				}
+
+				_, err = generator.Generate(service, nil, nil)
+				require.ErrorIs(t, err, types.ErrUnsupportedService, scheme)
+			}
+
+			assert.Equal(t, supportedSchemes[name], supported)
+
+			assert.False(t, generator.Supports(nil))
+
+			_, err := generator.Generate(nil, nil, nil)
+			require.ErrorIs(t, err, types.ErrUnsupportedService)
+
+			assert.Empty(t, output.String(), "nothing is asked for a service the generator rejects")
+		})
 	}
 }
 

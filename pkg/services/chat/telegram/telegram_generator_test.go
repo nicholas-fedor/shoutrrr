@@ -114,7 +114,7 @@ func TestGeneratorBuildsURLFromUpdates(t *testing.T) {
 
 	var output bytes.Buffer
 
-	config, err := newTestGenerator([]string{generatorToken, "no"}, &output).Generate(nil, nil, nil)
+	config, err := newTestGenerator([]string{generatorToken, "no"}, &output).Generate(&Service{}, nil, nil)
 
 	require.NoError(t, err, "output:\n%s", output.String())
 	require.NotNil(t, config)
@@ -155,7 +155,7 @@ func TestGeneratorReportsAPIFailures(t *testing.T) {
 
 			var output bytes.Buffer
 
-			_, err := newTestGenerator([]string{generatorToken}, &output).Generate(nil, nil, nil)
+			_, err := newTestGenerator([]string{generatorToken}, &output).Generate(&Service{}, nil, nil)
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.wantStep)
@@ -202,7 +202,7 @@ func TestGeneratorChatSelectionInput(t *testing.T) {
 				Writer: io.Discard,
 			}
 
-			config, err := gen.Generate(nil, nil, nil)
+			config, err := gen.Generate(&Service{}, nil, nil)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.ErrorContains(t, err, "selecting chats")
@@ -228,7 +228,7 @@ func TestGeneratorStopsWithoutToken(t *testing.T) {
 
 	gen := &Generator{Reader: strings.NewReader(""), Writer: io.Discard}
 
-	_, err := gen.Generate(nil, nil, nil)
+	_, err := gen.Generate(&Service{}, nil, nil)
 
 	require.ErrorIs(t, err, prompt.ErrInputClosed)
 	assert.Zero(t, httpmock.GetTotalCallCount())
@@ -254,7 +254,7 @@ func TestGeneratorPropertyKeys(t *testing.T) {
 	} {
 		output.Reset()
 
-		_, err := gen.Generate(nil, props, nil)
+		_, err := gen.Generate(&Service{}, props, nil)
 		require.ErrorIs(t, err, types.ErrInvalidProp, props)
 		assert.Empty(t, output.String(), "nothing is asked before the properties are checked")
 	}
@@ -265,7 +265,7 @@ func TestGeneratorPropertyKeys(t *testing.T) {
 	// Telegram for the bot's details instead of waiting for input.
 	gen = &Generator{Reader: strings.NewReader(""), Writer: io.Discard}
 
-	_, err := gen.Generate(nil, map[string]string{"TOKEN": generatorToken}, nil)
+	_, err := gen.Generate(&Service{}, map[string]string{"TOKEN": generatorToken}, nil)
 	require.Error(t, err)
 	assert.Equal(t, 1, httpmock.GetTotalCallCount())
 }
@@ -279,7 +279,7 @@ func TestGeneratorRejectsArgs(t *testing.T) {
 
 	gen := &Generator{Reader: strings.NewReader(""), Writer: &output}
 
-	_, err := gen.Generate(nil, nil, []string{"extra"})
+	_, err := gen.Generate(&Service{}, nil, []string{"extra"})
 	require.ErrorIs(t, err, types.ErrInvalidArgs)
 	assert.Empty(t, output.String(), "nothing is asked before the arguments are checked")
 }
@@ -309,7 +309,7 @@ func TestGeneratorUsesAPIURL(t *testing.T) {
 	var output bytes.Buffer
 
 	props := map[string]string{"apiurl": "http://localhost:8081"}
-	config, err := newTestGenerator([]string{generatorToken, "no"}, &output).Generate(nil, props, nil)
+	config, err := newTestGenerator([]string{generatorToken, "no"}, &output).Generate(&Service{}, props, nil)
 
 	require.NoError(t, err, "output:\n%s", output.String())
 	assert.Equal(
@@ -320,7 +320,7 @@ func TestGeneratorUsesAPIURL(t *testing.T) {
 
 	calls := httpmock.GetTotalCallCount()
 
-	_, err = newTestGenerator([]string{generatorToken}, &output).Generate(nil, map[string]string{"apiurl": "ftp://x"}, nil)
+	_, err = newTestGenerator([]string{generatorToken}, &output).Generate(&Service{}, map[string]string{"apiurl": "ftp://x"}, nil)
 	require.ErrorIs(t, err, ErrInvalidAPIURL)
 	assert.Equal(t, calls, httpmock.GetTotalCallCount(), "an invalid API URL must fail before any request")
 }
@@ -373,7 +373,7 @@ func TestGeneratorRefusesRedirects(t *testing.T) {
 			var output bytes.Buffer
 
 			_, err := newTestGenerator([]string{generatorToken}, &output).
-				Generate(nil, map[string]string{"apiurl": server.URL}, nil)
+				Generate(&Service{}, map[string]string{"apiurl": server.URL}, nil)
 
 			require.ErrorIs(t, err, httpclient.ErrRedirectRefused, "output:\n%s", output.String())
 			assert.Zero(t, redirected.Load(), "the redirect must not be followed")
@@ -409,7 +409,7 @@ func TestGeneratorSkipTLSVerify(t *testing.T) {
 	var output bytes.Buffer
 
 	props := map[string]string{"apiurl": server.URL, "skiptlsverify": "yes"}
-	config, err := newTestGenerator([]string{generatorToken, "no"}, &output).Generate(nil, props, nil)
+	config, err := newTestGenerator([]string{generatorToken, "no"}, &output).Generate(&Service{}, props, nil)
 
 	require.NoError(t, err, "output:\n%s", output.String())
 	assert.Equal(t,
@@ -417,13 +417,13 @@ func TestGeneratorSkipTLSVerify(t *testing.T) {
 		config.GetURL().String())
 	assert.Contains(t, output.String(), "Skipping TLS certificate verification")
 
-	_, err = newTestGenerator([]string{generatorToken}, &output).Generate(nil, map[string]string{"apiurl": server.URL}, nil)
+	_, err = newTestGenerator([]string{generatorToken}, &output).Generate(&Service{}, map[string]string{"apiurl": server.URL}, nil)
 	require.Error(t, err, "the server's certificate cannot be verified")
 
 	calls := requests.Load()
 
 	_, err = newTestGenerator([]string{generatorToken}, &output).
-		Generate(nil, map[string]string{"apiurl": server.URL, "skiptlsverify": "maybe"}, nil)
+		Generate(&Service{}, map[string]string{"apiurl": server.URL, "skiptlsverify": "maybe"}, nil)
 	require.ErrorIs(t, err, format.ErrInvalidBoolValue)
 	assert.Equal(t, calls, requests.Load(), "an invalid skiptlsverify must fail before any request")
 }
