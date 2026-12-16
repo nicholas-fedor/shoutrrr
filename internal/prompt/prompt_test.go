@@ -385,3 +385,37 @@ func queryWithTimeout(t *testing.T, dialog *Dialog, key string) (string, error) 
 		return "", nil
 	}
 }
+
+// TestKnownArgs verifies that args up to the count the caller reads pass, and
+// that more are rejected with both counts.
+func TestKnownArgs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		wantMsg string
+		args    []string
+		most    int
+	}{
+		{name: "none for none", most: 0},
+		{name: "one for one", args: []string{"a"}, most: 1},
+		{name: "one for none", args: []string{"a"}, most: 0, wantMsg: "invalid generator arguments: 1 given, none read"},
+		{name: "two for one", args: []string{"a", "b"}, most: 1, wantMsg: "invalid generator arguments: 2 given, at most 1 read"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := KnownArgs(tt.args, tt.most)
+			if tt.wantMsg == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, types.ErrInvalidArgs)
+			require.EqualError(t, err, tt.wantMsg)
+		})
+	}
+}

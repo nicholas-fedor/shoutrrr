@@ -42,7 +42,8 @@ var (
 	ErrGenerate = errors.New("generating URL failed")
 )
 
-// Usage wraps an error that cobra returns for arguments or flags in [ErrUsage].
+// Usage wraps an error the command line caused in [ErrUsage], such as one cobra
+// returns for arguments or flags.
 //
 // Parameters:
 //   - err: the error, or nil.

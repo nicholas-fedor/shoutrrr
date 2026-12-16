@@ -434,7 +434,14 @@ func TestGenerator_Generate(t *testing.T) {
 			props:     map[string]string{"provider": "gmail"},
 			args:      []string{},
 			errMsg:    "credentials file",
-			wantErrIs: []error{ErrCredentialsFileRequired},
+			wantErrIs: []error{types.ErrInvalidArgs, ErrCredentialsFileRequired},
+		},
+		{
+			name:      "no provider with two files",
+			props:     map[string]string{},
+			args:      []string{"a.json", "b.json"},
+			errMsg:    "2 given, at most 1 read",
+			wantErrIs: []error{types.ErrInvalidArgs},
 		},
 		{
 			name:   "no provider with file arg",

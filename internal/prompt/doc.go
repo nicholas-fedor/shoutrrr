@@ -6,6 +6,6 @@
 // without asking. Once the input ends, the dialog stops asking, and each
 // question without an answer returns why.
 //
-// [KnownProps] checks a generator's props against the keys it reads before the
-// dialog starts.
+// Before the dialog starts, [KnownProps] checks a generator's props against the
+// keys it reads. [KnownArgs] checks its args against how many it reads.
 package prompt

@@ -235,3 +235,24 @@ func KnownProps(props map[string]string, keys ...string) (map[string]string, err
 
 	return known, nil
 }
+
+// KnownArgs checks that no more args were given than the caller reads.
+//
+// Parameters:
+//   - args: the args as given, which may be nil.
+//   - most: how many args the caller reads.
+//
+// Returns:
+//   - error: nil when the args fit, else an error wrapping
+//     [types.ErrInvalidArgs] that gives both counts.
+func KnownArgs(args []string, most int) error {
+	if len(args) <= most {
+		return nil
+	}
+
+	if most == 0 {
+		return fmt.Errorf("%w: %d given, none read", types.ErrInvalidArgs, len(args))
+	}
+
+	return fmt.Errorf("%w: %d given, at most %d read", types.ErrInvalidArgs, len(args), most)
+}

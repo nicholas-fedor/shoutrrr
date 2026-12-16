@@ -606,6 +606,21 @@ func TestGenerator_GenerateRejectedProp(t *testing.T) {
 	}
 }
 
+// TestGenerator_GenerateRejectsArgs verifies that the generator, which reads
+// no arguments, rejects one with types.ErrInvalidArgs before it asks anything.
+func TestGenerator_GenerateRejectsArgs(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	service := &configService[answerConfig]{Config: &answerConfig{}}
+	g := &Generator{Input: strings.NewReader(""), Output: &out}
+
+	_, err := g.Generate(service, nil, []string{"extra"})
+	require.ErrorIs(t, err, types.ErrInvalidArgs)
+	assert.Empty(t, out.String(), "nothing is asked before the arguments are checked")
+}
+
 // TestGenerator_GenerateSkipsDeprecated verifies that the generator asks only
 // for the field that replaces a deprecated one.
 func TestGenerator_GenerateSkipsDeprecated(t *testing.T) {

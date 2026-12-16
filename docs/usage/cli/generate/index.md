@@ -25,7 +25,7 @@ shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 
 - The URL alone goes to stdout. The prompts and progress go to stderr.
 - A missing or unknown service or generator fails before any prompt with an error that lists the available ones.
-- A property the generator does not read fails before any prompt with exit code `64`. So do two properties that name the same setting, and a value the generator cannot use for a setting it does not ask about.
+- A property the generator does not read fails before any prompt with exit code `64`. So do two properties that name the same setting. So does a value the generator cannot use for a setting it does not ask about. So does a generator argument that is missing or that the generator does not read.
 - A property that answers a question is checked like a typed answer. An invalid one is reported and the question is asked again.
 - Pressing Ctrl-C at a prompt ends the command with exit code `130`.
 - See the [CLI overview](../index.md#exit_codes) for the other exit codes.
@@ -41,6 +41,7 @@ The default generator that dynamically prompts for service configuration fields.
 - Takes a field's default for a blank answer and asks again when a required field is left blank. When input ends, an optional field takes its default. A required field without a value then fails the generation.
 - Integrates with `-p` properties to skip prompts for prefilled fields. A property names its field by one of the field's URL query keys or by the field's name, in any case. A property answers its field even when empty. The generator reports a property whose value is invalid and prompts for the field instead.
 - Fails before asking anything when a property names no field, or when two properties name the same field.
+- Reads no arguments. Any argument fails before anything is asked.
 
 !!! Example
     ```bash
@@ -62,6 +63,7 @@ Specialized generator for OAuth2 authentication in SMTP services.
 - Falls back to the access token as the password when the provider returns no refresh token, and warns that the URL stops working when that token expires.
 - Configures Gmail-specific defaults (port 587, STARTTLS, sender email as `FromAddress` and `ToAddresses`).
 - Reads one property, `provider`, in any case. Its value `gmail`, also in any case, selects Google. Any other value or property fails before anything is asked.
+- Reads at most one argument, the credentials or settings file. The `gmail` provider fails without it before anything is asked.
 
 !!! Example
     ```bash
@@ -77,6 +79,7 @@ Interactive generator tailored for Telegram bot and chat configuration.
 - Supports dynamic chat addition via user interaction.
 - Generates URL with token and selected chat IDs.
 - Reads the properties `token`, `apiurl`, and `skiptlsverify`, in any case. Any other property fails before anything is asked. So does an `apiurl` that is not an http or https URL, or a `skiptlsverify` that is not a boolean.
+- Reads no arguments. Any argument fails before anything is asked.
 
 !!! Example
     ```bash
