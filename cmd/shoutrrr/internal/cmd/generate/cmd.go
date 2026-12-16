@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -81,8 +82,13 @@ func NewCommand(lookupEnv options.LookupEnv) *cobra.Command {
 		flagService: func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
 			return router.SupportedSchemas(), cobra.ShellCompDirectiveNoFileComp
 		},
-		flagGenerator: func(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			return generators.ListGenerators(), cobra.ShellCompDirectiveNoFileComp
+		flagGenerator: func(command *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+			// An argument names the service when its flag does not.
+			if _, err := options.ApplyArgs(command.Flags(), args, positionalFlags...); err != nil {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+
+			return generatorsFor(opts.service), cobra.ShellCompDirectiveNoFileComp
 		},
 	}
 
@@ -95,10 +101,11 @@ progress go to stderr, which leaves the URL on its own for a script to capture.
 
 A service with its own generator, such as telegram, uses it unless --generator
 names another. Settings given with --property are used without asking. An
-invalid one is asked for again. A property the generator does not read is an
-error. So is a value it cannot use for a setting it does not ask about. So is a
-missing or extra generator argument. The basic generator takes a setting's URL
-query key or field name in any case.
+invalid one is asked for again. A generator that does not build URLs for the
+service is an error. So is a property the generator does not read, or a value it
+cannot use for a setting it does not ask about. So is a missing or extra
+generator argument. The basic generator takes a setting's URL query key or field
+name in any case.
 
 Secrets in the printed URL are masked unless --show-sensitive is given. Any flag
 not given on the command line is read from its SHOUTRRR_ environment variable.`,
@@ -112,15 +119,21 @@ not given on the command line is read from its SHOUTRRR_ environment variable.`,
   shoutrrr generate smtp oauth2 credentials.json`,
 		Args: cobra.ArbitraryArgs,
 		ValidArgsFunction: func(command *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
-			slots := options.UnsetFlags(command.Flags(), positionalFlags...)
+			flags := command.Flags()
+
+			generatorArgs, err := options.ApplyArgs(flags, args, positionalFlags...)
+			if err != nil {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+
+			// The arguments are applied, so the next flag they fill comes next.
+			if slots := options.UnsetFlags(flags, positionalFlags...); len(slots) > 0 {
+				return completions[slots[0]](command, nil, toComplete)
+			}
 
 			// The arguments after the generator are the generator's own, such as
 			// a provider's settings file.
-			if len(args) >= len(slots) {
-				return nil, cobra.ShellCompDirectiveDefault
-			}
-
-			return completions[slots[len(args)]](command, args, toComplete)
+			return nil, generatorArgsDirective(opts.service, opts.generator, len(generatorArgs))
 		},
 		RunE: func(command *cobra.Command, args []string) error {
 			flags := command.Flags()
@@ -167,8 +180,8 @@ not given on the command line is read from its SHOUTRRR_ environment variable.`,
 //
 // Returns:
 //   - error: an [options.ErrUsage] error for a missing or unknown service, an
-//     unknown generator, a malformed property, or a property or argument the
-//     generator rejects.
+//     unknown generator, a malformed property, or a service, property, or
+//     argument the generator rejects.
 //     It is an [options.ErrGenerate] error when the generator fails. It is the
 //     context's error when the context ended.
 func run(ctx context.Context, std streams, opts *settings, generatorArgs []string) error {
@@ -211,8 +224,11 @@ func run(ctx context.Context, std streams, opts *settings, generatorArgs []strin
 	case result = <-done:
 	}
 
-	// A property or argument the generator rejects is input the user got wrong.
-	if errors.Is(result.err, types.ErrInvalidProp) || errors.Is(result.err, types.ErrInvalidArgs) {
+	// A service, property, or argument the generator rejects is input the user
+	// got wrong.
+	if errors.Is(result.err, types.ErrUnsupportedService) ||
+		errors.Is(result.err, types.ErrInvalidProp) ||
+		errors.Is(result.err, types.ErrInvalidArgs) {
 		return options.Usage(result.err)
 	}
 
@@ -263,6 +279,56 @@ func chooseGenerator(std streams, opts *settings) (string, types.Generator, erro
 	}
 
 	return name, generator, nil
+}
+
+// generatorsFor lists the generators that can build a config for a service.
+//
+// Parameters:
+//   - scheme: the service's scheme, or text that names no service.
+//
+// Returns:
+//   - []string: the generators that support the service, sorted. Every
+//     generator when the scheme names no service.
+func generatorsFor(scheme string) []string {
+	names := generators.ListGenerators()
+
+	service, err := (&router.ServiceRouter{}).NewService(scheme)
+	if err != nil {
+		return names
+	}
+
+	return slices.DeleteFunc(names, func(name string) bool {
+		generator, err := generators.NewGenerator(name)
+
+		return err != nil || !generator.Supports(service)
+	})
+}
+
+// generatorArgsDirective tells the shell whether to offer file names for the
+// next generator argument. It offers them while the generator still reads more
+// arguments, such as the OAuth2 generator's settings file. It offers none when
+// the generator does not build URLs for the service.
+//
+// Parameters:
+//   - scheme: the service's scheme.
+//   - name: the generator's name.
+//   - given: how many of the generator's arguments are given.
+//
+// Returns:
+//   - cobra.ShellCompDirective: the default directive, which offers file names,
+//     or one that offers none.
+func generatorArgsDirective(scheme, name string, given int) cobra.ShellCompDirective {
+	service, err := (&router.ServiceRouter{}).NewService(scheme)
+	if err != nil {
+		return cobra.ShellCompDirectiveNoFileComp
+	}
+
+	generator, err := generators.NewGenerator(name)
+	if err != nil || !generator.Supports(service) || given >= generator.MaxArgs() {
+		return cobra.ShellCompDirectiveNoFileComp
+	}
+
+	return cobra.ShellCompDirectiveDefault
 }
 
 // parseProperties reads key=value pairs into a map.

@@ -30,3 +30,8 @@ var ErrInvalidProp = errors.New("invalid property")
 // An argument the generator needs is missing, or more were given than it reads.
 // A named file that cannot be read is a generation failure instead.
 var ErrInvalidArgs = errors.New("invalid generator arguments")
+
+// ErrUnsupportedService indicates a service that a generator cannot build a
+// config for. The OAuth2 generator builds SMTP configs only, so it rejects a
+// Discord service.
+var ErrUnsupportedService = errors.New("service not supported by the generator")

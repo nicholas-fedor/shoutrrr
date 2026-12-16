@@ -6,7 +6,8 @@ type Generator interface {
 	// with the user.
 	//
 	// Parameters:
-	//   - service: the service to configure. Some generators ignore it.
+	//   - service: the service to configure. A generator built for one service
+	//     rejects any other.
 	//   - props: settings from the user by name, matched in any case. Their
 	//     meaning depends on the generator.
 	//   - args: extra arguments. Their meaning depends on the generator.
@@ -14,6 +15,7 @@ type Generator interface {
 	// Returns:
 	//   - ServiceConfig: the generated configuration.
 	//   - error: the generation failure, or nil on success. A rejected prop
-	//     wraps [ErrInvalidProp]. Rejected args wrap [ErrInvalidArgs].
+	//     wraps [ErrInvalidProp]. Rejected args wrap [ErrInvalidArgs]. A
+	//     service the generator cannot configure wraps [ErrUnsupportedService].
 	Generate(service Service, props map[string]string, args []string) (ServiceConfig, error)
 }

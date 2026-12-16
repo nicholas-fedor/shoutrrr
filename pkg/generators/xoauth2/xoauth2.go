@@ -145,6 +145,7 @@ var (
 // OAuth2 settings, and without one the settings are asked for interactively.
 //
 // Parameters:
+//   - service: an SMTP service, the only service the generator configures.
 //   - props: the provider property, keyed in any case. Its value, gmail in any
 //     case, selects Google. Without one, the generic flow runs.
 //   - args: at most one argument, the credentials or settings file. The gmail
@@ -152,19 +153,25 @@ var (
 //
 // Returns:
 //   - types.ServiceConfig: the SMTP configuration.
-//   - error: before anything is asked, an error wrapping [types.ErrInvalidProp]
-//     for a property other than provider or one given in two spellings. It
-//     also wraps [format.ErrInvalidEnumValue] for a provider other than gmail.
+//   - error: before anything is asked, an error wrapping
+//     [types.ErrUnsupportedService] for a service other than SMTP, or one
+//     wrapping [types.ErrInvalidProp] for a property other than provider or one
+//     given in two spellings. It also wraps [format.ErrInvalidEnumValue] for a
+//     provider other than gmail.
 //     An error wrapping [types.ErrInvalidArgs] for more than one argument. The
 //     gmail provider without an argument gives one that also wraps
 //     [ErrCredentialsFileRequired]. Otherwise a file error wrapping
 //     [ErrReadFileFailed] or [ErrUnmarshalFailed], or an input, authorization,
 //     or token exchange error.
 func (g *Generator) Generate(
-	_ types.Service,
+	service types.Service,
 	props map[string]string,
 	args []string,
 ) (types.ServiceConfig, error) {
+	if !g.Supports(service) {
+		return nil, fmt.Errorf("%w: it configures smtp only", types.ErrUnsupportedService)
+	}
+
 	input := g.Input
 	if input == nil {
 		input = os.Stdin
@@ -190,7 +197,7 @@ func (g *Generator) Generate(
 			types.ErrInvalidProp, format.ErrInvalidEnumValue, propProvider, provider, providerGmail)
 	}
 
-	if err := prompt.KnownArgs(args, 1); err != nil {
+	if err := prompt.KnownArgs(args, g.MaxArgs()); err != nil {
 		return nil, err
 	}
 
@@ -212,6 +219,29 @@ func (g *Generator) Generate(
 	}
 
 	return oauth2Generator(ctx, lines, output)
+}
+
+// MaxArgs returns the most arguments [Generator.Generate] reads, which is one.
+// That argument is the credentials or settings file.
+//
+// Returns:
+//   - int: the most arguments.
+func (g *Generator) MaxArgs() int {
+	return 1
+}
+
+// Supports reports whether the generator can build a config for the service.
+// It builds SMTP configs only.
+//
+// Parameters:
+//   - service: the service to check.
+//
+// Returns:
+//   - bool: true for an SMTP service.
+func (g *Generator) Supports(service types.Service) bool {
+	_, ok := service.(*smtp.Service)
+
+	return ok
 }
 
 // stop ends the generation's use of the reader. A read that is still pending

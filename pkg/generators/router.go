@@ -23,6 +23,26 @@ type generatorConfig struct {
 	output io.Writer
 }
 
+// Generator is a listed generator. Beyond building a config, it reports which
+// services it supports and how many arguments it reads.
+type Generator interface {
+	types.Generator
+	// Supports reports whether the generator can build a config for the
+	// service.
+	//
+	// Parameters:
+	//   - service: the service to check.
+	//
+	// Returns:
+	//   - bool: true when the generator can configure the service.
+	Supports(service types.Service) bool
+	// MaxArgs returns the most arguments the generator reads.
+	//
+	// Returns:
+	//   - int: the most arguments.
+	MaxArgs() int
+}
+
 // GeneratorOption configures how a generator is created.
 type GeneratorOption func(*generatorConfig)
 
@@ -32,20 +52,20 @@ var ErrUnknownGenerator = errors.New("unknown generator")
 // generatorMap is a registry that maps generator type names to their
 // factory functions. It is used by NewGenerator to create instances of
 // specific generator implementations based on the requested type.
-var generatorMap = map[string]func(config generatorConfig) types.Generator{
-	"basic": func(config generatorConfig) types.Generator {
+var generatorMap = map[string]func(config generatorConfig) Generator{
+	"basic": func(config generatorConfig) Generator {
 		return &basic.Generator{
 			Input:  config.input,
 			Output: config.output,
 		}
 	},
-	"oauth2": func(config generatorConfig) types.Generator {
+	"oauth2": func(config generatorConfig) Generator {
 		return &xoauth2.Generator{
 			Input:  config.input,
 			Output: config.output,
 		}
 	},
-	"telegram": func(config generatorConfig) types.Generator {
+	"telegram": func(config generatorConfig) Generator {
 		return &telegram.Generator{
 			Reader: config.input,
 			Writer: config.output,
@@ -68,9 +88,9 @@ func ListGenerators() []string {
 //   - opts: options such as [WithInput] and [WithOutput].
 //
 // Returns:
-//   - types.Generator: the generator.
+//   - Generator: the generator.
 //   - error: [ErrUnknownGenerator] for a name no generator has.
-func NewGenerator(identifier string, opts ...GeneratorOption) (types.Generator, error) {
+func NewGenerator(identifier string, opts ...GeneratorOption) (Generator, error) {
 	config := generatorConfig{
 		input:  nil,
 		output: nil,
