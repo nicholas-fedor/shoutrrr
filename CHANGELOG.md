@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update alpine:3.25.1 docker digest to deacde4 by @renovate[bot] in [#2540](https://github.com/nicholas-fedor/shoutrrr/pull/2540)
 - Update dependency pyparsing to v3.3.4 by @renovate[bot] in [#2535](https://github.com/nicholas-fedor/shoutrrr/pull/2535)
 - Update alpine docker tag to v3.25.1 by @renovate[bot] in [#2534](https://github.com/nicholas-fedor/shoutrrr/pull/2534)
 - Update module golang.org/x/crypto to v0.62.0 by @renovate[bot] in [#2531](https://github.com/nicholas-fedor/shoutrrr/pull/2531)
