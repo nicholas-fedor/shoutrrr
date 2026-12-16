@@ -233,6 +233,33 @@ func TestGeneratorStopsWithoutToken(t *testing.T) {
 	assert.Zero(t, httpmock.GetTotalCallCount())
 }
 
+// TestGeneratorPropertyKeys verifies that a property the generator does not
+// read fails before any question or request. The properties it reads match in
+// any case.
+//
+//nolint:paralleltest // httpmock replaces the shared http.DefaultTransport.
+func TestGeneratorPropertyKeys(t *testing.T) {
+	activateTelegramMock(t)
+	httpmock.RegisterNoResponder(httpmock.NewErrorResponder(errUnexpectedRequest))
+
+	var output bytes.Buffer
+
+	gen := &Generator{Reader: strings.NewReader(""), Writer: &output}
+
+	_, err := gen.Generate(nil, map[string]string{"token": generatorToken, "apiurll": "x"}, nil)
+	require.ErrorIs(t, err, format.ErrInvalidConfigKey)
+	assert.Empty(t, output.String(), "nothing is asked before the properties are checked")
+	assert.Zero(t, httpmock.GetTotalCallCount())
+
+	// A token given as TOKEN answers the token question, so the generator asks
+	// Telegram for the bot's details instead of waiting for input.
+	gen = &Generator{Reader: strings.NewReader(""), Writer: io.Discard}
+
+	_, err = gen.Generate(nil, map[string]string{"TOKEN": generatorToken}, nil)
+	require.Error(t, err)
+	assert.Equal(t, 1, httpmock.GetTotalCallCount())
+}
+
 // TestGeneratorUsesAPIURL verifies that an apiurl property sends the
 // generator's requests to that Bot API server and stores it in the generated
 // URL, and that an invalid one fails before any request.

@@ -114,6 +114,8 @@ func TestGenerateUsage(t *testing.T) {
 		{name: "property given twice", args: []string{"discord", "-p", "a=1", "-p", "a=2"}, wantErr: `property "a" is given more than once`},
 		{name: "property naming no field", args: []string{"discord", "-p", "nope=1"}, wantErr: `not a valid config key: "nope"`},
 		{name: "properties naming one field", args: []string{"discord", "-p", "token=1", "-p", "Token=2"}, wantErr: "config setting given under more than one key"},
+		{name: "property oauth2 does not read", args: []string{"smtp", "oauth2", "-p", "nope=1"}, wantErr: `not a valid config key: "nope" (available: provider)`},
+		{name: "property telegram does not read", args: []string{"telegram", "-p", "nope=1"}, wantErr: `not a valid config key: "nope" (available: apiurl, skiptlsverify, token)`},
 	}
 
 	for _, tc := range tests {

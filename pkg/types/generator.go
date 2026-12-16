@@ -7,8 +7,11 @@ type Generator interface {
 	//
 	// Parameters:
 	//   - service: the service to configure. Some generators ignore it.
-	//   - props: settings from the user by name. Their meaning depends on the
-	//     generator.
+	//   - props: settings from the user by name, matched in any case. Their
+	//     meaning depends on the generator. Before asking anything, the generator
+	//     rejects a prop it does not read with the format package's
+	//     ErrInvalidConfigKey and one given in two spellings with
+	//     ErrConflictingKeys.
 	//   - args: extra arguments. Their meaning depends on the generator.
 	//
 	// Returns:

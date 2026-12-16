@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/mattn/go-colorable"
 
@@ -190,4 +193,43 @@ func ScanError(scanner *bufio.Scanner) error {
 	}
 
 	return ErrInputClosed
+}
+
+// KnownProps returns the props keyed in lower case, after checking that each one
+// names a key the caller reads. Keys match in any case, as service URL keys do.
+//
+// Parameters:
+//   - props: the props as given, which may be nil.
+//   - keys: the lower-case keys the caller reads.
+//
+// Returns:
+//   - map[string]string: the props by lower-case key.
+//   - error: an error wrapping [format.ErrInvalidConfigKey] that names a prop the
+//     caller does not read and lists the keys, or [format.ErrConflictingKeys]
+//     that names both spellings of one key.
+func KnownProps(props map[string]string, keys ...string) (map[string]string, error) {
+	// given holds each prop's key as the user spelled it, by its lower-case key.
+	given := make(map[string]string, len(props))
+
+	// The keys are sorted, so the error names the same props on every run.
+	for _, key := range slices.Sorted(maps.Keys(props)) {
+		lower := strings.ToLower(key)
+		if !slices.Contains(keys, lower) {
+			return nil, fmt.Errorf("%w: %q (available: %s)",
+				format.ErrInvalidConfigKey, key, strings.Join(slices.Sorted(slices.Values(keys)), ", "))
+		}
+
+		if first, repeated := given[lower]; repeated {
+			return nil, fmt.Errorf("%w: %q and %q", format.ErrConflictingKeys, first, key)
+		}
+
+		given[lower] = key
+	}
+
+	known := make(map[string]string, len(given))
+	for lower, key := range given {
+		known[lower] = props[key]
+	}
+
+	return known, nil
 }
