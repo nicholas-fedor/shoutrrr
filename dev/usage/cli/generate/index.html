@@ -3111,7 +3111,8 @@ The finished URL is printed to stdout on its own, where a script can capture it.
 <ul>
 <li>The URL alone goes to stdout. The prompts and progress go to stderr.</li>
 <li>A missing or unknown service or generator fails before any prompt with an error that lists the available ones.</li>
-<li>A property the generator does not read, or two properties that name the same setting, fail before any prompt with exit code <code>64</code>.</li>
+<li>A property the generator does not read fails before any prompt with exit code <code>64</code>. So do two properties that name the same setting, and a value the generator cannot use for a setting it does not ask about.</li>
+<li>A property that answers a question is checked like a typed answer. An invalid one is reported and the question is asked again.</li>
 <li>Pressing Ctrl-C at a prompt ends the command with exit code <code>130</code>.</li>
 <li>See the <a href="../#exit_codes">CLI overview</a> for the other exit codes.</li>
 </ul>
@@ -3143,7 +3144,7 @@ The finished URL is printed to stdout on its own, where a script can capture it.
 <li>Requests offline access with the consent prompt from Google with the <code>gmail</code> provider, which lets Google return a refresh token.</li>
 <li>Falls back to the access token as the password when the provider returns no refresh token, and warns that the URL stops working when that token expires.</li>
 <li>Configures Gmail-specific defaults (port 587, STARTTLS, sender email as <code>FromAddress</code> and <code>ToAddresses</code>).</li>
-<li>Reads one property, <code>provider</code>, in any case. Any other property fails before anything is asked.</li>
+<li>Reads one property, <code>provider</code>, in any case. Its value <code>gmail</code>, also in any case, selects Google. Any other value or property fails before anything is asked.</li>
 </ul>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
@@ -3157,7 +3158,7 @@ The finished URL is printed to stdout on its own, where a script can capture it.
 <li>Listens for real-time messages to collect chat IDs (PMs, groups, channels).</li>
 <li>Supports dynamic chat addition via user interaction.</li>
 <li>Generates URL with token and selected chat IDs.</li>
-<li>Reads the properties <code>token</code>, <code>apiurl</code>, and <code>skiptlsverify</code>, in any case. Any other property fails before anything is asked.</li>
+<li>Reads the properties <code>token</code>, <code>apiurl</code>, and <code>skiptlsverify</code>, in any case. Any other property fails before anything is asked. So does an <code>apiurl</code> that is not an http or https URL, or a <code>skiptlsverify</code> that is not a boolean.</li>
 </ul>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
@@ -3289,7 +3290,7 @@ Enter sender e-mail: user@example.com
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 05:57:08 UTC"><span class="timeago" datetime="2026-12-16T05:57:08+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 05:57:08 UTC">2026-12-16</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 08:26:51 UTC"><span class="timeago" datetime="2026-12-16T08:26:51+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 08:26:51 UTC">2026-12-16</span>
   </span>
 
     
