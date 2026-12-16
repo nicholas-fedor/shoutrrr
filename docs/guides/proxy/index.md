@@ -133,10 +133,6 @@ func main() {
     shoutrrr send --url "discord://TOKEN@WEBHOOK_ID" --message "Hello via proxy!"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 ### Using Custom HTTP Client in Go (Per-Sender / SSRF Control)
 
 !!! Example

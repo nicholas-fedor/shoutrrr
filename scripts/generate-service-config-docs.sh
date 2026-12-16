@@ -20,9 +20,9 @@ function generate_docs() {
   # Create the service's documentation directory if it doesn't exist, ensuring the output path is ready.
   mkdir -p "$DOCSPATH"
   # Run the shoutrrr CLI's 'docs' command to generate Markdown documentation for the service.
-  # The command uses 'go run' to execute the main package in ./shoutrrr, passing the service name and Markdown format flag.
+  # The command uses 'go run' to execute the main package in ./cmd/shoutrrr, passing the service name and Markdown format flag.
   # Output is redirected to config.md in the service's docs directory.
-  if go run "$(dirname "$(dirname "$0")")/shoutrrr" docs -f markdown "$SERVICE" > "$DOCSPATH"/config.md; then
+  if go run "$(dirname "$(dirname "$0")")/cmd/shoutrrr" docs -f markdown "$SERVICE" > "$DOCSPATH"/config.md; then
     # Print success message if the documentation was generated successfully.
     echo -e "Done!"
   fi

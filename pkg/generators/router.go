@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/generators/basic"
@@ -15,7 +17,10 @@ import (
 
 // generatorConfig holds configuration options for generator creation.
 type generatorConfig struct {
+	// input is the reader the generator reads answers from, or nil for os.Stdin.
 	input io.Reader
+	// output is the writer the generator writes prompts to, or nil for os.Stdout.
+	output io.Writer
 }
 
 // GeneratorOption configures how a generator is created.
@@ -31,42 +36,44 @@ var generatorMap = map[string]func(config generatorConfig) types.Generator{
 	"basic": func(config generatorConfig) types.Generator {
 		return &basic.Generator{
 			Input:  config.input,
-			Output: nil,
+			Output: config.output,
 		}
 	},
 	"oauth2": func(config generatorConfig) types.Generator {
 		return &xoauth2.Generator{
 			Input:  config.input,
-			Output: nil,
+			Output: config.output,
 		}
 	},
 	"telegram": func(config generatorConfig) types.Generator {
 		return &telegram.Generator{
 			Reader: config.input,
-			Writer: nil,
+			Writer: config.output,
 		}
 	},
 }
 
-// ListGenerators lists all available generators.
+// ListGenerators lists the names of all available generators.
+//
+// Returns:
+//   - []string: the generator names, sorted.
 func ListGenerators() []string {
-	generators := make([]string, len(generatorMap))
-
-	i := 0
-
-	for key := range generatorMap {
-		generators[i] = key
-		i++
-	}
-
-	return generators
+	return slices.Sorted(maps.Keys(generatorMap))
 }
 
-// NewGenerator creates an instance of the generator that corresponds to the provided identifier.
-// Optional GeneratorOption parameters can be used to configure the generator (e.g., WithInput).
+// NewGenerator creates the generator with the given name.
+//
+// Parameters:
+//   - identifier: the generator name, in any case, such as basic or oauth2.
+//   - opts: options such as [WithInput] and [WithOutput].
+//
+// Returns:
+//   - types.Generator: the generator.
+//   - error: [ErrUnknownGenerator] for a name no generator has.
 func NewGenerator(identifier string, opts ...GeneratorOption) (types.Generator, error) {
 	config := generatorConfig{
-		input: nil,
+		input:  nil,
+		output: nil,
 	}
 	for _, opt := range opts {
 		opt(&config)
@@ -80,11 +87,30 @@ func NewGenerator(identifier string, opts ...GeneratorOption) (types.Generator, 
 	return generatorFactory(config), nil
 }
 
-// WithInput sets the input reader for generators that support it.
-// This is useful for dependency injection in tests or for providing
-// input from sources other than os.Stdin.
+// WithInput sets the reader a generator reads its answers from, in place of
+// os.Stdin.
+//
+// Parameters:
+//   - reader: the answers.
+//
+// Returns:
+//   - GeneratorOption: the option for [NewGenerator].
 func WithInput(reader io.Reader) GeneratorOption {
 	return func(c *generatorConfig) {
 		c.input = reader
+	}
+}
+
+// WithOutput sets the writer a generator writes its prompts and messages to, in
+// place of os.Stdout.
+//
+// Parameters:
+//   - writer: receives the prompts and messages.
+//
+// Returns:
+//   - GeneratorOption: the option for [NewGenerator].
+func WithOutput(writer io.Writer) GeneratorOption {
+	return func(c *generatorConfig) {
+		c.output = writer
 	}
 }

@@ -53,10 +53,6 @@ Send a simple notification using your Notifiarr API key:
     shoutrrr send --url "notifiarr://API_KEY" --message "Hello from Shoutrrr!"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 ### Notification with Discord Channel
 
 Send a notification that will be forwarded to a specific Discord channel:
@@ -64,10 +60,6 @@ Send a notification that will be forwarded to a specific Discord channel:
 !!! example
     ```bash title="Send to Discord Channel"
     shoutrrr send --url "notifiarr://API_KEY?channel=CHANNEL_ID" --message "Alert: System status changed"
-    ```
-
-    ```text title="Expected Output"
-    Notification sent
     ```
 
 ### Notification with Thumbnail and Color
@@ -79,10 +71,6 @@ Send a notification with custom thumbnail and color:
     shoutrrr send --url "notifiarr://API_KEY?channel=CHANNEL_ID&thumbnail=https://example.com/alert.png&color=FF0000" --title "Critical Alert" --message "Server is down!"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 ### Notification with Image
 
 Send a notification with a custom image:
@@ -90,10 +78,6 @@ Send a notification with a custom image:
 !!! example
     ```bash title="Send Notification with Image"
     shoutrrr send --url "notifiarr://API_KEY?channel=CHANNEL_ID&image=https://example.com/chart.png" --title "Sales Report" --message "Monthly sales chart attached"
-    ```
-
-    ```text title="Expected Output"
-    Notification sent
     ```
 
 ### Notification with Thumbnail and Image
@@ -105,10 +89,6 @@ Send a notification with both thumbnail and image:
     shoutrrr send --url "notifiarr://API_KEY?channel=CHANNEL_ID&thumbnail=https://example.com/icon.png&image=https://example.com/full-image.png" --title "Product Update" --message "New product launch details"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 ### Notification with User Mentions
 
 Send a notification that mentions specific Discord users (parsed from message content). Both standard mentions `<@123>` and nickname mentions `<@!456>` are supported. **Note:** Only the first user mention and first role mention in the message will be used for pinging.
@@ -116,10 +96,6 @@ Send a notification that mentions specific Discord users (parsed from message co
 !!! example
     ```bash title="Send Notification with User Mentions"
     shoutrrr send --url "notifiarr://API_KEY?channel=CHANNEL_ID" --message "Hey <@123456789> and <@!987654321>, the deployment is complete!"
-    ```
-
-    ```text title="Expected Output"
-    Notification sent
     ```
 
 ### Notification with Custom App Name
@@ -131,10 +107,6 @@ Send a notification with a custom app name:
     shoutrrr send --url "notifiarr://API_KEY?name=MyApp" --message "Hello from MyApp!"
     ```
 
-    ```text title="Expected Output"
-    Notification sent
-    ```
-
 ### Notification with Title
 
 Send a notification with a custom title (appears in Discord embed):
@@ -142,10 +114,6 @@ Send a notification with a custom title (appears in Discord embed):
 !!! example
     ```bash title="Send Notification with Title"
     shoutrrr send --url "notifiarr://API_KEY?channel=CHANNEL_ID" --title "System Alert" --message "Disk space running low on server"
-    ```
-
-    ```text title="Expected Output"
-    Notification sent
     ```
 
 ## API Documentation Reference

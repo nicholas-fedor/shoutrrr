@@ -21,12 +21,12 @@ tasks:
     # Go settings that a build needs are set on the command, where an exported
     # variable cannot override them as it would a task env entry.
     cmds:
-      - CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/shoutrrr ./shoutrrr
+      - CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/shoutrrr ./cmd/shoutrrr
 
   install:
     desc: "Install the CLI to $GOBIN (or $GOPATH/bin)"
     cmds:
-      - CGO_ENABLED=0 go install -trimpath -ldflags "-s -w" ./shoutrrr
+      - CGO_ENABLED=0 go install -trimpath -ldflags "-s -w" ./cmd/shoutrrr
 
   uninstall:
     desc: "Remove the CLI from $GOBIN (or $GOPATH/bin)"
@@ -44,7 +44,7 @@ tasks:
   run:
     desc: "Run the CLI, passing arguments after --, such as: task run -- verify --url logger://"
     cmds:
-      - go run ./shoutrrr {{.CLI_ARGS}}
+      - go run ./cmd/shoutrrr {{.CLI_ARGS}}
 
   fmt:
     desc: "Format code with golangci-lint fmt and order struct fields with betteralign"

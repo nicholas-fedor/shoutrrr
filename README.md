@@ -64,7 +64,7 @@ Visit the project's [GitHub Page](https://shoutrrr.nickfedor.com) for full docum
 ### From Source
 
 ```bash
-go install github.com/nicholas-fedor/shoutrrr/shoutrrr@latest
+go install github.com/nicholas-fedor/shoutrrr/cmd/shoutrrr@latest
 ```
 
 ### Binaries

@@ -2,7 +2,8 @@
 
 ## Overview
 
-The `generate` command creates a notification service URL by guiding the user through an interactive process or using provided properties. If no service is specified, the command displays the list of supported services and exits.
+The `generate` command builds a service URL by asking for each setting the service needs, or by taking the settings from properties.
+The finished URL is printed to stdout on its own, where a script can capture it.
 
 ## Usage
 
@@ -10,15 +11,23 @@ The `generate` command creates a notification service URL by guiding the user th
 shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 ```
 
-| Flag                         | Description                                                                                                                                                                                   |
-|------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `-g, --generator string`     | Specifies the generator to use (e.g., `basic`, `oauth2`, `telegram`). Defaults to a service-specific generator if available, or `basic` otherwise.                                            |
-| `-p, --property stringArray` | Provides configuration properties in `key=value` format (e.g., `token=abc123`). Multiple properties can be specified by repeating the flag. One without a key or `=` is reported and ignored. |
-| `-s, --service string`       | Specifies the notification service to generate a URL for (e.g., `discord`, `smtp`, `telegram`). Can also be provided as a positional argument.                                                |
-| `-x, --show-sensitive`       | Displays sensitive data (e.g., tokens, passwords) in the generated URL. By default, sensitive fields are masked with `REDACTED` for security.                                                 |
+| Flag                         | Description                                                                                                                                                                                              |
+|------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `-g, --generator string`     | Specifies the generator to use (e.g., `basic`, `oauth2`, `telegram`). Defaults to a service-specific generator if available, or `basic` otherwise.                                                       |
+| `-p, --property stringArray` | Provides configuration properties in `key=value` format (e.g., `token=abc123`). Multiple properties can be specified by repeating the flag. One without a key or `=`, or a key given twice, is an error. |
+| `-s, --service string`       | Specifies the notification service to generate a URL for (e.g., `discord`, `smtp`, `telegram`). Can also be provided as a positional argument.                                                           |
+| `-x, --show-sensitive`       | Displays sensitive data (e.g., tokens, passwords) in the generated URL. By default, sensitive fields are masked with `REDACTED` for security.                                                            |
 
 !!! Note
-    Positional arguments fill the `SERVICE` and then the `GENERATOR`, skipping any of them already given with `-s` or `-g`, so `generate smtp oauth2` and `generate -s smtp oauth2` both select the `oauth2` generator. Any remaining arguments are passed to the generator, such as the credentials file for `oauth2`. If no generator is specified, a service-specific generator is used if available; otherwise, the `basic` generator is used. Flags can also be set with `SHOUTRRR_` environment variables, as listed in the [CLI overview](../index.md#environment_variables).
+    Positional arguments fill the `SERVICE` and then the `GENERATOR`, skipping any of them already given with `-s` or `-g`. For example, `generate smtp oauth2` and `generate -s smtp oauth2` both select the `oauth2` generator. Any remaining arguments are passed to the generator, such as the credentials file for `oauth2`. Without a generator, the command uses the service's own generator when it has one. Otherwise it uses the `basic` generator. Flags can also be set with `SHOUTRRR_` environment variables, as listed in the [CLI overview](../index.md#environment_variables).
+
+### Output
+
+- The URL alone goes to stdout. The prompts and progress go to stderr.
+- A missing or unknown service or generator fails before any prompt with an error that lists the available ones.
+- A property that names no field of the service, or two properties that name the same field, fail before any prompt with exit code `64`.
+- Pressing Ctrl-C at a prompt ends the command with exit code `130`.
+- See the [CLI overview](../index.md#exit_codes) for the other exit codes.
 
 ### Generators
 
@@ -27,9 +36,9 @@ shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 The default generator that dynamically prompts for service configuration fields.
 
 - Inspects service struct tags (`key`, `desc`, `default`) to generate prompts, in alphabetical order of the field names.
-- Reads each answer as a service URL reads the field, so an enum field takes one of its names and a number may use a `0x` or `#` prefix for base 16. An invalid answer is reported, and the field is prompted for again until it gets a valid answer or input ends, which fails the generation.
-- Takes a field's default for a blank answer, and asks again when a required field is left blank. When input ends, an optional field takes its default, and a required field without a value fails the generation.
-- Integrates with `-p` properties to skip prompts for prefilled fields. A property names its field by one of the field's URL query keys or by the field's name, in any case. A property answers its field even when empty. A property whose value is invalid is reported, and the field is prompted for instead.
+- Reads each answer as a service URL reads the field. An enum field takes one of its names. A number may use a `0x` or `#` prefix for base 16. The generator reports an invalid answer and asks for the field again until it gets a valid one. Input that ends first fails the generation.
+- Takes a field's default for a blank answer and asks again when a required field is left blank. When input ends, an optional field takes its default. A required field without a value then fails the generation.
+- Integrates with `-p` properties to skip prompts for prefilled fields. A property names its field by one of the field's URL query keys or by the field's name, in any case. A property answers its field even when empty. The generator reports a property whose value is invalid and prompts for the field instead.
 - Fails before asking anything when a property names no field, or when two properties name the same field.
 
 !!! Example
@@ -47,8 +56,8 @@ Specialized generator for OAuth2 authentication in SMTP services.
 - Accepts the redirect address or the code pasted on the terminal instead, for a browser on another machine or a redirect URL elsewhere.
 - Uses a loopback redirect on `127.0.0.1` with the `gmail` provider when the credentials file's first redirect is empty or the out-of-band one, which Google rejects.
 - Falls back to the paste prompt when it cannot listen on a loopback redirect's address, for example because another program holds its port.
-- Stores the refresh token with the client ID, client secret, and token URL, so the SMTP service [gets a current access token](../../../services/email/smtp/index.md#oauth2_token_refresh) for each send.
-- Requests offline access with the consent prompt from Google with the `gmail` provider, so Google can return a refresh token.
+- Stores the refresh token with the client ID, client secret, and token URL, which lets the SMTP service [get a current access token](../../../services/email/smtp/index.md#oauth2_token_refresh) for each send.
+- Requests offline access with the consent prompt from Google with the `gmail` provider, which lets Google return a refresh token.
 - Falls back to the access token as the password when the provider returns no refresh token, and warns that the URL stops working when that token expires.
 - Configures Gmail-specific defaults (port 587, STARTTLS, sender email as `FromAddress` and `ToAddresses`).
 
@@ -103,6 +112,7 @@ Use this flag to view the full URL, including sensitive fields like tokens or pa
 ## Examples
 
 The examples show the answers typed at each prompt.
+The last block of each example is the URL printed to stdout.
 Replace the following:
 
 - `BOT_TOKEN`: the token of a Telegram bot
@@ -117,6 +127,7 @@ Replace the following:
     ```
 
     ```text
+    Generating a URL for telegram with the telegram generator
     To start we need your bot token. If you haven't created a bot yet, you can use this link:
       https://t.me/botfather?start
 
@@ -135,7 +146,7 @@ Replace the following:
     Selected chats:
       -100123456789 (private) User
 
-    URL: telegram://REDACTED@telegram?chats=-100123456789
+    telegram://REDACTED@telegram?chats=-100123456789
     ```
 
     Sensitive values are masked by default. Add `-x` to show the full URL.
@@ -148,7 +159,7 @@ Replace the following:
     ```
 
     ```text
-    Generating URL for discord using basic generator
+    Generating a URL for discord with the basic generator
 
     Avatar:
     Color[0x50D9ff]:
@@ -168,7 +179,7 @@ Replace the following:
     ```
 
     ```text
-    URL: discord://REDACTED@WEBHOOK_ID?color=0x50d9ff
+    discord://REDACTED@WEBHOOK_ID?color=0x50d9ff
     ```
 
 ### Generate an SMTP URL with the OAuth2 Generator for Gmail
@@ -179,7 +190,7 @@ Replace the following:
     ```
 
     ```text
-    Generating URL for smtp using oauth2 generator
+    Generating a URL for smtp with the oauth2 generator
 
     Open the following URL in a browser to authorize Shoutrrr:
     https://accounts.google.com/o/oauth2/auth?...
@@ -190,6 +201,6 @@ Replace the following:
     ```
 
     ```text
-    URL: smtp://user%40example.com@smtp.gmail.com:587/?auth=OAuth2&clienthost=localhost&encryption=Auto&fromaddress=user%40example.com&fromname=Shoutrrr&subject=&toaddresses=user%40example.com&usehtml=Yes&usestarttls=Yes&timeout=10s&clientid=1234.apps.googleusercontent.com&clientsecret=REDACTED&refreshtoken=REDACTED&tokenurl=https%3A%2F%2Foauth2.googleapis.com%2Ftoken
+    smtp://user%40example.com@smtp.gmail.com:587/?auth=OAuth2&clienthost=localhost&encryption=Auto&fromaddress=user%40example.com&fromname=Shoutrrr&subject=&toaddresses=user%40example.com&usehtml=Yes&usestarttls=Yes&timeout=10s&clientid=1234.apps.googleusercontent.com&clientsecret=REDACTED&refreshtoken=REDACTED&tokenurl=https%3A%2F%2Foauth2.googleapis.com%2Ftoken
     ```
 <!-- markdownlint-restore -->

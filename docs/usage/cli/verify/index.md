@@ -2,7 +2,8 @@
 
 ## Overview
 
-The `verify` command checks the validity of a notification service URL.
+The `verify` command checks that a service URL names a known service and holds settings that the service accepts, then prints each setting with its value.
+Nothing is sent.
 
 ## Usage
 
@@ -10,18 +11,22 @@ The `verify` command checks the validity of a notification service URL.
 shoutrrr verify [FLAGS] [URL]
 ```
 
-| Flag                     | Description                                                                                                                |
-|--------------------------|----------------------------------------------------------------------------------------------------------------------------|
-| `-h, --help`             | Displays help for the `verify` command.                                                                                    |
-| `-u, --url stringArray`  | Specifies the notification service URL to verify.                                                                          |
-| `-x, --show-sensitive`   | Displays sensitive values (e.g., tokens, passwords) in the configuration. By default, they are masked with `REDACTED`. |
+| Flag                    | Description                                                                                 |
+|-------------------------|---------------------------------------------------------------------------------------------|
+| `-h, --help`            | Displays help for the `verify` command.                                                     |
+| `-u, --url stringArray` | The service URL to check.                                                                   |
+| `-x, --show-sensitive`  | Prints secrets such as tokens and passwords. By default, they are replaced with `REDACTED`. |
 
 !!! Note
-    Exactly one URL is required. It can be given with `--url`, as a positional argument, or with the `SHOUTRRR_URL` environment variable. Giving it both with `--url` and as an argument is an error, and either takes precedence over the environment variable. The command validates the URL format and service configuration, reporting errors for issues like unknown services or invalid URL formats.
+    Exactly one URL is required.
+    It can be given with `--url`, as a positional argument, or with the `SHOUTRRR_URL` environment variable.
+    Giving it both with `--url` and as an argument is an error.
+    Either one takes precedence over the environment variable.
 
-### URL
+### Output
 
-- Specifies the service URL to validate. The URL is parsed to identify the service, and its configuration is checked for correctness.
+- The settings go to stdout.
+- A URL that names no service or holds a setting its service rejects fails with the reason on stderr and exit code `78`. The reason never includes the URL's secrets.
 
 ## Examples
 
@@ -32,35 +37,37 @@ Replace `TOKEN` and `WEBHOOK_ID` with the token and ID of a Discord webhook, whi
 
 !!! Example
     ```bash title="Verify Discord URL"
-    shoutrrr verify --url "discord://TOKEN@WEBHOOK_ID"
+    shoutrrr verify "discord://TOKEN@WEBHOOK_ID"
     ```
 
+    The output lists every Discord setting, with these two among them.
+
     ```text title="Expected Output"
-    Token: REDACTED
-    WebhookID: WEBHOOK_ID
+    Token      REDACTED              <URL: User> <Required>
+    WebhookID  WEBHOOK_ID            <URL: Host> <Required>
     ```
 
     Add `--show-sensitive` to display the token.
 
-### Verify an Invalid URL
+### Verify a URL for an Unknown Service
 
 !!! Example
     ```bash title="Verify Invalid URL"
-    shoutrrr verify --url "invalid://TOKEN"
+    shoutrrr verify "invalid://TOKEN"
     ```
 
     ```text title="Expected Output"
-    error verifying URL: service not recognized
+    shoutrrr: invalid service URL: unknown service: "invalid"
     ```
 
-### Verify a Malformed URL
+### Verify a URL with an Invalid Setting
 
 !!! Example
     ```bash title="Verify Malformed URL"
-    shoutrrr verify --url "discord://"
+    shoutrrr verify "discord://TOKEN@abc"
     ```
 
     ```text title="Expected Output"
-    error verifying URL: invalid URL format
+    shoutrrr: invalid service URL: discord: setting config URL: invalid webhook ID
     ```
 <!-- markdownlint-restore -->
