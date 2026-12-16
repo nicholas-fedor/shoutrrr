@@ -933,6 +933,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2766,9 +2794,9 @@
 
 <h1 id="help">Help<a class="headerlink" href="#help" title="Permanent link">&para;</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
-<p>The <code>help</code> command provides general information about available commands for the Shoutrrr CLI.</p>
+<p>The <code>help</code> command prints the help of the Shoutrrr CLI, or of the command it names, such as <code>shoutrrr help send</code>.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
-<div class="highlight"><span class="filename">Help Command Syntax</span><pre><span></span><code>shoutrrr<span class="w"> </span><span class="nb">help</span>
+<div class="highlight"><span class="filename">Help Command Syntax</span><pre><span></span><code>shoutrrr<span class="w"> </span><span class="nb">help</span><span class="w"> </span><span class="o">[</span>COMMAND<span class="o">]</span>
 </code></pre></div>
 <table>
 <thead>
@@ -2794,19 +2822,37 @@
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">General Help Command</span><pre><span></span><code>shoutrrr<span class="w"> </span><span class="nb">help</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Shoutrrr CLI
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Shoutrrr sends notifications to about 30 services, such as Discord,
+Slack, Telegram, ntfy, Gotify, and SMTP email. Each service is addressed with
+one URL that holds its settings, such as discord://TOKEN@WEBHOOK_ID.
+
 Usage:
+  shoutrrr [flags]
   shoutrrr [command]
+
+Examples:
+  # Send a notification.
+  shoutrrr send "discord://TOKEN@WEBHOOK_ID" "Backup finished"
+
+  # Build a URL by answering prompts.
+  shoutrrr generate ntfy
+
+  # List the settings of a service.
+  shoutrrr docs telegram
+
 Available Commands:
-  completion Generate the autocompletion script for the specified shell
-  docs Print documentation for services
-  generate Generates a notification service URL from user input
-  help Help about any command
-  send Send a notification using a service url
-  verify Verify the validity of a notification service URL
+  completion  Generate the autocompletion script for the specified shell
+  docs        Print the settings each service's URL takes
+  generate    Build a service URL by answering prompts
+  help        Help about any command
+  send        Send a notification to one or more service URLs
+  verify      Check a service URL and print its configuration
+  version     Print the version
+
 Flags:
-  -h, --help help for shoutrrr
-  -v, --version version for shoutrrr
+  -h, --help[=true|false]      help for shoutrrr
+  -v, --version[=true|false]   version for shoutrrr
+
 Use "shoutrrr [command] --help" for more information about a command.
 </code></pre></div>
 </div>
@@ -2833,7 +2879,7 @@ Use "shoutrrr [command] --help" for more information about a command.
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="August 8, 2025 12:36:57 UTC"><span class="timeago" datetime="2025-08-08T12:36:57+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="August 8, 2025 12:36:57 UTC">2025-08-08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 04:59:32 UTC"><span class="timeago" datetime="2026-12-16T04:59:32+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 04:59:32 UTC">2026-12-16</span>
   </span>
 
     

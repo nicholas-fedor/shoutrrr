@@ -995,6 +995,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2890,10 +2918,10 @@
 
 <h1 id="docs">Docs<a class="headerlink" href="#docs" title="Permanent link">&para;</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
-<p>The <code>docs</code> command prints documentation for the respective service.</p>
+<p>The <code>docs</code> command prints each setting a service's URL takes, with its description, type, and default.</p>
 <p>This is primarily used to generate service-specific information for the Shoutrrr website.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
-<div class="highlight"><span class="filename">Docs Command Syntax</span><pre><span></span><code>shoutrrr<span class="w"> </span>docs<span class="w"> </span><span class="o">[</span>FLAG<span class="o">]</span><span class="w"> </span>&lt;SERVICE&gt;
+<div class="highlight"><span class="filename">Docs Command Syntax</span><pre><span></span><code>shoutrrr<span class="w"> </span>docs<span class="w"> </span><span class="o">[</span>FLAGS<span class="o">]</span><span class="w"> </span>SERVICE...
 </code></pre></div>
 <h3 id="flags">Flags<a class="headerlink" href="#flags" title="Permanent link">&para;</a></h3>
 <table>
@@ -2937,19 +2965,21 @@
 <h3 id="output_service_docs_to_console">Output Service Docs to Console<a class="headerlink" href="#output_service_docs_to_console" title="Permanent link">&para;</a></h3>
 <div class="highlight"><span class="filename">Print Discord service docs to console</span><pre><span></span><code>shoutrrr<span class="w"> </span>docs<span class="w"> </span>discord
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Result</span><pre><span></span><code>Avatar<span class="w">     </span>string<span class="w">          </span>Override<span class="w"> </span>the<span class="w"> </span>webhook<span class="w"> </span>default<span class="w"> </span>avatar<span class="w"> </span>with<span class="w"> </span>specified<span class="w"> </span>URL<span class="w">       </span>&lt;Aliases:<span class="w"> </span>avatarurl&gt;
-Color<span class="w">      </span>uint<span class="w">            </span>The<span class="w"> </span>color<span class="w"> </span>of<span class="w"> </span>the<span class="w"> </span>left<span class="w"> </span>border<span class="w"> </span><span class="k">for</span><span class="w"> </span>plain<span class="w"> </span>messages<span class="w">              </span>&lt;Default:<span class="w"> </span>0x50D9ff&gt;
-ColorDebug<span class="w"> </span>uint<span class="w">            </span>The<span class="w"> </span>color<span class="w"> </span>of<span class="w"> </span>the<span class="w"> </span>left<span class="w"> </span>border<span class="w"> </span><span class="k">for</span><span class="w"> </span>debug<span class="w"> </span>messages<span class="w">              </span>&lt;Default:<span class="w"> </span>0x7b00ab&gt;
-ColorError<span class="w"> </span>uint<span class="w">            </span>The<span class="w"> </span>color<span class="w"> </span>of<span class="w"> </span>the<span class="w"> </span>left<span class="w"> </span>border<span class="w"> </span><span class="k">for</span><span class="w"> </span>error<span class="w"> </span>messages<span class="w">              </span>&lt;Default:<span class="w"> </span>0xd60510&gt;
-ColorInfo<span class="w">  </span>uint<span class="w">            </span>The<span class="w"> </span>color<span class="w"> </span>of<span class="w"> </span>the<span class="w"> </span>left<span class="w"> </span>border<span class="w"> </span><span class="k">for</span><span class="w"> </span>info<span class="w"> </span>messages<span class="w">               </span>&lt;Default:<span class="w"> </span>0x2488ff&gt;
-ColorWarn<span class="w">  </span>uint<span class="w">            </span>The<span class="w"> </span>color<span class="w"> </span>of<span class="w"> </span>the<span class="w"> </span>left<span class="w"> </span>border<span class="w"> </span><span class="k">for</span><span class="w"> </span>warning<span class="w"> </span>messages<span class="w">            </span>&lt;Default:<span class="w"> </span>0xffc441&gt;
-JSON<span class="w">       </span>bool<span class="w">            </span>Whether<span class="w"> </span>to<span class="w"> </span>send<span class="w"> </span>the<span class="w"> </span>whole<span class="w"> </span>message<span class="w"> </span>as<span class="w"> </span>the<span class="w"> </span>JSON<span class="w"> </span>payload<span class="w"> </span>instead<span class="w"> </span>of<span class="w"> </span>using<span class="w"> </span>it<span class="w"> </span>as<span class="w"> </span>the<span class="w"> </span><span class="s1">'content'</span><span class="w"> </span>field<span class="w">  </span>&lt;Default:<span class="w"> </span>No&gt;
-SplitLines<span class="w"> </span>bool<span class="w">            </span>Whether<span class="w"> </span>to<span class="w"> </span>send<span class="w"> </span>each<span class="w"> </span>line<span class="w"> </span>as<span class="w"> </span>a<span class="w"> </span>separate<span class="w"> </span>embedded<span class="w"> </span>item<span class="w">        </span>&lt;Default:<span class="w"> </span>Yes&gt;
-ThreadID<span class="w">   </span>string<span class="w">          </span>The<span class="w"> </span>thread<span class="w"> </span>ID<span class="w"> </span>to<span class="w"> </span>send<span class="w"> </span>the<span class="w"> </span>message<span class="w"> </span>to
-Title<span class="w">      </span>string<span class="w">          </span>The<span class="w"> </span>title<span class="w"> </span>of<span class="w"> </span>the<span class="w"> </span>first<span class="w"> </span>embedded<span class="w"> </span>item
-Token<span class="w">      </span>string<span class="w">                                                                       </span>&lt;URL:<span class="w"> </span>User&gt;<span class="w"> </span>&lt;Required&gt;
-Username<span class="w">   </span>string<span class="w">          </span>Override<span class="w"> </span>the<span class="w"> </span>webhook<span class="w"> </span>default<span class="w"> </span>username
-WebhookID<span class="w">  </span>string<span class="w">                                                                       </span>&lt;URL:<span class="w"> </span>Host&gt;<span class="w"> </span>&lt;Required&gt;
+<div class="highlight"><span class="filename">Expected Result</span><pre><span></span><code>Avatar     string          Override the webhook default avatar with specified URL       &lt;Aliases: avatarurl&gt;
+Color      uint            The color of the left border for plain messages              &lt;Default: 0x50D9ff&gt;
+ColorDebug uint            The color of the left border for debug messages              &lt;Default: 0x7b00ab&gt;
+ColorError uint            The color of the left border for error messages              &lt;Default: 0xd60510&gt;
+ColorInfo  uint            The color of the left border for info messages               &lt;Default: 0x2488ff&gt;
+ColorWarn  uint            The color of the left border for warning messages            &lt;Default: 0xffc441&gt;
+JSON       bool            Whether to send the whole message as the JSON payload instead of using it as the 'content' field  &lt;Default: No&gt;
+Mentions   []string        Mentions to add to each message, the only ones that ping: everyone, here, user:ID, or role:ID
+SplitLines bool            Whether to send each line as a separate embedded item        &lt;Default: Yes&gt;
+ThreadID   string          The thread ID to send the message to
+ThreadName string          The name of a thread to create for each message in a forum or media channel
+Title      string          The title of the first embedded item
+Token      string                                                                       &lt;URL: User&gt; &lt;Required&gt;
+Username   string          Override the webhook default username
+WebhookID  string                                                                       &lt;URL: Host&gt; &lt;Required&gt;
 </code></pre></div>
 <h3 id="output_markdown-formatted_service_docs">Output Markdown-formatted Service Docs<a class="headerlink" href="#output_markdown-formatted_service_docs" title="Permanent link">&para;</a></h3>
 <div class="highlight"><span class="filename">Print Discord service docs in markdown format</span><pre><span></span><code>shoutrrr<span class="w"> </span>docs<span class="w"> </span>--format<span class="w"> </span>markdown<span class="w"> </span>discord
@@ -2963,8 +2993,7 @@ WebhookID<span class="w">  </span>string<span class="w">                        
 
 <span class="gu">### Query/Param Props</span>
 
-Props can be either supplied using the params argument or through the URL using
-<span class="sb">`?key=value&amp;key=value`</span> etc.
+Props can be given in the params argument or in the URL query, as <span class="sb">`?key=value&amp;key=value`</span>.
 
 <span class="k">*</span><span class="w"> </span><span class="gs">__avatar__</span> - Override the webhook default avatar with specified URL
   Default: <span class="ge">*empty*</span>
@@ -3022,7 +3051,7 @@ Props can be either supplied using the params argument or through the URL using
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 10, 2026 05:23:34 UTC"><span class="timeago" datetime="2026-11-10T05:23:34+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 10, 2026 05:23:34 UTC">2026-11-10</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 04:59:32 UTC"><span class="timeago" datetime="2026-12-16T04:59:32+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 04:59:32 UTC">2026-12-16</span>
   </span>
 
     

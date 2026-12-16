@@ -920,6 +920,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#output" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#verbose" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -992,21 +1003,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#send_to_multiple_urls_with_deduplication" class="md-nav__link">
+  <a href="#send_to_several_services" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Send to Multiple URLs with Deduplication
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#send_with_verbose_and_multiple_urls" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Send with Verbose and Multiple URLs
+        Send to Several Services
       
     </span>
   </a>
@@ -1042,6 +1042,34 @@
     
   
     Verify
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Version
   
 
     
@@ -2890,6 +2918,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#output" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#verbose" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2962,21 +3001,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#send_to_multiple_urls_with_deduplication" class="md-nav__link">
+  <a href="#send_to_several_services" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Send to Multiple URLs with Deduplication
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#send_with_verbose_and_multiple_urls" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Send with Verbose and Multiple URLs
+        Send to Several Services
       
     </span>
   </a>
@@ -3010,7 +3038,7 @@
 
 <h1 id="send">Send<a class="headerlink" href="#send" title="Permanent link">&para;</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
-<p>The <code>send</code> command delivers a notification using one or more specified service URLs.</p>
+<p>The <code>send</code> command delivers a notification to one or more service URLs at the same time.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <div class="highlight"><span class="filename">Send Command Syntax</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span><span class="o">[</span>FLAGS<span class="o">]</span><span class="w"> </span><span class="o">[</span>URL<span class="o">]</span><span class="w"> </span><span class="o">[</span>MESSAGE<span class="o">]</span>
 </code></pre></div>
@@ -3028,67 +3056,80 @@
 </tr>
 <tr>
 <td><code>-m, --message string</code></td>
-<td>Specifies the message to send. Use <code>-</code> to read the message from stdin.</td>
+<td>The message to send. Use <code>-</code> to read it from stdin.</td>
 </tr>
 <tr>
 <td><code>-t, --title string</code></td>
-<td>Sets the title for services that support it (optional).</td>
+<td>The title, for services that show one.</td>
 </tr>
 <tr>
 <td><code>-u, --url stringArray</code></td>
-<td>Specifies the notification service URL(s). Multiple URLs can be provided.</td>
+<td>A service URL to send to. Repeat the flag to send to several services.</td>
 </tr>
 <tr>
 <td><code>-v, --verbose</code></td>
-<td>Enables verbose output, logging masked URLs, message, and title to stderr.</td>
+<td>Logs the masked URLs, the message, and each service's progress to stderr.</td>
 </tr>
 </tbody>
 </table>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>A URL and a message are required. They can be given with <code>--url</code> and <code>--message</code>, as positional arguments, or with the <code>SHOUTRRR_URL</code> and <code>SHOUTRRR_MESSAGE</code> environment variables. Positional arguments fill the URL and then the message, skipping any given as flags, so <code>send --url URL "Hello"</code> sends <code>Hello</code>. An argument with no flag left to fill is an error. Flags and arguments take precedence over environment variables. When the URL comes from <code>SHOUTRRR_URL</code> and no message is given, the message is read from stdin. Use <code>--message -</code> to read the message from stdin explicitly. Duplicate URLs are automatically removed. See the <a href="../#environment_variables">CLI overview</a> for all environment variables.</p>
+<p>A URL and a message are required.
+They can be given with <code>--url</code> and <code>--message</code>, as positional arguments, or with the <code>SHOUTRRR_URL</code> and <code>SHOUTRRR_MESSAGE</code> environment variables.
+Positional arguments fill the URL and then the message, skipping any given as flags.
+For example, <code>send --url URL "Hello"</code> sends <code>Hello</code>.
+An argument with no flag left to fill is an error.
+Flags and arguments take precedence over environment variables.
+When the URL comes from <code>SHOUTRRR_URL</code> and no message is given, the message is read from stdin.
+See the <a href="../#environment_variables">CLI overview</a> for all environment variables.</p>
 </div>
 <h3 id="url">URL<a class="headerlink" href="#url" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Supports multiple service URLs, deduplicated before sending. URLs are parsed and services initialized accordingly.</li>
+<li>A URL given more than once is sent to once.</li>
+<li>The command fails before sending anything when a URL names no service or holds a setting its service rejects.</li>
 </ul>
 <h3 id="message">Message<a class="headerlink" href="#message" title="Permanent link">&para;</a></h3>
 <ul>
-<li>The message body. If set to <code>-</code>, reads from stdin and logs the byte count read.</li>
+<li>The message body. When set to <code>-</code>, the message is read from stdin until it ends.</li>
 </ul>
 <h3 id="title">Title<a class="headerlink" href="#title" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Optional title passed to services that support it.</li>
+<li>An optional title for services that show one.</li>
+</ul>
+<h3 id="output">Output<a class="headerlink" href="#output" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A successful send prints nothing, apart from warnings from the services, such as a deprecated setting or a connection without TLS.</li>
+<li>The <a href="../../../services/specialized/logger/">Logger</a> service writes each notification to stderr.</li>
+<li>When a service does not deliver the notification, the command names each such service by its position among the URLs and gives the reason. The other services are still sent to.</li>
+<li>See the <a href="../#exit_codes">CLI overview</a> for the exit codes.</li>
 </ul>
 <h3 id="verbose">Verbose<a class="headerlink" href="#verbose" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Enables detailed logging: lists URLs (with indentation for multiples), truncated message (up to 100 characters with ellipsis), title if provided, and "Notification sent" upon success.</li>
-<li>Each URL is shown as its service's config URL, with secrets such as tokens and passwords replaced by <code>REDACTED</code>.</li>
+<li>Before sending, lists each URL with secrets such as tokens and passwords replaced by <code>REDACTED</code>, the start of the message up to 100 characters, and the title when one is given.</li>
+<li>Logs each service's progress while sending, then the number of services the notification was sent to.</li>
 </ul>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
-<p>The examples send to a Discord webhook, and the last one also sends to a Slack webhook.
+<p>The examples send to a Discord webhook.
+The last one also sends to an ntfy topic.
 Replace the following:</p>
 <ul>
 <li><code>TOKEN</code>: the token of the Discord webhook</li>
 <li><code>WEBHOOK_ID</code>: the ID of the Discord webhook</li>
-<li><code>WEBHOOK_TOKEN</code>: the part of the Slack webhook URL after <code>/services/</code>, with each slash replaced by a hyphen</li>
+<li><code>TOPIC</code>: the ntfy topic</li>
 </ul>
-<p>The <a href="../../../services/chat/discord/">Discord</a> and <a href="../../../guides/slack/">Slack</a> pages show where to find these values.</p>
+<p>The <a href="../../../services/chat/discord/">Discord</a> and <a href="../../../services/push/ntfy/">ntfy</a> pages show where to find these values.</p>
 <!-- markdownlint-disable -->
 <h3 id="send_a_notification_to_a_single_service_url">Send a Notification to a Single Service URL<a class="headerlink" href="#send_a_notification_to_a_single_service_url" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">Send Command with Discord URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello, Discord!"</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Notification sent
-</code></pre></div>
+<p>The command prints nothing and exits with <code>0</code> once Discord accepts the notification.</p>
 </div>
 <h3 id="send_a_notification_with_a_title">Send a Notification with a Title<a class="headerlink" href="#send_a_notification_with_a_title" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
-<div class="highlight"><span class="filename">Send Command with Title</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello, Discord!"</span><span class="w"> </span>--title<span class="w"> </span><span class="s2">"Test Notification"</span>
-</code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Notification sent
+<div class="highlight"><span class="filename">Send Command with Title</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span><span class="s2">"Hello, Discord!"</span><span class="w"> </span>--title<span class="w"> </span><span class="s2">"Test Notification"</span>
 </code></pre></div>
 </div>
 <h3 id="send_a_notification_with_verbose_output">Send a Notification with Verbose Output<a class="headerlink" href="#send_a_notification_with_verbose_output" title="Permanent link">&para;</a></h3>
@@ -3096,9 +3137,9 @@ Replace the following:</p>
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">Send Command with Verbose Output</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello, Discord!"</span><span class="w"> </span>--verbose
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>URLs: discord://REDACTED@WEBHOOK_ID
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>URL: discord://REDACTED@WEBHOOK_ID
 Message: Hello, Discord!
-Notification sent
+Sent to 1 service(s)
 </code></pre></div>
 </div>
 <h3 id="send_a_notification_with_message_from_stdin">Send a Notification with Message from Stdin<a class="headerlink" href="#send_a_notification_with_message_from_stdin" title="Permanent link">&para;</a></h3>
@@ -3106,29 +3147,15 @@ Notification sent
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">Send Command with Stdin Input</span><pre><span></span><code><span class="nb">echo</span><span class="w"> </span><span class="s2">"Hello from stdin!"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--message<span class="w"> </span>-
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Reading from STDIN...
-Read 18 byte(s)
-Notification sent
-</code></pre></div>
 </div>
-<h3 id="send_to_multiple_urls_with_deduplication">Send to Multiple URLs with Deduplication<a class="headerlink" href="#send_to_multiple_urls_with_deduplication" title="Permanent link">&para;</a></h3>
+<h3 id="send_to_several_services">Send to Several Services<a class="headerlink" href="#send_to_several_services" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
-<div class="highlight"><span class="filename">Send Command with Multiple URLs</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello!"</span>
+<div class="highlight"><span class="filename">Send Command with Multiple URLs</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--url<span class="w"> </span><span class="s2">"ntfy://ntfy.sh/TOPIC"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello!"</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Notification sent
-</code></pre></div>
-</div>
-<h3 id="send_with_verbose_and_multiple_urls">Send with Verbose and Multiple URLs<a class="headerlink" href="#send_with_verbose_and_multiple_urls" title="Permanent link">&para;</a></h3>
-<div class="admonition example">
-<p class="admonition-title">Example</p>
-<div class="highlight"><span class="filename">Send Command with Verbose and Multiple URLs</span><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--url<span class="w"> </span><span class="s2">"slack://hook:WEBHOOK_TOKEN@webhook"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello!"</span><span class="w"> </span>--verbose
-</code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>URLs: discord://REDACTED@WEBHOOK_ID
-      slack://hook:REDACTED@webhook
-Message: Hello!
-Notification sent
-Notification sent
+<p>When one service fails, the command names it and exits with <code>69</code>.</p>
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>shoutrrr: sending failed for 1 of 2 service(s)
+  URL 2 (ntfy): failed to send ntfy notification: ...
 </code></pre></div>
 </div>
 <!-- markdownlint-restore -->
@@ -3154,7 +3181,7 @@ Notification sent
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 11, 2026 16:41:49 UTC"><span class="timeago" datetime="2026-11-11T16:41:49+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 11, 2026 16:41:49 UTC">2026-11-11</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 04:59:32 UTC"><span class="timeago" datetime="2026-12-16T04:59:32+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 04:59:32 UTC">2026-12-16</span>
   </span>
 
     

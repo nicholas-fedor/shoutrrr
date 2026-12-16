@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://shoutrrr.nickfedor.com/dev/usage/docker/">
       
       
-        <link rel="prev" href="../cli/verify/">
+        <link rel="prev" href="../cli/version/">
       
       
         <link rel="next" href="../github-action/">
@@ -840,6 +840,34 @@
     
   
     Verify
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Version
   
 
     
@@ -3015,20 +3043,20 @@ Replace the following:</p>
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">Send to Discord</span><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>nickfedor/shoutrrr:latest<span class="w"> </span>send<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span><span class="w"> </span>--message<span class="w"> </span><span class="s2">"Hello, Docker!"</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Notification sent
-</code></pre></div>
 </div>
 <h3 id="generate_a_service_url">Generate a Service URL<a class="headerlink" href="#generate_a_service_url" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">Generate Discord URL</span><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>nickfedor/shoutrrr:latest<span class="w"> </span>generate<span class="w"> </span>discord
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Prompt Inputs</span><pre><span></span><code>Generating URL for discord using basic generator
-
+<div class="highlight"><span class="filename">Expected Prompt Inputs</span><pre><span></span><code>Generating a URL for discord with the basic generator
 Token: TOKEN
 WebhookID: WEBHOOK_ID
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>URL: discord://TOKEN@WEBHOOK_ID
+<p>The prompts go to stderr.
+The URL goes to stdout with its secrets masked.
+Add <code>--show-sensitive</code> to print the token.</p>
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>discord://REDACTED@WEBHOOK_ID
 </code></pre></div>
 </div>
 <h3 id="verify_a_url">Verify a URL<a class="headerlink" href="#verify_a_url" title="Permanent link">&para;</a></h3>
@@ -3045,10 +3073,6 @@ Channel  webhook                       Channel to send messages to in Cxxxxxxxxx
 <div class="admonition example">
 <p class="admonition-title">Example</p>
 <div class="highlight"><span class="filename">Send with Env Vars and Stdin</span><pre><span></span><code><span class="nb">echo</span><span class="w"> </span><span class="s2">"Message from stdin"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-i<span class="w"> </span>-e<span class="w"> </span><span class="nv">SHOUTRRR_URL</span><span class="o">=</span><span class="s2">"slack://hook:WEBHOOK_TOKEN@webhook"</span><span class="w"> </span>-e<span class="w"> </span><span class="nv">SHOUTRRR_MESSAGE</span><span class="o">=</span><span class="s2">"-"</span><span class="w"> </span>nickfedor/shoutrrr:latest<span class="w"> </span>send
-</code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Reading from STDIN...
-Read 20 byte(s)
-Notification sent
 </code></pre></div>
 </div>
 <h3 id="multi-architecture_pull_and_run">Multi-Architecture Pull and Run<a class="headerlink" href="#multi-architecture_pull_and_run" title="Permanent link">&para;</a></h3>
@@ -3092,7 +3116,7 @@ docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 1, 2026 17:01:00 UTC"><span class="timeago" datetime="2026-12-01T17:01:00+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 1, 2026 17:01:00 UTC">2026-12-01</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 04:59:32 UTC"><span class="timeago" datetime="2026-12-16T04:59:32+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 04:59:32 UTC">2026-12-16</span>
   </span>
 
     

@@ -18,7 +18,7 @@
         <link rel="prev" href="../send/">
       
       
-        <link rel="next" href="../../docker/">
+        <link rel="next" href="../version/">
       
       
         
@@ -915,10 +915,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#url" class="md-nav__link">
+  <a href="#output" class="md-nav__link">
     <span class="md-ellipsis">
       
-        URL
+        Output
       
     </span>
   </a>
@@ -954,10 +954,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#verify_an_invalid_url" class="md-nav__link">
+  <a href="#verify_a_url_for_an_unknown_service" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Verify an Invalid URL
+        Verify a URL for an Unknown Service
       
     </span>
   </a>
@@ -965,10 +965,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#verify_a_malformed_url" class="md-nav__link">
+  <a href="#verify_a_url_with_an_invalid_setting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Verify a Malformed URL
+        Verify a URL with an Invalid Setting
       
     </span>
   </a>
@@ -984,6 +984,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2791,10 +2819,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#url" class="md-nav__link">
+  <a href="#output" class="md-nav__link">
     <span class="md-ellipsis">
       
-        URL
+        Output
       
     </span>
   </a>
@@ -2830,10 +2858,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#verify_an_invalid_url" class="md-nav__link">
+  <a href="#verify_a_url_for_an_unknown_service" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Verify an Invalid URL
+        Verify a URL for an Unknown Service
       
     </span>
   </a>
@@ -2841,10 +2869,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#verify_a_malformed_url" class="md-nav__link">
+  <a href="#verify_a_url_with_an_invalid_setting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Verify a Malformed URL
+        Verify a URL with an Invalid Setting
       
     </span>
   </a>
@@ -2878,7 +2906,8 @@
 
 <h1 id="verify">Verify<a class="headerlink" href="#verify" title="Permanent link">&para;</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
-<p>The <code>verify</code> command checks the validity of a notification service URL.</p>
+<p>The <code>verify</code> command checks that a service URL names a known service and holds settings that the service accepts, then prints each setting with its value.
+Nothing is sent.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <div class="highlight"><span class="filename">Verify Command Syntax</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span><span class="o">[</span>FLAGS<span class="o">]</span><span class="w"> </span><span class="o">[</span>URL<span class="o">]</span>
 </code></pre></div>
@@ -2896,21 +2925,25 @@
 </tr>
 <tr>
 <td><code>-u, --url stringArray</code></td>
-<td>Specifies the notification service URL to verify.</td>
+<td>The service URL to check.</td>
 </tr>
 <tr>
 <td><code>-x, --show-sensitive</code></td>
-<td>Displays sensitive values (e.g., tokens, passwords) in the configuration. By default, they are masked with <code>REDACTED</code>.</td>
+<td>Prints secrets such as tokens and passwords. By default, they are replaced with <code>REDACTED</code>.</td>
 </tr>
 </tbody>
 </table>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>Exactly one URL is required. It can be given with <code>--url</code>, as a positional argument, or with the <code>SHOUTRRR_URL</code> environment variable. Giving it both with <code>--url</code> and as an argument is an error, and either takes precedence over the environment variable. The command validates the URL format and service configuration, reporting errors for issues like unknown services or invalid URL formats.</p>
+<p>Exactly one URL is required.
+It can be given with <code>--url</code>, as a positional argument, or with the <code>SHOUTRRR_URL</code> environment variable.
+Giving it both with <code>--url</code> and as an argument is an error.
+Either one takes precedence over the environment variable.</p>
 </div>
-<h3 id="url">URL<a class="headerlink" href="#url" title="Permanent link">&para;</a></h3>
+<h3 id="output">Output<a class="headerlink" href="#output" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Specifies the service URL to validate. The URL is parsed to identify the service, and its configuration is checked for correctness.</li>
+<li>The settings go to stdout.</li>
+<li>A URL that names no service or holds a setting its service rejects fails with the reason on stderr and exit code <code>78</code>. The reason never includes the URL's secrets.</li>
 </ul>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
 <p>Replace <code>TOKEN</code> and <code>WEBHOOK_ID</code> with the token and ID of a Discord webhook, which the <a href="../../../services/chat/discord/">Discord</a> page shows how to find.</p>
@@ -2918,27 +2951,28 @@
 <h3 id="verify_a_valid_discord_url">Verify a Valid Discord URL<a class="headerlink" href="#verify_a_valid_discord_url" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
-<div class="highlight"><span class="filename">Verify Discord URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span>
+<div class="highlight"><span class="filename">Verify Discord URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span><span class="s2">"discord://TOKEN@WEBHOOK_ID"</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Token: REDACTED
-WebhookID: WEBHOOK_ID
+<p>The output lists every Discord setting, with these two among them.</p>
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>Token      REDACTED              &lt;URL: User&gt; &lt;Required&gt;
+WebhookID  WEBHOOK_ID            &lt;URL: Host&gt; &lt;Required&gt;
 </code></pre></div>
 <p>Add <code>--show-sensitive</code> to display the token.</p>
 </div>
-<h3 id="verify_an_invalid_url">Verify an Invalid URL<a class="headerlink" href="#verify_an_invalid_url" title="Permanent link">&para;</a></h3>
+<h3 id="verify_a_url_for_an_unknown_service">Verify a URL for an Unknown Service<a class="headerlink" href="#verify_a_url_for_an_unknown_service" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
-<div class="highlight"><span class="filename">Verify Invalid URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span>--url<span class="w"> </span><span class="s2">"invalid://TOKEN"</span>
+<div class="highlight"><span class="filename">Verify Invalid URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span><span class="s2">"invalid://TOKEN"</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>error verifying URL: service not recognized
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>shoutrrr: invalid service URL: unknown service: "invalid"
 </code></pre></div>
 </div>
-<h3 id="verify_a_malformed_url">Verify a Malformed URL<a class="headerlink" href="#verify_a_malformed_url" title="Permanent link">&para;</a></h3>
+<h3 id="verify_a_url_with_an_invalid_setting">Verify a URL with an Invalid Setting<a class="headerlink" href="#verify_a_url_with_an_invalid_setting" title="Permanent link">&para;</a></h3>
 <div class="admonition example">
 <p class="admonition-title">Example</p>
-<div class="highlight"><span class="filename">Verify Malformed URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span>--url<span class="w"> </span><span class="s2">"discord://"</span>
+<div class="highlight"><span class="filename">Verify Malformed URL</span><pre><span></span><code>shoutrrr<span class="w"> </span>verify<span class="w"> </span><span class="s2">"discord://TOKEN@abc"</span>
 </code></pre></div>
-<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>error verifying URL: invalid URL format
+<div class="highlight"><span class="filename">Expected Output</span><pre><span></span><code>shoutrrr: invalid service URL: discord: setting config URL: invalid webhook ID
 </code></pre></div>
 </div>
 <!-- markdownlint-restore -->
@@ -2964,7 +2998,7 @@ WebhookID: WEBHOOK_ID
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 10, 2026 03:15:37 UTC"><span class="timeago" datetime="2026-11-10T03:15:37+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 10, 2026 03:15:37 UTC">2026-11-10</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 04:59:32 UTC"><span class="timeago" datetime="2026-12-16T04:59:32+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 04:59:32 UTC">2026-12-16</span>
   </span>
 
     
