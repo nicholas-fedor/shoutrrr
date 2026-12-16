@@ -8,8 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Rebuild the command-line tool under cmd/shoutrrr by @nicholas-fedor in [#2533](https://github.com/nicholas-fedor/shoutrrr/pull/2533)
+
 ### Chores
 
+- Update dependency pyparsing to v3.3.4 by @renovate[bot] in [#2535](https://github.com/nicholas-fedor/shoutrrr/pull/2535)
+- Update alpine docker tag to v3.25.1 by @renovate[bot] in [#2534](https://github.com/nicholas-fedor/shoutrrr/pull/2534)
 - Update module golang.org/x/crypto to v0.62.0 by @renovate[bot] in [#2531](https://github.com/nicholas-fedor/shoutrrr/pull/2531)
 - Update module github.com/stretchr/objx to v0.9.0 by @renovate[bot] in [#2529](https://github.com/nicholas-fedor/shoutrrr/pull/2529)
 
