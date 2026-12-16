@@ -92,7 +92,8 @@ func TestRootUsageErrors(t *testing.T) {
 }
 
 // TestRootSuggestsCommands verifies that a mistyped command names the commands
-// close to it, and that an argument close to none names no command.
+// close to it, and that an argument close to none names no command. It also
+// checks that a help topic must name a command in full.
 func TestRootSuggestsCommands(t *testing.T) {
 	t.Parallel()
 
@@ -107,6 +108,14 @@ func TestRootSuggestsCommands(t *testing.T) {
 	_, err = execute(t, "help", "sned")
 	require.ErrorIs(t, err, options.ErrUsage)
 	require.EqualError(t, err, `invalid usage: unknown command "sned" for "shoutrrr" (did you mean send?)`)
+
+	_, err = execute(t, "help", "send", "bogus")
+	require.ErrorIs(t, err, options.ErrUsage)
+	require.EqualError(t, err, `invalid usage: unknown command "bogus" for "shoutrrr send"`)
+
+	help, err := execute(t, "help", "completion", "bash")
+	require.NoError(t, err)
+	assert.Contains(t, help, "bash")
 }
 
 // TestRootCompletionDirective verifies that completion offers no file names
@@ -124,13 +133,23 @@ func TestRootCompletionDirective(t *testing.T) {
 	assert.Contains(t, generate, fmt.Sprintf(":%d\n", cobra.ShellCompDirectiveDefault))
 }
 
-// TestRootCompletionUsage verifies that an extra argument to a completion shell
-// command is a usage error, and that the scripts go to the command's output.
+// TestRootCompletionUsage verifies that an unknown shell or an extra argument to
+// the completion command is a usage error, that a mistyped shell gets a
+// suggestion, and that the completion command without a shell prints its help.
+// It also checks that the scripts go to the command's output.
 func TestRootCompletionUsage(t *testing.T) {
 	t.Parallel()
 
 	_, err := execute(t, "completion", "zsh", "extra")
 	require.ErrorIs(t, err, options.ErrUsage)
+
+	_, err = execute(t, "completion", "zhs")
+	require.ErrorIs(t, err, options.ErrUsage)
+	require.EqualError(t, err, `invalid usage: unknown command "zhs" for "shoutrrr completion" (did you mean zsh?)`)
+
+	help, err := execute(t, "completion")
+	require.NoError(t, err)
+	assert.Contains(t, help, "Generate the autocompletion script")
 
 	script, err := execute(t, "completion", "zsh")
 	require.NoError(t, err)

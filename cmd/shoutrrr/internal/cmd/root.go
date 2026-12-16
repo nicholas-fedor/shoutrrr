@@ -84,11 +84,17 @@ one URL that holds its settings, such as discord://TOKEN@WEBHOOK_ID.`,
 
 	// Cobra adds its completion command when the root runs too, writing each
 	// script to the output the root has when the command is built. Adding it
-	// here, after the streams are set, lets each shell's argument check report
-	// usage errors.
+	// here, after the streams are set, lets its argument checks report usage
+	// errors. Cobra prints the help of a command without a run function before
+	// checking its arguments, which is why the completion command runs its help
+	// itself.
 	root.InitDefaultCompletionCmd()
 
 	if completion, _, err := root.Find([]string{"completion"}); err == nil {
+		completion.Args = options.Args(unknownCommand)
+		completion.RunE = runHelp
+		completion.SuggestionsMinimumDistance = suggestionDistance
+
 		for _, shell := range completion.Commands() {
 			shell.Args = options.Args(shell.Args)
 		}
@@ -97,11 +103,12 @@ one URL that holds its settings, such as discord://TOKEN@WEBHOOK_ID.`,
 	return root
 }
 
-// unknownCommand rejects any argument to the root, which takes none, and
-// suggests the commands whose names are close to the first one.
+// unknownCommand rejects any argument to a command whose only arguments are its
+// subcommands, and suggests the subcommands whose names are close to the first
+// one.
 //
 // Parameters:
-//   - command: the root command.
+//   - command: the command, such as the root.
 //   - args: the positional arguments.
 //
 // Returns:
@@ -121,8 +128,9 @@ func unknownCommand(command *cobra.Command, args []string) error {
 	return err
 }
 
-// helpTopic rejects arguments to the help command that name no command, and
-// suggests the commands whose names are close to the first one.
+// helpTopic rejects arguments to the help command that do not name a command in
+// full, and suggests the commands whose names are close to the first word left
+// over.
 //
 // Parameters:
 //   - command: the help command.
@@ -130,15 +138,17 @@ func unknownCommand(command *cobra.Command, args []string) error {
 //
 // Returns:
 //   - error: nil without arguments or for a path that names a command, else an
-//     error naming the first argument and any commands close to it.
+//     error naming the first word that names no command, under the last command
+//     the path names.
 func helpTopic(command *cobra.Command, args []string) error {
 	root := command.Root()
 
-	if target, _, err := root.Find(args); err == nil && target != root {
-		return nil
+	target, rest, err := root.Find(args)
+	if err != nil || target == root {
+		return unknownCommand(root, args)
 	}
 
-	return unknownCommand(root, args)
+	return unknownCommand(target, rest)
 }
 
 // runHelp prints the help of the command it runs for.
