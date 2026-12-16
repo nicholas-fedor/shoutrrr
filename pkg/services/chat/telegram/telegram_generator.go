@@ -50,6 +50,16 @@ const (
 	generatorHTTPTimeout = updatesTimeout*time.Second + pollTimeoutMargin
 )
 
+// Property keys the generator reads.
+const (
+	// propToken is the key of the bot token property.
+	propToken = "token"
+	// propAPIURL is the key of the Bot API server property.
+	propAPIURL = "apiurl"
+	// propSkipTLSVerify is the key of the certificate verification property.
+	propSkipTLSVerify = "skiptlsverify"
+)
+
 // Errors returned by the generator.
 var (
 	// ErrNoChatsSelected indicates that no chats were selected during generation.
@@ -63,25 +73,33 @@ var (
 // ends before a token is given.
 //
 // Parameters:
-//   - props: optional answers, such as the token, used instead of prompting.
-//     An apiurl property sets the Bot API server to talk to and to store in
-//     the configuration. A skiptlsverify property skips verifying that
-//     server's certificate, and is stored too.
+//   - props: the token, apiurl, and skiptlsverify properties, keyed in any case.
+//     A token property answers the token question. An apiurl property sets the
+//     Bot API server to talk to and to store in the configuration. A
+//     skiptlsverify property skips verifying that server's certificate, and is
+//     stored too.
 //
 // Returns:
 //   - types.ServiceConfig: the Telegram configuration.
-//   - error: an error wrapping [prompt.ErrInputClosed] or the read error when
-//     no token was read,
-//     [ErrInvalidAPIURL], an error wrapping [format.ErrInvalidBoolValue] for an
-//     invalid skiptlsverify property, a Telegram API error, an error wrapping
-//     the read error when reading an answer fails while selecting chats, or
-//     [ErrNoChatsSelected].
+//   - error: before anything is asked, an error wrapping
+//     [format.ErrInvalidConfigKey] for any other property or
+//     [format.ErrConflictingKeys] for one given in two spellings. Otherwise an
+//     error wrapping [prompt.ErrInputClosed] or the read error when no token
+//     was read, [ErrInvalidAPIURL], an error wrapping
+//     [format.ErrInvalidBoolValue] for an invalid skiptlsverify property, a
+//     Telegram API error, an error wrapping the read error when reading an
+//     answer fails while selecting chats, or [ErrNoChatsSelected].
 func (g *Generator) Generate(
 	_ types.Service,
 	props map[string]string,
 	_ []string,
 ) (types.ServiceConfig, error) {
 	var config Config
+
+	props, err := prompt.KnownProps(props, propToken, propAPIURL, propSkipTLSVerify)
+	if err != nil {
+		return &Config{}, err
+	}
 
 	dialog := prompt.NewDialog(g.Reader, g.Writer, props)
 
@@ -94,14 +112,14 @@ func (g *Generator) Generate(
 	token, err := dialog.QueryString(
 		"Enter your bot token:",
 		checkToken,
-		"token",
+		propToken,
 	)
 	if err != nil {
 		return &Config{}, fmt.Errorf("reading the bot token: %w", err)
 	}
 
 	// An apiurl property selects a Bot API server other than api.telegram.org.
-	apiURL := props["apiurl"]
+	apiURL := props[propAPIURL]
 	if err := validateAPIURL(apiURL); err != nil {
 		return &Config{}, err
 	}
@@ -110,10 +128,10 @@ func (g *Generator) Generate(
 	// certificate, such as that of a proxy in front of a self-hosted server.
 	skipTLSVerify := false
 
-	if value, set := props["skiptlsverify"]; set {
+	if value, set := props[propSkipTLSVerify]; set {
 		parsed, ok := format.ParseBool(value, false)
 		if !ok {
-			return &Config{}, fmt.Errorf("skiptlsverify %q: %w", value, format.ErrInvalidBoolValue)
+			return &Config{}, fmt.Errorf("%s %q: %w", propSkipTLSVerify, value, format.ErrInvalidBoolValue)
 		}
 
 		skipTLSVerify = parsed

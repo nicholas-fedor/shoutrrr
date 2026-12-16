@@ -26,6 +26,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
 )
 
@@ -1031,6 +1032,22 @@ func Test_noRefreshTokenWarning(t *testing.T) {
 		"Warning: the provider returned no refresh token, so the URL works only until the access token expires.",
 		noRefreshTokenWarning(&oauth2.Token{}),
 	)
+}
+
+// TestGeneratePropertyKeys verifies that a property the generator does not read
+// fails before anything is asked. The provider property matches in any case.
+func TestGeneratePropertyKeys(t *testing.T) {
+	t.Parallel()
+
+	gen := &Generator{Input: strings.NewReader(""), Output: io.Discard}
+
+	_, err := gen.Generate(nil, map[string]string{"provider": "gmail", "providr": "gmail"}, nil)
+	require.ErrorIs(t, err, format.ErrInvalidConfigKey)
+
+	// The gmail provider fails at once without a credentials file. That failure
+	// shows the property was read.
+	_, err = gen.Generate(nil, map[string]string{"Provider": "gmail"}, nil)
+	require.ErrorIs(t, err, ErrCredentialsFileRequired)
 }
 
 // Test_oauth2GeneratorFile checks the errors for a settings file that cannot be

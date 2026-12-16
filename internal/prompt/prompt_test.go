@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 )
 
 // queryTimeout bounds each query in these tests, so a query that loops fails the
@@ -255,6 +257,54 @@ func TestScanError(t *testing.T) {
 			}
 
 			require.ErrorIs(t, ScanError(scanner), tt.wantErr)
+		})
+	}
+}
+
+// TestKnownProps verifies that props are keyed in lower case. A key the caller
+// does not read is rejected with the keys listed. One key in two spellings is
+// rejected with both named.
+func TestKnownProps(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		props   map[string]string
+		want    map[string]string
+		wantErr error
+		name    string
+		wantMsg string
+	}{
+		{name: "none", props: nil, want: map[string]string{}},
+		{name: "any case", props: map[string]string{"token": "a", "APIURL": "b"}, want: map[string]string{"token": "a", "apiurl": "b"}},
+		{
+			name:    "unknown key",
+			props:   map[string]string{"token": "a", "apiurll": "b"},
+			wantErr: format.ErrInvalidConfigKey,
+			wantMsg: `not a valid config key: "apiurll" (available: apiurl, token)`,
+		},
+		{
+			name:    "two spellings",
+			props:   map[string]string{"token": "a", "Token": "b"},
+			wantErr: format.ErrConflictingKeys,
+			wantMsg: `config setting given under more than one key: "Token" and "token"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := KnownProps(tt.props, "token", "apiurl")
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.EqualError(t, err, tt.wantMsg)
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

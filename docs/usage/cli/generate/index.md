@@ -25,7 +25,7 @@ shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 
 - The URL alone goes to stdout. The prompts and progress go to stderr.
 - A missing or unknown service or generator fails before any prompt with an error that lists the available ones.
-- A property that names no field of the service, or two properties that name the same field, fail before any prompt with exit code `64`.
+- A property the generator does not read, or two properties that name the same setting, fail before any prompt with exit code `64`.
 - Pressing Ctrl-C at a prompt ends the command with exit code `130`.
 - See the [CLI overview](../index.md#exit_codes) for the other exit codes.
 
@@ -60,6 +60,7 @@ Specialized generator for OAuth2 authentication in SMTP services.
 - Requests offline access with the consent prompt from Google with the `gmail` provider, which lets Google return a refresh token.
 - Falls back to the access token as the password when the provider returns no refresh token, and warns that the URL stops working when that token expires.
 - Configures Gmail-specific defaults (port 587, STARTTLS, sender email as `FromAddress` and `ToAddresses`).
+- Reads one property, `provider`, in any case. Any other property fails before anything is asked.
 
 !!! Example
     ```bash
@@ -74,6 +75,7 @@ Interactive generator tailored for Telegram bot and chat configuration.
 - Listens for real-time messages to collect chat IDs (PMs, groups, channels).
 - Supports dynamic chat addition via user interaction.
 - Generates URL with token and selected chat IDs.
+- Reads the properties `token`, `apiurl`, and `skiptlsverify`, in any case. Any other property fails before anything is asked.
 
 !!! Example
     ```bash

@@ -69,6 +69,9 @@ const (
 // StateLength is the length in bytes for OAuth 2.0 state randomness (128 bits).
 const StateLength int = 16
 
+// propProvider is the property key that names the OAuth2 provider, such as gmail.
+const propProvider = "provider"
+
 // SMTP settings the generated configuration shares with the SMTP service's
 // defaults, so the generated URL works as the service would configure itself.
 const (
@@ -136,12 +139,15 @@ var (
 // OAuth2 settings, and without one the settings are asked for interactively.
 //
 // Parameters:
-//   - props: the generator props, which may set the provider.
+//   - props: the provider property, keyed in any case.
 //   - args: the generator arguments, which may name a credentials or settings file.
 //
 // Returns:
 //   - types.ServiceConfig: the SMTP configuration.
-//   - error: [ErrCredentialsFileRequired], a file error wrapping [ErrReadFileFailed]
+//   - error: before anything is asked, an error wrapping
+//     format.ErrInvalidConfigKey for any other property or
+//     format.ErrConflictingKeys for one given in two spellings. Otherwise
+//     [ErrCredentialsFileRequired], a file error wrapping [ErrReadFileFailed]
 //     or [ErrUnmarshalFailed], or an input, authorization, or token exchange error.
 func (g *Generator) Generate(
 	_ types.Service,
@@ -158,7 +164,12 @@ func (g *Generator) Generate(
 		output = os.Stdout
 	}
 
-	gmail := props["provider"] == "gmail"
+	props, err := prompt.KnownProps(props, propProvider)
+	if err != nil {
+		return nil, err
+	}
+
+	gmail := props[propProvider] == "gmail"
 	if gmail && len(args) == 0 {
 		return nil, ErrCredentialsFileRequired
 	}
