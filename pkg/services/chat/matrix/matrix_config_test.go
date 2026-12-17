@@ -112,7 +112,8 @@ func TestConfigPrepare(t *testing.T) {
 }
 
 // TestConfigSetURL verifies that SetURL reads the host and credentials and
-// prefixes room aliases with # unless they already start with # or !.
+// prefixes room aliases with # unless they already start with # or !. A second
+// URL leaves none of the options that the first one set.
 func TestConfigSetURL(t *testing.T) {
 	t.Parallel()
 
@@ -125,6 +126,17 @@ func TestConfigSetURL(t *testing.T) {
 		assert.Equal(t, "matrix.example.com", config.Host)
 		assert.Equal(t, "testuser", config.User)
 		assert.Equal(t, "testpass", config.Password)
+	})
+
+	t.Run("options an earlier URL set", func(t *testing.T) {
+		t.Parallel()
+
+		config := &Config{}
+		require.NoError(t, config.SetURL(parseTestURL(t,
+			"matrix://:first@one.example.com?format=html&title=Alert&rooms=ops&disabletls=yes&skiptlsverify=yes")))
+		require.NoError(t, config.SetURL(parseTestURL(t, "matrix://:second@two.example.com")))
+
+		assert.Equal(t, &Config{Host: "two.example.com", Password: "second"}, config)
 	})
 
 	// rooms lists room query values with the room each should become.

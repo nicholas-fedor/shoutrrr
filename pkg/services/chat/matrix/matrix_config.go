@@ -178,6 +178,8 @@ func (c *Config) sendBudget() time.Duration {
 
 // setURL updates the Config from a URL using the provided resolver.
 //
+// An option the URL leaves out takes its default.
+//
 // Parameters:
 //   - resolver: the resolver that sets the config props from the query.
 //   - serviceURL: the service URL.
@@ -186,10 +188,16 @@ func (c *Config) sendBudget() time.Duration {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query, a query prop error, or the error from the config's checks, such as
 //     [ErrMissingCredentials].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	c.User = serviceURL.User.Username()
 	c.Password, _ = serviceURL.User.Password()
 	c.Host = serviceURL.Host
+
+	// The options start from their defaults, so an option the URL leaves out
+	// does not keep the value an earlier URL set.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
 
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
