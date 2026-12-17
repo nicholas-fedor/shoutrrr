@@ -17,7 +17,7 @@
 
 services:
   synapse:
-    image: matrixdotorg/synapse:latest@sha256:e2fe2a5087ace65923dee10611996212f56219bccc56888e3585b95426dd0044
+    image: matrixdotorg/synapse:latest@sha256:51cd87504ab4e6816d5587f2c75f5a3f7da3af348fa74feaf5003c01906e0d2e
     container_name: synapse
     ports:
       - 8008:8008 # Client API
