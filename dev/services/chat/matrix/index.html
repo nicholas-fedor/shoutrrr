@@ -1520,6 +1520,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#formatted_messages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Formatted Messages
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rooms" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3150,6 +3161,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#formatted_messages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Formatted Messages
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rooms" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3226,13 +3248,14 @@
 <li><strong>Matrix API v3 Compliance</strong>: Implements the Matrix Client-Server API v3 specification</li>
 <li><strong>Token-based Authentication</strong>: Use pre-generated access tokens or password-based login</li>
 <li><strong>Room Management</strong>: Send messages to specific rooms or all joined rooms</li>
+<li><strong>Formatted Messages</strong>: Send HTML messages, with their plain text beside them</li>
 <li><strong>Auto-Join</strong>: Automatically accepts room invites when rooms are explicitly specified in the configuration</li>
 <li><strong>TLS Support</strong>: Secure connections, with options to disable TLS or skip certificate verification</li>
 <li><strong>Idempotent Sending</strong>: Uses transaction IDs to prevent duplicate messages</li>
 </ul>
 <h2 id="url_format">URL Format<a class="headerlink" href="#url_format" title="Permanent link">&para;</a></h2>
 <div class="admonition info">
-<p>matrix://[<strong><code>USER</code></strong>]:<strong><code>PASSWORD</code></strong>@<strong><code>HOST</code></strong>[:<strong><code>PORT</code></strong>]/[?rooms=<strong><code>ROOM_1</code></strong>[,<strong><code>ROOM_2</code></strong>]][&amp;disabletls=yes][&amp;skiptlsverify=yes]</p>
+<p>matrix://[<strong><code>USER</code></strong>]:<strong><code>PASSWORD</code></strong>@<strong><code>HOST</code></strong>[:<strong><code>PORT</code></strong>]/[?rooms=<strong><code>ROOM_1</code></strong>[,<strong><code>ROOM_2</code></strong>]][&amp;format=html][&amp;disabletls=yes][&amp;skiptlsverify=yes]</p>
 </div>
 <p>If the port is omitted, the default port 443 (HTTPS) is used.</p>
 <h3 id="url_fields">URL Fields<a class="headerlink" href="#url_fields" title="Permanent link">&para;</a></h3>
@@ -3251,6 +3274,11 @@
 <li>
 <p><strong>disabletls</strong> - Connect over HTTP instead of HTTPS
   Default: ❌ <code>No</code></p>
+</li>
+<li>
+<p><strong>format</strong> - Format the message is written in
+  Default: <code>Text</code>
+  Possible values: <code>Text</code>, <code>HTML</code></p>
 </li>
 <li>
 <p><strong>rooms</strong> - Room aliases, or with ! prefix, room IDs
@@ -3368,6 +3396,56 @@ A message send keeps its transaction ID, so a retry cannot post the message twic
 This is the message body
 </code></pre></div>
 </div>
+<h2 id="formatted_messages">Formatted Messages<a class="headerlink" href="#formatted_messages" title="Permanent link">&para;</a></h2>
+<p>Matrix messages are plain text unless they carry a formatted body.
+With <code>format=html</code>, the message is read as HTML.
+The key is also a send param, so a sender can choose the format for each message.</p>
+<p>Shoutrrr then sends the message twice in one event:</p>
+<table>
+<thead>
+<tr>
+<th>Event field</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>formatted_body</code></td>
+<td>The message as written, with <code>format</code> set to <code>org.matrix.custom.html</code>.</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>The text of the HTML.</td>
+</tr>
+</tbody>
+</table>
+<p>Clients that render HTML show the formatted body.
+Other clients show the plain body, and so do most push notifications.</p>
+<p>In the plain body, each paragraph and list item takes a line of its own.
+A link is followed by its target in parentheses.</p>
+<p>A title becomes a heading (<code>&lt;h1&gt;</code>) in the formatted body and a line of its own in the plain body.
+Characters in the title that HTML reads as markup are escaped.</p>
+<div class="admonition example">
+<p class="admonition-title">HTML Message</p>
+<div class="highlight"><pre><span></span><code>shoutrrr<span class="w"> </span>send<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--url<span class="w"> </span><span class="s1">'matrix://:ACCESS_TOKEN@matrix.example.com/?rooms=!ROOM_ID:example.com&amp;format=html'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--title<span class="w"> </span><span class="s1">'Backup'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--message<span class="w"> </span><span class="s1">'&lt;p&gt;The nightly run &lt;b&gt;finished&lt;/b&gt;. See &lt;a href="https://example.com/runs/42"&gt;the report&lt;/a&gt;.&lt;/p&gt;'</span>
+</code></pre></div>
+<p>Plain body:</p>
+<div class="highlight"><pre><span></span><code>Backup
+
+The nightly run finished. See the report (https://example.com/runs/42).
+</code></pre></div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The Matrix specification lists the <a href="https://spec.matrix.org/latest/client-server-api/#mroommessage-msgtypes">tags and attributes</a> a message may use.
+A client leaves out anything else.
+The specification asks senders to keep to the same list.
+Shoutrrr sends the message as written.
+Escape any text from another source before placing it in the HTML.</p>
+</div>
 <h2 id="rooms">Rooms<a class="headerlink" href="#rooms" title="Permanent link">&para;</a></h2>
 <p>If <code>rooms</code> are <em>not</em> specified, the service will send the message to all the rooms that the user has currently joined.
 When the user has joined no room, the send fails.</p>
@@ -3462,7 +3540,7 @@ The first send that skips certificate verification through Shoutrrr's own client
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="November 14, 2026 14:34:29 UTC"><span class="timeago" datetime="2026-11-14T14:34:29+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="November 14, 2026 14:34:29 UTC">2026-11-14</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 17, 2026 22:14:47 UTC"><span class="timeago" datetime="2026-12-17T22:14:47+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 17, 2026 22:14:47 UTC">2026-12-17</span>
   </span>
 
     
