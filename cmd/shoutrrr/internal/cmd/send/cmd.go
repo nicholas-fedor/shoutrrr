@@ -150,11 +150,11 @@ func resolve(command *cobra.Command, args []string, lookupEnv options.LookupEnv)
 //   - opts: the resolved flags.
 //
 // Returns:
-//   - error: an [options.ErrConfig] error for a URL that no service accepts, an
-//     [options.ErrSend] error naming each service that failed, or the context's
-//     error when it ended.
+//   - error: an [options.ErrConfig] error naming the position of a URL that no
+//     service accepts, an [options.ErrSend] error naming each service that
+//     failed, or the context's error when it ended.
 func run(ctx context.Context, stdin io.Reader, stderr io.Writer, opts *settings) error {
-	urls := removeDuplicates(opts.urls)
+	urls, positions := removeDuplicates(opts.urls)
 	message := opts.message
 
 	if message == stdinMessage {
@@ -171,15 +171,21 @@ func run(ctx context.Context, stdin io.Reader, stderr io.Writer, opts *settings)
 		level = slog.LevelDebug
 	}
 
-	serviceRouter, err := router.NewWithOptions(newLogger(stderr, level), types.SenderOptions{}, urls...)
-	if err != nil {
-		return fmt.Errorf("%w: %w", options.ErrConfig, err)
-	}
+	serviceRouter := &router.ServiceRouter{}
+	serviceRouter.SetLogger(newLogger(stderr, level))
 
 	// Services such as MQTT hold a connection, which closing ends cleanly. Every
 	// send has finished by then, which means a close failure cannot change the
 	// result.
 	defer func() { _ = serviceRouter.Close() }()
+
+	// Each URL is added here rather than passed to the router, so a rejected URL
+	// is named by the same position as a failed send.
+	for i, rawURL := range urls {
+		if err := serviceRouter.AddService(rawURL); err != nil {
+			return fmt.Errorf("%w: URL %d: %w", options.ErrConfig, positions[i], err)
+		}
+	}
 
 	if opts.verbose {
 		logSend(stderr, urls, message, opts.title)
@@ -190,7 +196,7 @@ func run(ctx context.Context, stdin io.Reader, stderr io.Writer, opts *settings)
 		params[types.TitleKey] = opts.title
 	}
 
-	if err := report(serviceRouter.SendContext(ctx, message, &params)); err != nil {
+	if err := report(serviceRouter.SendContext(ctx, message, &params), positions); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return fmt.Errorf("sending: %w", ctxErr)
 		}
@@ -206,14 +212,15 @@ func run(ctx context.Context, stdin io.Reader, stderr io.Writer, opts *settings)
 }
 
 // report joins the failed sends into one error that names each service by its
-// position among the URLs and its scheme.
+// position among the URLs given and its scheme.
 //
 // Parameters:
-//   - errs: one error or nil per service, in URL order.
+//   - errs: one error or nil per service, in the order of the URLs sent to.
+//   - positions: the position each URL sent to had among the URLs given.
 //
 // Returns:
 //   - error: nil when every send succeeded, else an [options.ErrSend] error.
-func report(errs []error) error {
+func report(errs []error, positions []int) error {
 	var failed []string
 
 	for i, err := range errs {
@@ -221,13 +228,15 @@ func report(errs []error) error {
 			continue
 		}
 
+		position := positions[i]
+
 		if target, ok := errors.AsType[*types.TargetError](err); ok {
-			failed = append(failed, fmt.Sprintf("URL %d (%s): %v", target.Index+1, target.URL, target.Err))
+			failed = append(failed, fmt.Sprintf("URL %d (%s): %v", position, target.URL, target.Err))
 
 			continue
 		}
 
-		failed = append(failed, fmt.Sprintf("URL %d: %v", i+1, err))
+		failed = append(failed, fmt.Sprintf("URL %d: %v", position, err))
 	}
 
 	if len(failed) == 0 {
@@ -280,20 +289,25 @@ func maskedURL(rawURL string) string {
 	return format.MaskedURL(format.GetServiceConfig(service)).String()
 }
 
-// removeDuplicates returns the strings in their first order with repeats left out.
+// removeDuplicates returns the strings in their first order with repeats left
+// out, and the position where each was first given.
 //
 // Parameters:
 //   - src: the strings, such as the service URLs of one send.
 //
 // Returns:
 //   - []string: a new slice holding each string once.
-func removeDuplicates(src []string) []string {
+//   - []int: the position of each kept string in src, counted from 1.
+func removeDuplicates(src []string) ([]string, []int) {
 	unique := make([]string, 0, len(src))
-	for _, s := range src {
+	positions := make([]int, 0, len(src))
+
+	for i, s := range src {
 		if !slices.Contains(unique, s) {
 			unique = append(unique, s)
+			positions = append(positions, i+1)
 		}
 	}
 
-	return unique
+	return unique, positions
 }
