@@ -265,6 +265,11 @@ body, err := format.ConvertFormat("Hello **world**", "markdown", "text")
 
 Supported conversions: `text` ↔ `markdown` ↔ `html`.
 
+HTML converts to text as it displays.
+Each paragraph, heading, list item, and table row takes a line of its own.
+A link is followed by its target in parentheses.
+An image is replaced by its alt text.
+
 ### Service Discovery
 
 Enumerates or checks available notification services without constructing a router.

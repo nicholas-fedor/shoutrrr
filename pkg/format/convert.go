@@ -61,12 +61,22 @@ var (
 // The formats are "text", "markdown", and "html". Each conversion works as
 // follows.
 //   - markdown → text: strips markdown formatting and returns plain text
-//   - html → text: strips HTML tags and returns plain text
+//   - html → text: returns the text as the HTML displays
 //   - text → markdown: escapes special characters for safe markdown inclusion
 //   - text → html: escapes HTML entities
 //   - markdown → html: converts basic markdown to HTML
 //   - html → markdown: converts basic HTML to markdown
 //   - any → same format: returns body unchanged
+//
+// HTML converts to text by the following rules. Whitespace collapses. A
+// paragraph, heading, list, or table starts on a line of its own. A list item
+// starts with a dash, or with its number in an ordered list. The numbers count
+// up from the list's start attribute. A link is followed by its target in
+// parentheses, unless its text already shows the target. An image is replaced
+// by its alt text. Table cells are separated by tabs. The lines of a block
+// quote start with "> ". The text of a pre element keeps its layout. Content
+// that never displays is left out, such as scripts, styles, templates, the
+// title, and comments.
 //
 // Parameters:
 //   - body: the message body to convert.
@@ -197,21 +207,6 @@ func markdownToHTML(body string) string {
 	}
 
 	return htmlBuilder.String()
-}
-
-// htmlToText strips HTML tags from the body and returns plain text.
-//
-// Parameters:
-//   - body: the HTML text.
-//
-// Returns:
-//   - string: the plain text.
-func htmlToText(body string) string {
-	text := htmlTagRegex.ReplaceAllString(body, "")
-	text = html.UnescapeString(text)
-	text = strings.TrimSpace(text)
-
-	return text
 }
 
 // htmlToMarkdown converts basic HTML to markdown.
