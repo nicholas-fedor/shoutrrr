@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Number rejected URLs as failed sends are numbered by @nicholas-fedor in [#2549](https://github.com/nicholas-fedor/shoutrrr/pull/2549)
 - Reject services a generator cannot configure by @nicholas-fedor in [#2546](https://github.com/nicholas-fedor/shoutrrr/pull/2546)
 - Report missing and extra generator arguments as usage errors by @nicholas-fedor in [#2543](https://github.com/nicholas-fedor/shoutrrr/pull/2543)
 - Reject unknown oauth2 providers as usage errors by @nicholas-fedor in [#2539](https://github.com/nicholas-fedor/shoutrrr/pull/2539)
