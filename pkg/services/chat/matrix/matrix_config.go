@@ -71,6 +71,10 @@ func (c *Config) GetURL() *url.URL {
 
 // SetURL updates a ServiceConfig from a URL representation of it's field values.
 //
+// The URL replaces the whole config, so an option it leaves out takes its
+// default. A URL without rooms sends to every joined room, whatever rooms the
+// config held before.
+//
 // Parameters:
 //   - serviceURL: the service URL.
 //
@@ -177,8 +181,6 @@ func (c *Config) sendBudget() time.Duration {
 }
 
 // setURL updates the Config from a URL using the provided resolver.
-//
-// An option the URL leaves out takes its default.
 //
 // Parameters:
 //   - resolver: the resolver that sets the config props from the query.
