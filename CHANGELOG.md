@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Send HTML messages through a format key by @nicholas-fedor in [#2554](https://github.com/nicholas-fedor/shoutrrr/pull/2554)
 - Rebuild the command-line tool under cmd/shoutrrr by @nicholas-fedor in [#2533](https://github.com/nicholas-fedor/shoutrrr/pull/2533)
 
 ### Fixed
