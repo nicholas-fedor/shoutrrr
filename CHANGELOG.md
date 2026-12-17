@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update matrixdotorg/synapse:latest docker digest to 51cd875 by @renovate[bot] in [#2548](https://github.com/nicholas-fedor/shoutrrr/pull/2548)
 - Update alpine:3.25.1 docker digest to deacde4 by @renovate[bot] in [#2540](https://github.com/nicholas-fedor/shoutrrr/pull/2540)
 - Update dependency pyparsing to v3.3.4 by @renovate[bot] in [#2535](https://github.com/nicholas-fedor/shoutrrr/pull/2535)
 - Update alpine docker tag to v3.25.1 by @renovate[bot] in [#2534](https://github.com/nicholas-fedor/shoutrrr/pull/2534)
