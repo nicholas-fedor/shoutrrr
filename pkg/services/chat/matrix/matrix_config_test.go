@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 )
 
 // parseTestURL parses rawURL and fails the test if it is invalid.
@@ -110,7 +112,8 @@ func TestConfigPrepare(t *testing.T) {
 }
 
 // TestConfigSetURL verifies that SetURL reads the host and credentials and
-// prefixes room aliases with # unless they already start with # or !.
+// prefixes room aliases with # unless they already start with # or !. A second
+// URL leaves none of the options that the first one set.
 func TestConfigSetURL(t *testing.T) {
 	t.Parallel()
 
@@ -123,6 +126,17 @@ func TestConfigSetURL(t *testing.T) {
 		assert.Equal(t, "matrix.example.com", config.Host)
 		assert.Equal(t, "testuser", config.User)
 		assert.Equal(t, "testpass", config.Password)
+	})
+
+	t.Run("options an earlier URL set", func(t *testing.T) {
+		t.Parallel()
+
+		config := &Config{}
+		require.NoError(t, config.SetURL(parseTestURL(t,
+			"matrix://:first@one.example.com?format=html&title=Alert&rooms=ops&disabletls=yes&skiptlsverify=yes")))
+		require.NoError(t, config.SetURL(parseTestURL(t, "matrix://:second@two.example.com")))
+
+		assert.Equal(t, &Config{Host: "two.example.com", Password: "second"}, config)
 	})
 
 	// rooms lists room query values with the room each should become.
@@ -173,5 +187,52 @@ func TestConfigSetURLRejectsIncompleteURLs(t *testing.T) {
 
 			require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, tt.rawURL)), tt.wantErr)
 		})
+	}
+}
+
+// TestConfigFormat verifies that the format key reads in any case and defaults
+// to text. The URL the config writes holds the key only when it is not the
+// default.
+func TestConfigFormat(t *testing.T) {
+	t.Parallel()
+
+	// tests lists URL queries with the format and the query to expect.
+	tests := []struct {
+		name      string
+		query     string
+		want      messageFormat
+		wantQuery string
+	}{
+		{name: "no format", query: "", want: FormatText, wantQuery: ""},
+		{name: "text", query: "?format=text", want: FormatText, wantQuery: ""},
+		{name: "html", query: "?format=html", want: FormatHTML, wantQuery: "format=HTML"},
+		{name: "upper case", query: "?format=HTML", want: FormatHTML, wantQuery: "format=HTML"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			service := &Service{}
+			require.NoError(t, service.Initialize(parseTestURL(t, "matrix://:token@matrix.example.com"+tt.query), nil))
+
+			assert.Equal(t, tt.want, service.Config.Format)
+			assert.Equal(t, tt.wantQuery, service.Config.GetURL().RawQuery)
+		})
+	}
+}
+
+// TestConfigFormatInvalid verifies that a format outside the enum is rejected
+// when a URL is read and when a config built in code is checked.
+func TestConfigFormatInvalid(t *testing.T) {
+	t.Parallel()
+
+	err := (&Config{}).SetURL(parseTestURL(t, "matrix://:token@matrix.example.com?format=markdown"))
+	require.ErrorIs(t, err, format.ErrInvalidEnumValue)
+
+	for _, value := range []messageFormat{-1, FormatHTML + 1} {
+		config := &Config{Host: "matrix.example.com", Password: "token", Format: value}
+
+		require.ErrorIs(t, config.prepare(), format.ErrInvalidEnumValue, "format %d", int(value))
 	}
 }

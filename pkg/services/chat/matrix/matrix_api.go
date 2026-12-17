@@ -1,6 +1,13 @@
 package matrix
 
-import "errors"
+import (
+	"encoding/json/jsontext"
+	"errors"
+	"html"
+	"strings"
+
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
+)
 
 // Type definitions for Matrix API message types.
 type (
@@ -44,12 +51,12 @@ type apiResLogin struct {
 	DeviceID string `json:"device_id"`
 }
 
-// apiReqSend represents a request to send a message to a Matrix room.
+// apiReqSend is the content of the m.room.message event that sends a message.
 type apiReqSend struct {
-	// MsgType is the message type, m.text for plain text.
-	MsgType messageType `json:"msgtype"`
-	// Body is the message text.
-	Body string `json:"body"`
+	// Body is the message as plain text.
+	Body string
+	// FormattedBody is the message as HTML, or empty for a plain text message.
+	FormattedBody string
 }
 
 // apiResRoom represents the response from joining a Matrix room.
@@ -120,8 +127,21 @@ const (
 	// contentType is the JSON encoding the API takes.
 	contentType = "application/json"
 
-	// msgTypeText is the Matrix message type for plain text messages.
+	// msgTypeText is the Matrix message type for text messages.
 	msgTypeText messageType = "m.text"
+	// formatHTML is the format of a formatted body that holds HTML.
+	formatHTML = "org.matrix.custom.html"
+	// eventStart is the JSON of a message event up to its plain body.
+	eventStart = `{"msgtype":"` + string(msgTypeText) + `","body":`
+	// eventFormatted is the JSON between the plain body of a message event
+	// and its formatted body.
+	eventFormatted = `,"format":"` + formatHTML + `","formatted_body":`
+	// eventEscapeShare is the number of bytes of text for which an encoded
+	// event keeps one byte of room for an escaped character.
+	eventEscapeShare = 16
+	// eventEscapeRoom is the room an encoded event keeps for escaped
+	// characters whatever the length of its text.
+	eventEscapeRoom = 8
 	// flowLoginPassword is the Matrix login flow type for password authentication.
 	flowLoginPassword flowType = "m.login.password"
 	// idTypeUser is the Matrix identifier type for username-based authentication.
@@ -151,6 +171,39 @@ func (e *apiResError) Error() string {
 	return e.Message
 }
 
+// encode returns the event content as JSON.
+//
+// The bytes are the ones json.Marshal writes for the event with the options
+// the package encodes with. Writing them here keeps the event off the heap.
+//
+// Returns:
+//   - []byte: the JSON object.
+func (e apiReqSend) encode() []byte {
+	// An escaped line break or quote is one byte longer than in the text. The
+	// size allows for 8 such bytes and one more for every 16 bytes of text.
+	// Text that needs more grows the buffer.
+	text := len(e.Body) + len(e.FormattedBody)
+	size := len(eventStart) + len(`""}`) + text + text/eventEscapeShare + eventEscapeRoom
+
+	if e.FormattedBody != "" {
+		size += len(eventFormatted) + len(`""`)
+	}
+
+	buf := append(make([]byte, 0, size), eventStart...)
+
+	//nolint:errcheck // An invalid byte is written as U+FFFD, as json.Marshal writes it here.
+	buf, _ = jsontext.AppendQuote(buf, e.Body)
+
+	if e.FormattedBody != "" {
+		buf = append(buf, eventFormatted...)
+
+		//nolint:errcheck // An invalid byte is written as U+FFFD, as json.Marshal writes it here.
+		buf, _ = jsontext.AppendQuote(buf, e.FormattedBody)
+	}
+
+	return append(buf, '}')
+}
+
 // hasErrorCode reports whether err is the homeserver's error with the Matrix
 // error code code.
 //
@@ -164,4 +217,40 @@ func hasErrorCode(err error, code string) bool {
 	resError, ok := errors.AsType[*apiResError](err)
 
 	return ok && resError.Code == code
+}
+
+// newMessageEvent returns the content of the event that sends a message.
+//
+// The formatted body is an HTML message as written. The plain body is its text.
+// A title goes before the message. It is a line followed by a blank line in the
+// plain body and a heading in the formatted body.
+//
+// Parameters:
+//   - title: the title, or blank for none.
+//   - message: the message.
+//   - written: the format the message is written in.
+//
+// Returns:
+//   - apiReqSend: the event content.
+func newMessageEvent(title, message string, written messageFormat) apiReqSend {
+	event := apiReqSend{Body: message, FormattedBody: ""}
+
+	switch written {
+	case FormatHTML:
+		//nolint:errcheck // HTML to text is a conversion that ConvertFormat supports.
+		event.Body, _ = format.ConvertFormat(message, "html", "text")
+		event.FormattedBody = message
+	case FormatText:
+	default:
+	}
+
+	if title = strings.TrimSpace(title); title != "" {
+		event.Body = title + "\n\n" + event.Body
+
+		if written == FormatHTML {
+			event.FormattedBody = "<h1>" + html.EscapeString(title) + "</h1>" + event.FormattedBody
+		}
+	}
+
+	return event
 }

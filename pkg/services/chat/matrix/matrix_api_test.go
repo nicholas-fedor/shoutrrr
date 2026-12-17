@@ -30,3 +30,128 @@ func TestAPIResErrorMessage(t *testing.T) {
 		})
 	}
 }
+
+// TestNewMessageEvent verifies the event content for each format.
+//
+// A text message is the plain body. An HTML message is the formatted body, with
+// its text as the plain body. A trimmed title goes before both. It is a line
+// followed by a blank line in the plain body and an escaped heading in the
+// formatted body. An HTML message without a title or text has no formatted
+// body.
+func TestNewMessageEvent(t *testing.T) {
+	t.Parallel()
+
+	// tests lists titles, messages, and formats with the content to expect.
+	tests := []struct {
+		name    string
+		title   string
+		message string
+		written messageFormat
+		want    apiReqSend
+	}{
+		{name: "text", message: "Hello world", want: apiReqSend{Body: "Hello world"}},
+		{name: "text with a title", title: "Alert", message: "Hello world", want: apiReqSend{Body: "Alert\n\nHello world"}},
+		{name: "text with a padded title", title: "  Alert  ", message: "Hello world", want: apiReqSend{Body: "Alert\n\nHello world"}},
+		{name: "text with a blank title", title: "   ", message: "Hello world", want: apiReqSend{Body: "Hello world"}},
+		{name: "text that holds markup", title: "T", message: "a <b>b</b> &amp; c", want: apiReqSend{Body: "T\n\na <b>b</b> &amp; c"}},
+		{name: "text with line breaks", title: "Alert", message: "Line1\nLine2", want: apiReqSend{Body: "Alert\n\nLine1\nLine2"}},
+		{name: "text with a title alone", title: "Alert", want: apiReqSend{Body: "Alert\n\n"}},
+		{name: "text without a title or message", want: apiReqSend{Body: ""}},
+		{
+			name:    "html",
+			message: `<p>Disk at <b>92%</b>, see <a href="https://example.com/d">the dashboard</a>.</p>`,
+			written: FormatHTML,
+			want: apiReqSend{
+				Body:          "Disk at 92%, see the dashboard (https://example.com/d).",
+				FormattedBody: `<p>Disk at <b>92%</b>, see <a href="https://example.com/d">the dashboard</a>.</p>`,
+			},
+		},
+		{
+			name:    "html with a title",
+			title:   " Jobs ",
+			message: "<ul><li>a</li><li>b</li></ul>",
+			written: FormatHTML,
+			want:    apiReqSend{Body: "Jobs\n\n- a\n- b", FormattedBody: "<h1>Jobs</h1><ul><li>a</li><li>b</li></ul>"},
+		},
+		{
+			name:    "html with a title that holds markup",
+			title:   `a  < b & "c"`,
+			message: "ok",
+			written: FormatHTML,
+			want:    apiReqSend{Body: "a  < b & \"c\"\n\nok", FormattedBody: "<h1>a  &lt; b &amp; &#34;c&#34;</h1>ok"},
+		},
+		{
+			name:    "html with a title alone",
+			title:   "Alert",
+			written: FormatHTML,
+			want:    apiReqSend{Body: "Alert\n\n", FormattedBody: "<h1>Alert</h1>"},
+		},
+		{name: "html without a title or message", written: FormatHTML, want: apiReqSend{Body: ""}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, newMessageEvent(tt.title, tt.message, tt.written))
+		})
+	}
+}
+
+// TestAPIReqSendEncode verifies the JSON of a message event.
+//
+// A plain text event holds the message type and the body. An event with a
+// formatted body also names the HTML format. An invalid byte becomes U+FFFD.
+func TestAPIReqSendEncode(t *testing.T) {
+	t.Parallel()
+
+	// tests lists event contents with the JSON to expect.
+	tests := []struct {
+		name  string
+		event apiReqSend
+		want  string
+	}{
+		{name: "plain text", event: apiReqSend{Body: "Hello"}, want: `{"msgtype":"m.text","body":"Hello"}`},
+		{name: "empty", event: apiReqSend{}, want: `{"msgtype":"m.text","body":""}`},
+		{
+			name:  "formatted",
+			event: apiReqSend{Body: "Hello", FormattedBody: "<b>Hello</b>"},
+			want:  `{"msgtype":"m.text","body":"Hello","format":"org.matrix.custom.html","formatted_body":"<b>Hello</b>"}`,
+		},
+		{
+			name:  "escaped characters",
+			event: apiReqSend{Body: "a\n\"b\"\\\x00", FormattedBody: `<a href="x">é</a>`},
+			want: `{"msgtype":"m.text","body":"a\n\"b\"\\\u0000","format":"org.matrix.custom.html",` +
+				`"formatted_body":"<a href=\"x\">é</a>"}`,
+		},
+		{name: "invalid byte", event: apiReqSend{Body: "a\xffb"}, want: "{\"msgtype\":\"m.text\",\"body\":\"a\ufffdb\"}"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, string(tt.event.encode()))
+		})
+	}
+}
+
+// TestAPIReqSendEncodeAllocations verifies that an event is encoded into one
+// buffer, with room for the line breaks after a title and for the quotes of a
+// formatted body.
+func TestAPIReqSendEncodeAllocations(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	// tests lists the event contents to encode.
+	tests := []struct {
+		name  string
+		event apiReqSend
+	}{
+		{name: "text with a title", event: newMessageEvent("Alert", "Disk at 92%", FormatText)},
+		{name: "html with a title", event: newMessageEvent("Alert", `<a href="https://example.com/d">92%</a>`, FormatHTML)},
+	}
+
+	for _, tt := range tests {
+		allocs := testing.AllocsPerRun(100, func() { _ = tt.event.encode() })
+
+		assert.InDelta(t, 1, allocs, 0, tt.name)
+	}
+}

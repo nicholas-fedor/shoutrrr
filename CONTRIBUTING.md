@@ -243,6 +243,8 @@ Every service follows the same rules, so services behave alike for users and for
 - Use `skiptlsverify` to skip certificate verification, and `disabletls` to turn off TLS.
 - Accept both in the URL and in the send params, and choose the client from the config of each send.
 - Give every key a `desc` tag, which the docs and the CLI show.
+- Name the key that sets the format a message is written in `format`, with the values `Text`, `HTML`, and `Markdown` for the formats the service takes.
+  Keys that predate this rule, such as Telegram's `parsemode`, keep their names.
 - Read the URL query with `format.ApplyQuery`.
   It matches keys in any case and rejects a key given in two spellings.
 - Read a service URL by its values, and give no particular URL, host, or user its own handling.
@@ -296,6 +298,8 @@ Every service follows the same rules, so services behave alike for users and for
 ### JSON
 
 - Encode and decode JSON with `encoding/json/v2` and the `jsonopts.Default` options from `internal/jsonopts`.
+- Write a request body by hand only where a benchmark shows the gain, with `jsontext.AppendQuote` for each string.
+  Add a fuzz target that compares its bytes with what `json.Marshal` writes for the same members.
 - Pass `json.Marshal` a pointer to a struct, or to a value held in one, such as a config field.
   Marshal copies any other value to make it addressable, which costs an allocation on every call.
   A local map is the exception, because taking its address moves it to the heap and costs the same allocation.

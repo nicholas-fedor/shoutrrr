@@ -442,6 +442,46 @@ func TestIntegrationSend(t *testing.T) {
 			},
 		},
 		{
+			name:     "html message with a title",
+			userInfo: ":" + accessToken,
+			query:    "&rooms=!ops:example.com&format=html&title=Alert",
+			message:  `<p>Disk at <b>92%</b></p>`,
+			want: func(t *testing.T) []apiRequest {
+				t.Helper()
+
+				return []apiRequest{
+					{method: http.MethodPost, path: joinPath("!ops:example.com"), auth: "Bearer " + accessToken, body: `{}`},
+					{
+						method: http.MethodPut,
+						path:   sendPath("!ops:example.com"),
+						auth:   "Bearer " + accessToken,
+						body: `{"msgtype":"m.text","body":"Alert\n\nDisk at 92%","format":"org.matrix.custom.html",` +
+							`"formatted_body":"<h1>Alert</h1><p>Disk at <b>92%</b></p>"}`,
+					},
+				}
+			},
+		},
+		{
+			name:     "html format from params",
+			userInfo: ":" + accessToken,
+			query:    "&rooms=!ops:example.com",
+			params:   &types.Params{"format": "html"},
+			message:  "<i>ok</i>",
+			want: func(t *testing.T) []apiRequest {
+				t.Helper()
+
+				return []apiRequest{
+					{method: http.MethodPost, path: joinPath("!ops:example.com"), auth: "Bearer " + accessToken, body: `{}`},
+					{
+						method: http.MethodPut,
+						path:   sendPath("!ops:example.com"),
+						auth:   "Bearer " + accessToken,
+						body:   `{"msgtype":"m.text","body":"ok","format":"org.matrix.custom.html","formatted_body":"<i>ok</i>"}`,
+					},
+				}
+			},
+		},
+		{
 			name:     "access token and room ID not joined yet",
 			userInfo: ":" + accessToken,
 			query:    "&rooms=!ops:example.com",

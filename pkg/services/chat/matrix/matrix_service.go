@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -109,14 +108,14 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.SetLogger(logger)
 	s.warnings.Reset()
 	s.Config = &Config{
-		EnumlessConfig: standard.EnumlessConfig{},
-		User:           "",
-		Password:       "",
-		DisableTLS:     false,
-		SkipTLSVerify:  false,
-		Host:           "",
-		Rooms:          nil,
-		Title:          "",
+		User:          "",
+		Password:      "",
+		DisableTLS:    false,
+		SkipTLSVerify: false,
+		Host:          "",
+		Rooms:         nil,
+		Title:         "",
+		Format:        FormatText,
 	}
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
@@ -208,10 +207,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	// Create message with title if provided
-	fullMessage := createMessage(message, cfg.Title)
-
-	if err := api.sendMessage(ctx, fullMessage, cfg.Rooms); err != nil {
+	if err := api.sendMessage(ctx, newMessageEvent(cfg.Title, message, cfg.Format), cfg.Rooms); err != nil {
 		return fmt.Errorf("sending message: %w", err)
 	}
 
@@ -400,22 +396,4 @@ func (s *Service) sessionToken(key loginKey) (string, bool) {
 	}
 
 	return session.token, true
-}
-
-// createMessage creates the full message body by prepending the title if provided.
-// Format: If title is "Alert" and message is "Hello", output is "Alert\n\nHello".
-//
-// Parameters:
-//   - message: the message.
-//   - title: the title, trimmed of spaces, or empty for none.
-//
-// Returns:
-//   - string: the message body.
-func createMessage(message, title string) string {
-	trimmedTitle := strings.TrimSpace(title)
-	if trimmedTitle == "" {
-		return message
-	}
-
-	return trimmedTitle + "\n\n" + message
 }

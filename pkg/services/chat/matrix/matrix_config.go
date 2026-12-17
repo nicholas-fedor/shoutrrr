@@ -10,16 +10,11 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/lists"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // Config is the configuration for the matrix service.
 type Config struct {
-	// EnumlessConfig provides the empty enum set, since Matrix has no enum
-	// fields.
-	standard.EnumlessConfig
-
 	// User is the user name for a password login, or empty to use Password
 	// as an access token.
 	User string `desc:"Username or empty when using access token" optional:"" url:"user"`
@@ -29,11 +24,13 @@ type Config struct {
 	Password string `desc:"Password or access token" sensitive:"true" url:"password"`
 	// Host is the homeserver host, with an optional port.
 	Host string `url:"host"`
-	// Title is prepended to the message, followed by a blank line.
+	// Title goes before the message, as a heading in an HTML message.
 	Title string `default:"" desc:"Notification title, optionally set by the sender" key:"title"`
 	// Rooms lists the room aliases, or room IDs starting with !, to send to.
 	// Without rooms the message goes to every joined room.
 	Rooms []string `desc:"Room aliases, or with ! prefix, room IDs" key:"rooms,room" optional:""`
+	// Format is the format the message is written in.
+	Format messageFormat `default:"Text" desc:"Format the message is written in" key:"format"`
 	// DisableTLS connects to the homeserver over HTTP instead of HTTPS.
 	DisableTLS bool `default:"No" desc:"Connect over HTTP instead of HTTPS" key:"disabletls"`
 	// SkipTLSVerify skips verification of the homeserver's TLS certificate.
@@ -52,6 +49,16 @@ type loginKey struct {
 	password string
 }
 
+// Enums returns the fields that use an EnumFormatter for their values.
+//
+// Returns:
+//   - map[string]types.EnumFormatter: the format formatter by field name.
+func (*Config) Enums() map[string]types.EnumFormatter {
+	return map[string]types.EnumFormatter{
+		"Format": formats,
+	}
+}
+
 // GetURL returns a URL representation of it's current field values.
 //
 // Returns:
@@ -63,6 +70,10 @@ func (c *Config) GetURL() *url.URL {
 }
 
 // SetURL updates a ServiceConfig from a URL representation of it's field values.
+//
+// The URL replaces the whole config, so an option it leaves out takes its
+// default. A URL without rooms sends to every joined room, whatever rooms the
+// config held before.
 //
 // Parameters:
 //   - serviceURL: the service URL.
@@ -179,10 +190,16 @@ func (c *Config) sendBudget() time.Duration {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query, a query prop error, or the error from the config's checks, such as
 //     [ErrMissingCredentials].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	c.User = serviceURL.User.Username()
 	c.Password, _ = serviceURL.User.Password()
 	c.Host = serviceURL.Host
+
+	// The options start from their defaults, so an option the URL leaves out
+	// does not keep the value an earlier URL set.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
 
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
@@ -196,7 +213,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	return c.prepare()
 }
 
-// validate checks that the config has credentials and names a homeserver.
+// validate checks the config's credentials, host, and format.
 //
 // An empty password or access token cannot authenticate.
 //
@@ -204,7 +221,8 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 //   - error: [ErrMissingCredentials] for a config without a password or access
 //     token, or [ErrMissingHost] for a config without a host. An error wrapping
 //     [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort] for a host
-//     that a URL cannot hold. Otherwise nil.
+//     that a URL cannot hold. An error wrapping [format.ErrInvalidEnumValue]
+//     for a format outside the enum. Otherwise nil.
 func (c *Config) validate() error {
 	if c.Password == "" {
 		return ErrMissingCredentials
@@ -218,6 +236,10 @@ func (c *Config) validate() error {
 
 	if host == "" {
 		return ErrMissingHost
+	}
+
+	if err := format.CheckEnumValue(formats, int(c.Format)); err != nil {
+		return fmt.Errorf("format: %w", err)
 	}
 
 	return nil

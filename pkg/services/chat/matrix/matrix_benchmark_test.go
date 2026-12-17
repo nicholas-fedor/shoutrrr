@@ -42,17 +42,24 @@ func (acceptingHomeserver) Do(req *http.Request) (*http.Response, error) {
 }
 
 // BenchmarkSend measures sends to one listed room and to three listed rooms. It
-// also measures a send to the three rooms the account has joined. The
-// homeserver accepts every request, and the logger discards records.
+// also measures a send to the three rooms the account has joined, and a send of
+// an HTML message with a title to one room. The homeserver accepts every
+// request, and the logger discards records.
 func BenchmarkSend(b *testing.B) {
-	// sends lists the rooms query of each case.
+	// sends lists the query and the message of each case.
 	sends := []struct {
-		name  string
-		query string
+		name    string
+		query   string
+		message string
 	}{
-		{name: "one room", query: "?rooms=!a:example.com"},
-		{name: "three rooms", query: "?rooms=!a:example.com,!b:example.com,!c:example.com"},
-		{name: "joined rooms", query: ""},
+		{name: "one room", query: "?rooms=!a:example.com", message: "Message"},
+		{name: "three rooms", query: "?rooms=!a:example.com,!b:example.com,!c:example.com", message: "Message"},
+		{name: "joined rooms", query: "", message: "Message"},
+		{
+			name:    "html message",
+			query:   "?rooms=!a:example.com&format=html&title=Alert",
+			message: `<p>Disk at <b>92%</b>, see <a href="https://example.com/d">the dashboard</a>.</p>`,
+		},
 	}
 
 	for _, tt := range sends {
@@ -72,7 +79,7 @@ func BenchmarkSend(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				if err := service.Send("Message", nil); err != nil {
+				if err := service.Send(tt.message, nil); err != nil {
 					b.Fatal(err)
 				}
 			}
