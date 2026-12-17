@@ -185,29 +185,60 @@ func TestSendDelivers(t *testing.T) {
 }
 
 // TestSendReportsFailures verifies that a send fails with ErrSend naming every
-// service that failed by its position, while the others are still sent.
+// service that failed by the position its URL was first given, while the others
+// are still sent. The repeated URL is sent to once and still counts as a
+// position.
 func TestSendReportsFailures(t *testing.T) {
 	t.Parallel()
 
 	good, goodBodies := newWebhook(t, http.StatusOK)
 	bad, _ := newWebhook(t, http.StatusInternalServerError)
 
-	got := execute(t, []string{"-u", bad, "-u", good, "-u", bad + "2", "-m", "hi"}, "")
+	got := execute(t, []string{"-u", bad, "-u", good, "-u", good, "-u", bad + "2", "-m", "hi"}, "")
 	require.ErrorIs(t, got.err, options.ErrSend)
 	require.ErrorContains(t, got.err, "for 2 of 3 service(s)")
 	require.ErrorContains(t, got.err, "URL 1 (generic)")
-	require.ErrorContains(t, got.err, "URL 3 (generic)")
+	require.ErrorContains(t, got.err, "URL 4 (generic)")
 	assert.NotContains(t, got.err.Error(), "URL 2")
+	assert.NotContains(t, got.err.Error(), "URL 3")
 	assert.Equal(t, "hi", <-goodBodies)
+	assert.Empty(t, goodBodies, "the repeated URL is sent to once")
 }
 
 // TestSendRejectsInvalidURL verifies that a URL no service accepts fails with
-// ErrConfig before anything is sent.
+// ErrConfig before anything is sent. The error names the URL by the position it
+// was first given, counted from 1 as failed sends are. It leaves the URL out.
 func TestSendRejectsInvalidURL(t *testing.T) {
 	t.Parallel()
 
-	got := execute(t, []string{"discord://token@not-a-snowflake", "hi"}, "")
-	require.ErrorIs(t, got.err, options.ErrConfig)
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "only URL",
+			args: []string{"discord://SECRETtoken@not-a-snowflake", "hi"},
+			want: "invalid service URL: URL 1: ",
+		},
+		{
+			name: "after a repeated URL",
+			args: []string{"-u", "logger://", "-u", "logger://", "-u", "nope://SECRETtoken", "-m", "hi"},
+			want: "invalid service URL: URL 3: ",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := execute(t, tc.args, "")
+			require.ErrorIs(t, got.err, options.ErrConfig)
+			require.ErrorContains(t, got.err, tc.want)
+			assert.NotContains(t, got.err.Error(), "SECRETtoken")
+			assert.Empty(t, got.stderr, "nothing is sent")
+		})
+	}
 }
 
 // TestSendCanceled verifies that a send whose context has ended reports the
@@ -251,44 +282,60 @@ func TestSendServiceOutput(t *testing.T) {
 }
 
 // TestReport verifies the error text for failed sends, with and without a
-// [types.TargetError].
+// [types.TargetError]. Each service is named by the position its URL was given,
+// which differs from its index after a repeated URL was left out.
 func TestReport(t *testing.T) {
 	t.Parallel()
 
-	require.NoError(t, report([]error{nil, nil}))
+	require.NoError(t, report([]error{nil, nil}, []int{1, 2}))
 
 	err := report([]error{
 		nil,
 		&types.TargetError{Err: errDelivery, URL: "discord", Index: 1},
 		errDelivery,
-	})
+	}, []int{1, 3, 4})
 	require.ErrorIs(t, err, options.ErrSend)
 	assert.EqualError(t, err, "sending failed for 2 of 3 service(s)\n"+
-		"  URL 2 (discord): delivery refused\n"+
-		"  URL 3: delivery refused")
+		"  URL 3 (discord): delivery refused\n"+
+		"  URL 4: delivery refused")
 }
 
 // TestRemoveDuplicates verifies that repeated strings are left out and the first
-// order is kept.
+// order is kept. Each kept string has the position where it was first given.
 func TestRemoveDuplicates(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		input []string
-		want  []string
+		name          string
+		input         []string
+		want          []string
+		wantPositions []int
 	}{
-		{name: "no duplicates", input: []string{"a", "b", "c"}, want: []string{"a", "b", "c"}},
-		{name: "duplicate inside", input: []string{"a", "b", "a", "c"}, want: []string{"a", "b", "c"}},
-		{name: "duplicate at the end", input: []string{"a", "b", "c", "a"}, want: []string{"a", "b", "c"}},
-		{name: "adjacent duplicates", input: []string{"a", "b", "b", "c"}, want: []string{"a", "b", "c"}},
+		{
+			name: "no duplicates", input: []string{"a", "b", "c"},
+			want: []string{"a", "b", "c"}, wantPositions: []int{1, 2, 3},
+		},
+		{
+			name: "duplicate inside", input: []string{"a", "b", "a", "c"},
+			want: []string{"a", "b", "c"}, wantPositions: []int{1, 2, 4},
+		},
+		{
+			name: "duplicate at the end", input: []string{"a", "b", "c", "a"},
+			want: []string{"a", "b", "c"}, wantPositions: []int{1, 2, 3},
+		},
+		{
+			name: "adjacent duplicates", input: []string{"a", "b", "b", "c"},
+			want: []string{"a", "b", "c"}, wantPositions: []int{1, 2, 4},
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.want, removeDuplicates(tc.input))
+			got, positions := removeDuplicates(tc.input)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.wantPositions, positions)
 		})
 	}
 }

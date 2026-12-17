@@ -32,6 +32,7 @@ shoutrrr send [FLAGS] [URL] [MESSAGE]
 
 - A URL given more than once is sent to once.
 - The command fails before sending anything when a URL names no service or holds a setting its service rejects.
+- The error names the URL by its position, such as `URL 2`. It leaves the URL out.
 
 ### Message
 
@@ -46,6 +47,7 @@ shoutrrr send [FLAGS] [URL] [MESSAGE]
 - A successful send prints nothing, apart from warnings from the services, such as a deprecated setting or a connection without TLS.
 - The [Logger](../../../services/specialized/logger/index.md) service writes each notification to stderr.
 - When a service does not deliver the notification, the command names each such service by its position among the URLs and gives the reason. The other services are still sent to.
+- Positions count from 1 in the order the URLs were given, with a URL given more than once counted where it first appears.
 - See the [CLI overview](../index.md#exit_codes) for the exit codes.
 
 ### Verbose
