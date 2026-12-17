@@ -171,6 +171,17 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"table ending with an empty row before a paragraph", "<table><tr><td>a</td></tr><tr><td></td></tr></table><p>b</p>", "a\n\nb"},
 		{"table ending inside an empty cell", "<table><tr><td>1<td></table>after", "1\n\nafter"},
 		{"text after a table row", "<table><tr><td>1</td><td></td></tr>x", "1\nx"},
+		{"blockquote in a later table cell", "<table><tr><td>x</td><td><blockquote>q</blockquote></td></tr></table>", "x\t> q"},
+		{"blockquote in the first table cell", "<table><tr><td><blockquote>q</blockquote></td><td>x</td></tr></table>", "> q\tx"},
+		{"blockquote in a table cell after an empty cell", "a<table><tr><td></td><td><blockquote>q</blockquote></td></tr></table>", "a\n\n\t> q"},
+		{"table inside a blockquote", "<blockquote><table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table></blockquote>", "> a\tb\n> c"},
+		{"blockquote in a cell of a table inside a blockquote", "<blockquote><table><tr><td>a</td><td><blockquote>q</blockquote></td></tr></table></blockquote>", "> a\t> q"},
+		{"table with an empty first cell inside a blockquote", "<blockquote><table><tr><td></td><td>b</td></tr></table></blockquote>", "> \tb"},
+		{"blockquote ending inside an empty table cell", "<blockquote><table><tr><td></blockquote>x", "x"},
+		{"blockquote with two lines in a later table cell", "<table><tr><td>x</td><td><blockquote>q<br>r</blockquote></td></tr></table>", "x\t> q\n> r"},
+		{"line break opening a later table cell", "<table><tr><td>a</td><td><br>b</td></tr></table>", "a\n\tb"},
+		{"line break after a block opening a later table cell", "<table><tr><td>a</td><td><p><br>b</p></td></tr></table>", "a\n\tb"},
+		{"preformatted text opening a later table cell", "<table><tr><td>a</td><td><pre>\n\nx\ny</pre></td></tr></table>", "a\n\tx\ny"},
 		{"table between paragraphs", "<p>a</p><table><tr><td>1</td></tr></table><p>b</p>", "a\n\n1\n\nb"},
 	}
 

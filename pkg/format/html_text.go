@@ -55,9 +55,11 @@ type textWriter struct {
 	quotes int
 	// tabs is the number of tabs to write before the next text of the row.
 	tabs int
-	// cellBreaks is the number of line breaks that were due when the open
+	// cellQuotes is the number of block quotes that were open when the open
 	// table cell started.
-	cellBreaks int
+	cellQuotes int
+	// lineQuotes is the number of quote marks written on the current line.
+	lineQuotes int
 	// preformatted is the number of open pre elements.
 	preformatted int
 	// linkStart is where the text written since the last link opened starts
@@ -225,11 +227,16 @@ func (r *htmlReader) next() (nethtml.TokenType, []byte) {
 // block asks for line breaks before the next text.
 //
 // Requests do not add up. Nested blocks therefore leave one blank line at
-// most.
+// most. A request is dropped while the open table cell holds no text, because
+// the blocks that open a cell do not break its row.
 //
 // Parameters:
 //   - breaks: the line breaks that the element takes, or 0 for none.
 func (w *textWriter) block(breaks int) {
+	if w.cellStart {
+		return
+	}
+
 	w.breaks = max(w.breaks, breaks)
 }
 
@@ -249,7 +256,7 @@ func (w *textWriter) cell() {
 
 	w.rowHasCell = true
 	w.cellStart = true
-	w.cellBreaks = w.breaks
+	w.cellQuotes = w.quotes
 }
 
 // closeLink ends the open link and writes its target after its text, unless
@@ -337,14 +344,11 @@ func (w *textWriter) endTag(name []byte) {
 // flush writes what is due before text.
 //
 // On a new line that is the line breaks and the line's quote marks. Inside a
-// line it is the space between two words. The tabs between table cells and
-// the list item marker follow either.
+// line it is the space between two words. The tabs between table cells follow
+// either. The marks of a block quote that opens a table cell come after the
+// cell's tab, and the list item marker comes last.
 func (w *textWriter) flush() {
-	// The blocks that open a table cell do not break its row.
-	if w.cellStart {
-		w.breaks = w.cellBreaks
-		w.cellStart = false
-	}
+	quotes := min(w.quotes, maxPrefixDepth)
 
 	switch {
 	case w.out.Len() == 0 || w.breaks > 0:
@@ -354,9 +358,14 @@ func (w *textWriter) flush() {
 			}
 		}
 
-		for range min(w.quotes, maxPrefixDepth) {
-			w.out.WriteString("> ")
+		// lineStart is the number of quote marks that open the line.
+		lineStart := quotes
+		if w.cellStart {
+			lineStart = min(w.cellQuotes, quotes)
 		}
+
+		w.lineQuotes = 0
+		w.writeQuotes(lineStart)
 	case w.tabs == 0 && w.space:
 		w.out.WriteByte(' ')
 	default:
@@ -366,11 +375,13 @@ func (w *textWriter) flush() {
 		w.out.WriteByte('\t')
 	}
 
+	w.writeQuotes(quotes)
 	w.writeMarker()
 
 	w.breaks = 0
 	w.tabs = 0
 	w.space = false
+	w.cellStart = false
 	w.rowHasText = w.rowHasCell
 }
 
@@ -585,6 +596,16 @@ func (w *textWriter) writeMarker() {
 	w.marker = noMarker
 }
 
+// writeQuotes writes quote marks until the current line has the given number.
+//
+// Parameters:
+//   - count: the number of quote marks.
+func (w *textWriter) writeQuotes(count int) {
+	for ; w.lineQuotes < count; w.lineQuotes++ {
+		w.out.WriteString("> ")
+	}
+}
+
 // blockBreaks returns the line breaks around an element that takes lines of
 // its own.
 //
@@ -623,7 +644,8 @@ func htmlToText(body string) string {
 		breaks:       0,
 		quotes:       0,
 		tabs:         0,
-		cellBreaks:   0,
+		cellQuotes:   0,
+		lineQuotes:   0,
 		preformatted: 0,
 		linkStart:    noLinkText,
 		markerDepth:  0,
