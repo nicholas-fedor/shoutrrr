@@ -3372,6 +3372,10 @@ The default is <code>Info</code>.</p>
 <span class="nx">body</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">format</span><span class="p">.</span><span class="nx">ConvertFormat</span><span class="p">(</span><span class="s">"Hello **world**"</span><span class="p">,</span><span class="w"> </span><span class="s">"markdown"</span><span class="p">,</span><span class="w"> </span><span class="s">"text"</span><span class="p">)</span>
 </code></pre></div>
 <p>Supported conversions: <code>text</code> ↔ <code>markdown</code> ↔ <code>html</code>.</p>
+<p>HTML converts to text as it displays.
+Each paragraph, heading, list item, and table row takes a line of its own.
+A link is followed by its target in parentheses.
+An image is replaced by its alt text.</p>
 <h3 id="service_discovery">Service Discovery<a class="headerlink" href="#service_discovery" title="Permanent link">&para;</a></h3>
 <p>Enumerates or checks available notification services without constructing a router.</p>
 <div class="highlight"><span class="filename">Discover Available Services</span><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="s">"github.com/nicholas-fedor/shoutrrr/pkg/services"</span>
@@ -3463,7 +3467,7 @@ The default is <code>Info</code>.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 4, 2026 17:44:26 UTC"><span class="timeago" datetime="2026-12-04T17:44:26+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 4, 2026 17:44:26 UTC">2026-12-04</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 17, 2026 17:33:03 UTC"><span class="timeago" datetime="2026-12-17T17:33:03+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 17, 2026 17:33:03 UTC">2026-12-17</span>
   </span>
 
     
