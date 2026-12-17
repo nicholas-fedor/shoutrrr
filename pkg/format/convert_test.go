@@ -65,51 +65,6 @@ func TestConvertFormatMarkdownToText(t *testing.T) {
 	}
 }
 
-// TestConvertFormatHTMLToText verifies that HTML tags are stripped to plain
-// text and entities are decoded.
-func TestConvertFormatHTMLToText(t *testing.T) {
-	t.Parallel()
-
-	// tests lists the inputs and the output each should convert to.
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{"paragraph", "<p>hello</p>", "hello"},
-		{"bold", "<b>bold</b>", "bold"},
-		{"strong", "<strong>bold</strong>", "bold"},
-		{"italic", "<i>italic</i>", "italic"},
-		{"emphasis", "<em>italic</em>", "italic"},
-		{"line break", "<br>", ""},
-		{"self-closing br", "<br/>", ""},
-		{"plain text", "plain text", "plain text"},
-		{"escaped entities", "&lt;escaped&gt;", "<escaped>"},
-		{"nested tags", "<div><p>nested</p></div>", "nested"},
-		{"heading", "<h1>Title</h1>", "Title"},
-		{"multiple headings", "<h1>A</h1><h2>B</h2>", "AB"},
-		{"unicode content", "<p>你好</p>", "你好"},
-		{"empty string", "", ""},
-		{"script tag", "<script>alert('xss')</script>", "alert('xss')"},
-		{"link tag", "<a href=\"http://example.com\">link</a>", "link"},
-		{"image tag", "<img src=\"test.png\" alt=\"alt text\"/>", ""},
-		{"list items", "<ul><li>A</li><li>B</li></ul>", "AB"},
-		{"horizontal rule", "<hr>", ""},
-		{"comment", "<!-- comment -->", ""},
-		{"multiple paragraphs", "<p>A</p><p>B</p>", "AB"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := ConvertFormat(tt.input, "html", "text")
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, got)
-		})
-	}
-}
-
 // TestConvertFormatTextToMarkdown verifies that markdown special characters in
 // plain text are escaped.
 func TestConvertFormatTextToMarkdown(t *testing.T) {

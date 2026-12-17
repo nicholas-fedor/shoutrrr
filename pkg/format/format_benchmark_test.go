@@ -2,6 +2,7 @@ package format_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -367,6 +368,44 @@ func BenchmarkCheckEnumValue(b *testing.B) {
 
 			for b.Loop() {
 				_ = format.CheckEnumValue(modes, value.value)
+			}
+		})
+	}
+}
+
+// BenchmarkHTMLToText measures converting HTML to plain text.
+//
+// A service that sends HTML converts each message once, for the plain text
+// that goes with it. The cases are a message without tags, a short
+// notification, and a longer body of the kind a feed summary holds.
+func BenchmarkHTMLToText(b *testing.B) {
+	// report is a body with a heading, paragraphs, a list, a table, and code.
+	report := strings.Repeat(
+		`<h2>Backup &amp; restore</h2>`+
+			`<p>The nightly run <b>finished</b> with <a href="https://example.com/runs/42">2 warnings</a>.</p>`+
+			`<ul><li>db-primary: 14 GB</li><li>db-replica: skipped</li></ul>`+
+			`<table><tr><th>Host</th><th>Time</th></tr><tr><td>db-primary</td><td>12 m</td></tr></table>`+
+			"<pre><code>restic snapshots\n  --latest 1\n</code></pre>",
+		8,
+	)
+
+	// bodies lists the HTML of each case.
+	bodies := []struct {
+		name string
+		html string
+	}{
+		{name: "text", html: "Updated nginx to 1.27 &amp; restarted it."},
+		{name: "notification", html: `<p>Updated <b>nginx</b> to <a href="https://example.com/r/1.27">1.27</a>.</p>`},
+		{name: "report", html: report},
+	}
+
+	for _, body := range bodies {
+		b.Run(body.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(body.html)))
+
+			for b.Loop() {
+				_, _ = format.ConvertFormat(body.html, "html", "text")
 			}
 		})
 	}
