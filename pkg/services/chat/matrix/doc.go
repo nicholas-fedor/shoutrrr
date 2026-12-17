@@ -45,6 +45,9 @@
 //     room IDs (e.g., "!roomid:example.com"). If not specified, messages are sent
 //     to all joined rooms.
 //   - title: notification title to prepend to the message
+//   - format: the format the message is written in, "text" by default. With
+//     "html" the message is sent as the event's formatted body, and its
+//     plain text as the body. A title is then sent as a heading.
 //   - disabletls: set to "yes" or "true" to disable TLS (not recommended)
 //   - skiptlsverify: set to "yes" or "true" to skip verification of the
 //     homeserver's TLS certificate, such as a self-signed one
@@ -75,6 +78,11 @@
 //
 //	url := "matrix://:access_token@matrix.example.com?title=Alert"
 //	err := shoutrrr.Send(url, "System is down!")
+//
+// ## Notification written in HTML
+//
+//	url := "matrix://:access_token@matrix.example.com?format=html"
+//	err := shoutrrr.Send(url, "Disk at <b>92%</b>")
 //
 // ## Custom port and TLS disabled
 //

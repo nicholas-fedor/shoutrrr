@@ -529,19 +529,16 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 //
 // Parameters:
 //   - ctx: bounds the requests.
-//   - message: the message.
+//   - content: the content of the message event.
 //   - rooms: the room aliases or IDs, or none for all joined rooms.
 //
 // Returns:
 //   - error: the errors of the rooms the message could not reach and ctx's
 //     error when it ended the send, joined. A failed lookup of the joined rooms
 //     returns its own error. An account in no room returns [ErrNoJoinedRooms].
-func (c *client) sendMessage(ctx context.Context, message string, rooms []string) error {
+func (c *client) sendMessage(ctx context.Context, content apiReqSend, rooms []string) error {
 	// Every room gets the same event, so it is encoded once.
-	event, err := json.Marshal(&apiReqSend{MsgType: msgTypeText, Body: message}, jsonopts.Default)
-	if err != nil {
-		return fmt.Errorf("encoding message: %w", err)
-	}
+	event := content.encode()
 
 	if len(rooms) >= minSliceLength {
 		return c.sendToExplicitRooms(ctx, rooms, event)

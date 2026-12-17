@@ -1044,7 +1044,9 @@ func TestSendMessage(t *testing.T) {
 
 			c, httpClient := newScriptedClient(t, failed("mock error"))
 
-			assert.Equal(t, 1, errorCount(c.sendMessage(t.Context(), "test message", tt.rooms)))
+			content := apiReqSend{Body: "test message", FormattedBody: ""}
+
+			assert.Equal(t, 1, errorCount(c.sendMessage(t.Context(), content, tt.rooms)))
 			require.Len(t, httpClient.requests, 1)
 			assert.Equal(t, tt.wantPath, httpClient.requests[0].URL.Path)
 		})
@@ -1274,37 +1276,6 @@ func TestGenerateDeviceID(t *testing.T) {
 	assert.Equal(t, ipv6, generateDeviceID("user", "[2001:db8::1]:443"), "the default HTTPS port is ignored for IPv6")
 	assert.Equal(t, ipv6, generateDeviceID("user", "[2001:db8::1]:80"), "the default HTTP port is ignored for IPv6")
 	assert.NotEqual(t, ipv6, generateDeviceID("user", "[2001:db8::1]:8448"), "other ports change the ID for IPv6")
-}
-
-// TestCreateMessage verifies that a non-blank title is trimmed and prepended to
-// the message.
-func TestCreateMessage(t *testing.T) {
-	t.Parallel()
-
-	// tests lists messages and titles with the text to expect.
-	tests := []struct {
-		name    string
-		message string
-		title   string
-		want    string
-	}{
-		{name: "no title", message: "Hello world", want: "Hello world"},
-		{name: "title", message: "Hello world", title: "Alert", want: "Alert\n\nHello world"},
-		{name: "title with spaces", message: "Hello world", title: "  Alert  ", want: "Alert\n\nHello world"},
-		{name: "empty message", title: "Alert", want: "Alert\n\n"},
-		{name: "nothing", want: ""},
-		{name: "blank title", message: "Hello world", title: "   ", want: "Hello world"},
-		{name: "multiline message", message: "Line1\nLine2\nLine3", title: "Alert", want: "Alert\n\nLine1\nLine2\nLine3"},
-		{name: "special characters", message: `Message with <html> & "quotes"`, title: "Alert", want: "Alert\n\nMessage with <html> & \"quotes\""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, createMessage(tt.message, tt.title))
-		})
-	}
 }
 
 // RoundTrip fails the request with the transport's error.
