@@ -3087,6 +3087,7 @@ See the <a href="../#environment_variables">CLI overview</a> for all environment
 <ul>
 <li>A URL given more than once is sent to once.</li>
 <li>The command fails before sending anything when a URL names no service or holds a setting its service rejects.</li>
+<li>The error names the URL by its position, such as <code>URL 2</code>. It leaves the URL out.</li>
 </ul>
 <h3 id="message">Message<a class="headerlink" href="#message" title="Permanent link">&para;</a></h3>
 <ul>
@@ -3101,6 +3102,7 @@ See the <a href="../#environment_variables">CLI overview</a> for all environment
 <li>A successful send prints nothing, apart from warnings from the services, such as a deprecated setting or a connection without TLS.</li>
 <li>The <a href="../../../services/specialized/logger/">Logger</a> service writes each notification to stderr.</li>
 <li>When a service does not deliver the notification, the command names each such service by its position among the URLs and gives the reason. The other services are still sent to.</li>
+<li>Positions count from 1 in the order the URLs were given, with a URL given more than once counted where it first appears.</li>
 <li>See the <a href="../#exit_codes">CLI overview</a> for the exit codes.</li>
 </ul>
 <h3 id="verbose">Verbose<a class="headerlink" href="#verbose" title="Permanent link">&para;</a></h3>
@@ -3181,7 +3183,7 @@ Sent to 1 service(s)
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 16, 2026 04:59:32 UTC"><span class="timeago" datetime="2026-12-16T04:59:32+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 16, 2026 04:59:32 UTC">2026-12-16</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-timeago" title="December 17, 2026 12:31:08 UTC"><span class="timeago" datetime="2026-12-17T12:31:08+00:00" locale="en"></span></span><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_date" title="December 17, 2026 12:31:08 UTC">2026-12-17</span>
   </span>
 
     
