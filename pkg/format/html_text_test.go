@@ -1,6 +1,8 @@
 package format
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -66,6 +68,11 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"ordered list", "<ol><li>A</li><li>B</li></ol>", "1. A\n2. B"},
 		{"ordered list with a start", `<ol start="5"><li>A</li><li>B</li></ol>`, "5. A\n6. B"},
 		{"ordered list with a start that is no number", `<ol start="x"><li>A</li></ol>`, "1. A"},
+		{
+			"ordered list at the largest number",
+			`<ol start="` + strconv.Itoa(math.MaxInt) + `"><li>A<li>B</ol>`,
+			strconv.Itoa(math.MaxInt) + ". A\n" + strconv.Itoa(math.MaxInt) + ". B",
+		},
 		{"list items without end tags", "<ul><li>A<li>B</ul>", "- A\n- B"},
 		{"list between paragraphs", "<p>a</p><ul><li>b</li></ul><p>c</p>", "a\n\n- b\n\nc"},
 		{"list between words", "a<ul><li>b</li></ul>c", "a\n\n- b\n\nc"},
@@ -121,6 +128,7 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"noembed and noframes", "a<noembed><b>x</b></noembed>b<noframes><i>y</i></noframes>c", "abc"},
 		{"noscript content is read as HTML", "a<noscript><p>Enable <b>scripts</b></p></noscript>", "a\n\nEnable scripts"},
 		{"noscript inside a template", "a<template><noscript><p>x</p></noscript></template>b", "ab"},
+		{"template end tag inside noscript", "a<template><noscript>x</template>b</noscript>c", "abc"},
 
 		{"blockquote", "<p>a</p><blockquote>quoted</blockquote><p>b</p>", "a\n\n> quoted\n\nb"},
 		{"blockquote with two lines", "<blockquote>a<br>b</blockquote>", "> a\n> b"},
@@ -148,6 +156,21 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"table row with empty last cells", "<table><tr><td>1</td><td></td><td></td></tr><tr><td>3</td></tr></table>", "1\n3"},
 		{"table row with empty middle cells", "<table><tr><td>1</td><td></td><td></td><td>4</td></tr></table>", "1\t\t\t4"},
 		{"table at the end with an empty last cell", "<table><tr><td>1</td><td></td></tr></table>", "1"},
+		{"table cells holding paragraphs", "<table><tr><td><p>1</p></td><td><p>2</p></td></tr><tr><td><p>3</p></td><td><p>4</p></td></tr></table>", "1\t2\n3\t4"},
+		{"table cell holding a paragraph before a plain cell", "<table><tr><td><p>1</p></td><td>2</td></tr></table>", "1\t2"},
+		{"table cell holding a div after a plain cell", "<table><tr><td>1</td><td><div>2</div></td></tr></table>", "1\t2"},
+		{"table cell holding two paragraphs", "<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>", "a\n\nb\tc"},
+		{"table cell holding a list", "<table><tr><td>x</td><td><ul><li>a</li><li>b</li></ul></td></tr></table>", "x\t- a\n- b"},
+		{"table cell ending with a line break", "<table><tr><td>1<br></td><td>2</td></tr></table>", "1\t2"},
+		{"empty table cell before a paragraph cell", "a<table><tr><td></td><td><p>2</p></td></tr></table>", "a\n\n\t2"},
+		{"table of paragraph cells before a paragraph", "<table><tr><td><p>1</p></td></tr></table><p>b</p>", "1\n\nb"},
+		{"table rows without end tags", "<table><tr><td>1<td>2<tr><td>3</table>after", "1\t2\n3\n\nafter"},
+		{"table row without text before a paragraph", "a<table><tr><td></td></tr></table><p>b</p>", "a\n\nb"},
+		{"table inside a table cell", "<table><tr><td>a</td><td><table><tr><td>x</td></tr></table></td></tr></table>", "a\nx"},
+		{"table row starting with an empty cell after a row", "<table><tr><td>1</td></tr><tr><td></td><td>2</td></tr></table>", "1\n\t2"},
+		{"table ending with an empty row before a paragraph", "<table><tr><td>a</td></tr><tr><td></td></tr></table><p>b</p>", "a\n\nb"},
+		{"table ending inside an empty cell", "<table><tr><td>1<td></table>after", "1\n\nafter"},
+		{"text after a table row", "<table><tr><td>1</td><td></td></tr>x", "1\nx"},
 		{"table between paragraphs", "<p>a</p><table><tr><td>1</td></tr></table><p>b</p>", "a\n\n1\n\nb"},
 	}
 

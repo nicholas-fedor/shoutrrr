@@ -2,6 +2,7 @@ package format
 
 import (
 	"bytes"
+	"math"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,9 @@ type textWriter struct {
 	quotes int
 	// tabs is the number of tabs to write before the next text of the row.
 	tabs int
+	// cellBreaks is the number of line breaks that were due when the open
+	// table cell started.
+	cellBreaks int
 	// preformatted is the number of open pre elements.
 	preformatted int
 	// linkStart is where the text written since the last link opened starts
@@ -68,6 +72,10 @@ type textWriter struct {
 	marker itemMarker
 	// rowHasCell reports whether the open table row has started a cell.
 	rowHasCell bool
+	// rowHasText reports whether a cell of the open table row holds text.
+	rowHasText bool
+	// cellStart reports whether the open table cell holds no text yet.
+	cellStart bool
 	// space reports whether whitespace followed the last text.
 	space bool
 }
@@ -165,6 +173,13 @@ func (r *htmlReader) next() (nethtml.TokenType, []byte) {
 		case nethtml.StartTagToken, nethtml.SelfClosingTagToken:
 			name := tagName(r.tokenizer.Raw(), &r.name)
 
+			// No script runs here, so the content of a noscript element
+			// displays. The tokenizer reads it as HTML only when told to,
+			// inside a template too.
+			if string(name) == "noscript" {
+				r.tokenizer.NextIsNotRawText()
+			}
+
 			switch {
 			case string(name) == "template":
 				r.templates++
@@ -176,10 +191,6 @@ func (r *htmlReader) next() (nethtml.TokenType, []byte) {
 				continue
 			case r.templates > 0:
 				continue
-			case string(name) == "noscript":
-				// No script runs here, so the content of a noscript element
-				// displays. The tokenizer reads it as HTML only when told to.
-				r.tokenizer.NextIsNotRawText()
 			default:
 			}
 
@@ -214,28 +225,31 @@ func (r *htmlReader) next() (nethtml.TokenType, []byte) {
 // block asks for line breaks before the next text.
 //
 // Requests do not add up. Nested blocks therefore leave one blank line at
-// most. A line break also ends the table row, which drops the tabs of the
-// row's empty last cells.
+// most.
 //
 // Parameters:
 //   - breaks: the line breaks that the element takes, or 0 for none.
 func (w *textWriter) block(breaks int) {
-	if breaks == 0 {
-		return
-	}
-
 	w.breaks = max(w.breaks, breaks)
-	w.tabs = 0
 }
 
 // cell starts a table cell, separated from the cell before it by a tab that
 // is written once text follows it.
+//
+// A cell stays on its row's line. The line breaks that the blocks of the cell
+// before it left due are dropped, once the row has text.
 func (w *textWriter) cell() {
 	if w.rowHasCell {
 		w.tabs++
+
+		if w.rowHasText {
+			w.breaks = 0
+		}
 	}
 
 	w.rowHasCell = true
+	w.cellStart = true
+	w.cellBreaks = w.breaks
 }
 
 // closeLink ends the open link and writes its target after its text, unless
@@ -279,13 +293,26 @@ func (w *textWriter) closeList() {
 	w.listBreak()
 }
 
+// endRow ends the open table row.
+//
+// The tabs of the row's empty last cells are dropped. A row with text ends its
+// line once, whatever line breaks the blocks in its cells left due.
+func (w *textWriter) endRow() {
+	if w.rowHasText {
+		w.breaks = lineBreak
+	}
+
+	w.tabs = 0
+	w.rowHasCell = false
+	w.rowHasText = false
+	w.cellStart = false
+}
+
 // endTag handles an end tag.
 //
 // Parameters:
 //   - name: the lower-cased tag name.
 func (w *textWriter) endTag(name []byte) {
-	w.block(blockBreaks(name))
-
 	switch string(name) {
 	case "blockquote":
 		w.quotes = max(w.quotes-1, 0)
@@ -298,16 +325,27 @@ func (w *textWriter) endTag(name []byte) {
 		w.marker = noMarker
 	case "a":
 		w.closeLink()
+	case "tr", "table":
+		w.endRow()
 	default:
 	}
+
+	// The row ends before the element's own line breaks are asked for.
+	w.block(blockBreaks(name))
 }
 
 // flush writes what is due before text.
 //
-// On a new line that is the line breaks, the line's quote marks, and its list
-// item marker. Inside a line it is the space between two words. The tabs
-// between table cells follow either.
+// On a new line that is the line breaks and the line's quote marks. Inside a
+// line it is the space between two words. The tabs between table cells and
+// the list item marker follow either.
 func (w *textWriter) flush() {
+	// The blocks that open a table cell do not break its row.
+	if w.cellStart {
+		w.breaks = w.cellBreaks
+		w.cellStart = false
+	}
+
 	switch {
 	case w.out.Len() == 0 || w.breaks > 0:
 		if w.out.Len() > 0 {
@@ -319,8 +357,6 @@ func (w *textWriter) flush() {
 		for range min(w.quotes, maxPrefixDepth) {
 			w.out.WriteString("> ")
 		}
-
-		w.writeMarker()
 	case w.tabs == 0 && w.space:
 		w.out.WriteByte(' ')
 	default:
@@ -330,9 +366,12 @@ func (w *textWriter) flush() {
 		w.out.WriteByte('\t')
 	}
 
+	w.writeMarker()
+
 	w.breaks = 0
 	w.tabs = 0
 	w.space = false
+	w.rowHasText = w.rowHasCell
 }
 
 // item starts a list item on a line that opens with the item's marker.
@@ -348,7 +387,11 @@ func (w *textWriter) item() {
 	list := &w.lists[len(w.lists)-1]
 	w.marker = numberMarker
 	w.markerNumber = list.next
-	list.next++
+
+	// The numbers stop at the largest one instead of starting over below zero.
+	if list.next < math.MaxInt {
+		list.next++
+	}
 }
 
 // listBreak asks for the line breaks around a list.
@@ -448,7 +491,7 @@ func (w *textWriter) startTag(reader *htmlReader, name []byte) {
 	case "li":
 		w.item()
 	case "tr":
-		w.rowHasCell = false
+		w.endRow()
 	case "td", "th":
 		w.cell()
 	case "a":
@@ -517,7 +560,7 @@ func (w *textWriter) write(text []byte) {
 	w.out.Write(text)
 }
 
-// writeMarker writes the list item marker that the line starts with.
+// writeMarker writes the list item marker that is due.
 //
 // The marker is a dash, or the item's number in an ordered list. Each list
 // around the item's own indents it by two spaces.
@@ -580,12 +623,15 @@ func htmlToText(body string) string {
 		breaks:       0,
 		quotes:       0,
 		tabs:         0,
+		cellBreaks:   0,
 		preformatted: 0,
 		linkStart:    noLinkText,
 		markerDepth:  0,
 		markerNumber: 0,
 		marker:       noMarker,
 		rowHasCell:   false,
+		rowHasText:   false,
+		cellStart:    false,
 		space:        false,
 	}
 
