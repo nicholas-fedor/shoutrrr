@@ -129,6 +129,18 @@ func TestNewMessageEvent(t *testing.T) {
 			written: FormatMarkdown,
 			want:    apiReqSend{Body: strings.Repeat("> ", 8) + "deep"},
 		},
+		{
+			name:    "markdown image nested too deep",
+			message: strings.Repeat("> ", maxNesting) + "![logo](https://example.com/l.png)",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: strings.Repeat("> ", 8) + "logo (https://example.com/l.png)"},
+		},
+		{
+			name:    "markdown relative link",
+			message: "see [the docs](docs/a.html)",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "see the docs"},
+		},
 		{name: "markdown with a title alone", title: "Alert", written: FormatMarkdown, want: apiReqSend{Body: "Alert\n\n"}},
 		{name: "markdown without a title or text", message: "  ", written: FormatMarkdown, want: apiReqSend{Body: "  "}},
 	}

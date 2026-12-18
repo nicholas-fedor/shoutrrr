@@ -246,10 +246,6 @@ func newMessageEvent(title, message string, written messageFormat) apiReqSend {
 		//nolint:errcheck // Markdown to HTML is a conversion that ConvertFormat supports.
 		markdownHTML, _ := format.ConvertFormat(message, "markdown", "html")
 		rendered, fits = fitMarkdownHTML(markdownHTML)
-
-		if !fits {
-			rendered = markdownHTML
-		}
 	case FormatText:
 	default:
 	}

@@ -165,8 +165,10 @@ A message with no tags but paragraphs and line breaks, such as Markdown without 
 
 Shoutrrr fits rendered Markdown to what Matrix clients show:
 
+- A link whose target is not an absolute `https`, `http`, `ftp`, `mailto`, or `magnet` URL becomes its text, since clients drop other targets.
 - An image whose source is not an `mxc://` URL becomes a link to its source, since clients show images only from Matrix content.
-- Markdown whose tags would nest more than 100 levels deep goes out as plain text, as the specification allows no deeper nesting.
+- An image inside a link, or one whose source cannot be a link, such as a data image, becomes its alt text.
+- Markdown whose tags would nest more than 100 levels deep goes out as plain text, as the specification allows no deeper nesting. The plain text keeps the link targets of its images.
 
 Markdown follows [CommonMark](https://commonmark.org/), with three differences:
 
