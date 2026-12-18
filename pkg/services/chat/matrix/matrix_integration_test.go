@@ -482,6 +482,26 @@ func TestIntegrationSend(t *testing.T) {
 			},
 		},
 		{
+			name:     "markdown message with a title",
+			userInfo: ":" + accessToken,
+			query:    "&rooms=!ops:example.com&format=markdown&title=Alert",
+			message:  "Disk at **92%**",
+			want: func(t *testing.T) []apiRequest {
+				t.Helper()
+
+				return []apiRequest{
+					{method: http.MethodPost, path: joinPath("!ops:example.com"), auth: "Bearer " + accessToken, body: `{}`},
+					{
+						method: http.MethodPut,
+						path:   sendPath("!ops:example.com"),
+						auth:   "Bearer " + accessToken,
+						body: `{"msgtype":"m.text","body":"Alert\n\nDisk at 92%","format":"org.matrix.custom.html",` +
+							`"formatted_body":"<h1>Alert</h1><p>Disk at <strong>92%</strong></p>"}`,
+					},
+				}
+			},
+		},
+		{
 			name:     "access token and room ID not joined yet",
 			userInfo: ":" + accessToken,
 			query:    "&rooms=!ops:example.com",

@@ -7,7 +7,7 @@ Matrix is an open protocol for real-time communication. It is designed to allow 
 - __Matrix API v3 Compliance__: Implements the Matrix Client-Server API v3 specification
 - __Token-based Authentication__: Use pre-generated access tokens or password-based login
 - __Room Management__: Send messages to specific rooms or all joined rooms
-- __Formatted Messages__: Send HTML messages, with their plain text beside them
+- __Formatted Messages__: Send HTML or Markdown messages, with their plain text beside them
 - __Auto-Join__: Automatically accepts room invites when rooms are explicitly specified in the configuration
 - __TLS Support__: Secure connections, with options to disable TLS or skip certificate verification
 - __Idempotent Sending__: Uses transaction IDs to prevent duplicate messages
@@ -15,7 +15,7 @@ Matrix is an open protocol for real-time communication. It is designed to allow 
 ## URL Format
 
 !!! Info ""
-    matrix://[__`USER`__]:__`PASSWORD`__@__`HOST`__[:__`PORT`__]/[?rooms=__`ROOM_1`__[,__`ROOM_2`__]][&format=html][&disabletls=yes][&skiptlsverify=yes]
+    matrix://[__`USER`__]:__`PASSWORD`__@__`HOST`__[:__`PORT`__]/[?rooms=__`ROOM_1`__[,__`ROOM_2`__]][&format=__`FORMAT`__][&disabletls=yes][&skiptlsverify=yes]
 
 If the port is omitted, the default port 443 (HTTPS) is used.
 
@@ -139,14 +139,21 @@ The Matrix service now supports the `title` parameter. When provided, the title 
 ## Formatted Messages
 
 Matrix messages are plain text unless they carry a formatted body.
-With `format=html`, the message is read as HTML.
+The `format` key says what the message is written in:
+
+| Value | The message is |
+| --- | --- |
+| `text` (default) | Plain text, sent as written. |
+| `html` | HTML. |
+| `markdown` | Markdown, rendered to HTML. |
+
 The key is also a send param, so a sender can choose the format for each message.
 
-Shoutrrr then sends the message twice in one event:
+An HTML or Markdown message goes out twice in one event:
 
 | Event field | Content |
 | --- | --- |
-| `formatted_body` | The message as written, with `format` set to `org.matrix.custom.html`. |
+| `formatted_body` | The HTML: the message as written, or the HTML its Markdown renders to. `format` is set to `org.matrix.custom.html`. |
 | `body` | The text of the HTML. |
 
 Clients that render HTML show the formatted body.
@@ -154,6 +161,13 @@ Other clients show the plain body, and so do most push notifications.
 
 In the plain body, each paragraph and list item takes a line of its own.
 A link is followed by its target in parentheses.
+A message whose text is the message itself, such as one without tags or Markdown syntax, needs no formatted body and goes out as plain text.
+
+Markdown follows [CommonMark](https://commonmark.org/), with three differences:
+
+- A single line break stays a line break.
+- HTML written in the Markdown is shown as text.
+- A link or image whose target uses the `javascript`, `vbscript`, `file`, or `data` scheme loses its target. A target that starts `data:image/png;`, `gif;`, `jpeg;`, or `webp;` is kept.
 
 A title becomes a heading (`<h1>`) in the formatted body and a line of its own in the plain body.
 Characters in the title that HTML reads as markup are escaped.
@@ -175,12 +189,37 @@ Characters in the title that HTML reads as markup are escaped.
     The nightly run finished. See the report (https://example.com/runs/42).
     ```
 
+!!! Example "Markdown Message"
+
+    ```bash
+    shoutrrr send \
+      --url 'matrix://:ACCESS_TOKEN@matrix.example.com/?rooms=!ROOM_ID:example.com&format=markdown' \
+      --title 'Backup' \
+      --message 'The nightly run **finished**. See [the report](https://example.com/runs/42).'
+    ```
+
+    Formatted body:
+
+    ```html
+    <h1>Backup</h1><p>The nightly run <strong>finished</strong>. See <a href="https://example.com/runs/42">the report</a>.</p>
+    ```
+
+    Plain body:
+
+    ```text
+    Backup
+
+    The nightly run finished. See the report (https://example.com/runs/42).
+    ```
+
 !!! Note
     The Matrix specification lists the [tags and attributes](https://spec.matrix.org/latest/client-server-api/#mroommessage-msgtypes) a message may use.
     A client leaves out anything else.
     The specification asks senders to keep to the same list.
-    Shoutrrr sends the message as written.
+    Shoutrrr sends an HTML message as written.
     Escape any text from another source before placing it in the HTML.
+    The list allows a link only to an absolute `https`, `http`, `ftp`, `mailto`, or `magnet` URL, and an image only when its source is an `mxc://` URL.
+    Tags may nest at most 100 levels deep.
 
 ## Rooms
 

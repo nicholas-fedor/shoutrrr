@@ -221,7 +221,9 @@ func hasErrorCode(err error, code string) bool {
 
 // newMessageEvent returns the content of the event that sends a message.
 //
-// The formatted body is an HTML message as written. The plain body is its text.
+// The formatted body is an HTML message as written, or the HTML that a Markdown
+// message renders to. The plain body is the text of that HTML. A message whose
+// text is the message itself needs no formatting, so it is sent as plain text.
 // A title goes before the message. It is a line followed by a blank line in the
 // plain body and a heading in the formatted body.
 //
@@ -237,17 +239,27 @@ func newMessageEvent(title, message string, written messageFormat) apiReqSend {
 
 	switch written {
 	case FormatHTML:
-		//nolint:errcheck // HTML to text is a conversion that ConvertFormat supports.
-		event.Body, _ = format.ConvertFormat(message, "html", "text")
 		event.FormattedBody = message
+	case FormatMarkdown:
+		//nolint:errcheck // Markdown to HTML is a conversion that ConvertFormat supports.
+		event.FormattedBody, _ = format.ConvertFormat(message, "markdown", "html")
 	case FormatText:
 	default:
+	}
+
+	if event.FormattedBody != "" {
+		//nolint:errcheck // HTML to text is a conversion that ConvertFormat supports.
+		event.Body, _ = format.ConvertFormat(event.FormattedBody, "html", "text")
+
+		if event.Body == strings.TrimSpace(message) {
+			event.FormattedBody = ""
+		}
 	}
 
 	if title = strings.TrimSpace(title); title != "" {
 		event.Body = title + "\n\n" + event.Body
 
-		if written == FormatHTML {
+		if event.FormattedBody != "" {
 			event.FormattedBody = "<h1>" + html.EscapeString(title) + "</h1>" + event.FormattedBody
 		}
 	}

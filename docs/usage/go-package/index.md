@@ -265,6 +265,11 @@ body, err := format.ConvertFormat("Hello **world**", "markdown", "text")
 
 Supported conversions: `text` ↔ `markdown` ↔ `html`.
 
+Markdown converts to HTML as [CommonMark](https://commonmark.org/) specifies, with three differences.
+A single line break becomes a `<br>` tag.
+HTML written in the Markdown is shown as text.
+A link or image whose target uses the `javascript`, `vbscript`, `file`, or `data` scheme loses its target. A target that starts `data:image/png;`, `gif;`, `jpeg;`, or `webp;` is kept.
+
 HTML converts to text as it displays.
 Each paragraph, heading, list item, and table row takes a line of its own.
 A link is followed by its target in parentheses.

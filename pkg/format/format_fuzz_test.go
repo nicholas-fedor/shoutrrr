@@ -161,6 +161,64 @@ func FuzzPropKeyResolver(f *testing.F) {
 	})
 }
 
+// FuzzMarkdownToHTML checks the HTML that any input renders to as Markdown.
+//
+// Every tag is one that Markdown produces, so HTML written in the input never
+// becomes HTML in the output. No link or image target uses a script scheme,
+// once its entities are decoded and the tabs, line breaks, and leading spaces
+// that a browser ignores are removed. The output never ends with a line break.
+//
+// The seed corpus covers each construct, HTML written as blocks and inline,
+// script links in mixed case and written with entities, and broken markup.
+func FuzzMarkdownToHTML(f *testing.F) {
+	for _, seed := range []string{
+		"# Title\n\n**bold** _em_ `code` [link](https://example.com) ![img](https://example.com/a.png)",
+		"- a\n- b\n\n1. c\n2. d\n\n> quote\n\n---\n\n```go\nx := 1\n```",
+		"<div onclick=\"x()\">\nblock\n</div>\n\n<b>bold</b> <img src=x onerror=y> <!-- c -->",
+		"[a](javascript:alert(1)) [b](JaVaScRiPt:x) [c](&#106;avascript:x) [d](<java\tscript:x>)",
+		"[e](vbscript:x) [f](file:///etc/passwd) ![g](data:image/png;base64,AA) [h](data:text/html,x)",
+		"[ref][r]\n\n[r]: javascript:x\n\n<https://example.com> <mailto:a@example.com>",
+		"<javascript:alert(1)> <VBSCRIPT:x> <data:text/html,x> ![i](&#106;avascript:x)",
+		"*a **b* c** [unclosed](x \\\n",
+	} {
+		f.Add(seed)
+	}
+
+	// tags lists the elements that Markdown renders to.
+	tags := []string{
+		"a", "blockquote", "br", "code", "em", "h1", "h2", "h3", "h4", "h5", "h6",
+		"hr", "img", "li", "ol", "p", "pre", "strong", "ul",
+	}
+
+	f.Fuzz(func(t *testing.T, input string) {
+		got, err := ConvertFormat(input, "markdown", "html")
+		require.NoError(t, err)
+		require.False(t, strings.HasSuffix(got, "\n"), "output ends with a line break")
+
+		tokenizer := nethtml.NewTokenizer(strings.NewReader(got))
+
+		for {
+			kind := tokenizer.Next()
+			if kind == nethtml.ErrorToken {
+				break
+			}
+
+			if kind != nethtml.StartTagToken && kind != nethtml.SelfClosingTagToken {
+				continue
+			}
+
+			token := tokenizer.Token()
+			require.Contains(t, tags, token.Data, "tag in %q", got)
+
+			for _, attr := range token.Attr {
+				if attr.Key == "href" || attr.Key == "src" {
+					require.False(t, isScriptURL(attr.Val), "%s=%q in %q", attr.Key, attr.Val, got)
+				}
+			}
+		}
+	})
+}
+
 // FuzzHTMLToText checks the plain text that any input converts to as HTML.
 //
 // The text never starts or ends with a line break. Its length stays in
@@ -278,4 +336,28 @@ func FuzzTagName(f *testing.F) {
 			}
 		}
 	})
+}
+
+// isScriptURL reports whether a browser would read a URL with a scheme that
+// can run script or reach local files.
+//
+// The URL Standard removes tabs and line breaks from a URL and trims leading
+// spaces and control characters before reading its scheme. A data URL is
+// allowed only for PNG, GIF, JPEG, and WebP images.
+//
+// Parameters:
+//   - target: the decoded value of an href or src attribute.
+//
+// Returns:
+//   - bool: whether the target uses such a scheme.
+func isScriptURL(target string) bool {
+	target = strings.TrimLeftFunc(target, func(r rune) bool { return r <= ' ' })
+	target = strings.ToLower(strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(target))
+	hasPrefix := func(prefix string) bool { return strings.HasPrefix(target, prefix) }
+
+	if slices.ContainsFunc([]string{"data:image/png", "data:image/gif", "data:image/jpeg", "data:image/webp"}, hasPrefix) {
+		return false
+	}
+
+	return slices.ContainsFunc([]string{"javascript:", "vbscript:", "file:", "data:"}, hasPrefix)
 }

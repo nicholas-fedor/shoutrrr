@@ -31,13 +31,8 @@ func TestAPIResErrorMessage(t *testing.T) {
 	}
 }
 
-// TestNewMessageEvent verifies the event content for each format.
-//
-// A text message is the plain body. An HTML message is the formatted body, with
-// its text as the plain body. A trimmed title goes before both. It is a line
-// followed by a blank line in the plain body and an escaped heading in the
-// formatted body. An HTML message without a title or text has no formatted
-// body.
+// TestNewMessageEvent verifies the event content for each format, with and
+// without a title.
 func TestNewMessageEvent(t *testing.T) {
 	t.Parallel()
 
@@ -76,17 +71,40 @@ func TestNewMessageEvent(t *testing.T) {
 		{
 			name:    "html with a title that holds markup",
 			title:   `a  < b & "c"`,
-			message: "ok",
+			message: "<b>ok</b>",
 			written: FormatHTML,
-			want:    apiReqSend{Body: "a  < b & \"c\"\n\nok", FormattedBody: "<h1>a  &lt; b &amp; &#34;c&#34;</h1>ok"},
+			want:    apiReqSend{Body: "a  < b & \"c\"\n\nok", FormattedBody: "<h1>a  &lt; b &amp; &#34;c&#34;</h1><b>ok</b>"},
+		},
+		{name: "html without tags", title: "Alert", message: "Disk full", written: FormatHTML, want: apiReqSend{Body: "Alert\n\nDisk full"}},
+		{name: "html with a title alone", title: "Alert", written: FormatHTML, want: apiReqSend{Body: "Alert\n\n"}},
+		{name: "html without a title or message", written: FormatHTML, want: apiReqSend{Body: ""}},
+		{
+			name:    "markdown",
+			message: "Disk at **92%**, see [the dashboard](https://example.com/d).",
+			written: FormatMarkdown,
+			want: apiReqSend{
+				Body:          "Disk at 92%, see the dashboard (https://example.com/d).",
+				FormattedBody: `<p>Disk at <strong>92%</strong>, see <a href="https://example.com/d">the dashboard</a>.</p>`,
+			},
 		},
 		{
-			name:    "html with a title alone",
-			title:   "Alert",
-			written: FormatHTML,
-			want:    apiReqSend{Body: "Alert\n\n", FormattedBody: "<h1>Alert</h1>"},
+			name:    "markdown with a title",
+			title:   " Jobs <2> ",
+			message: "- a\n- **b**",
+			written: FormatMarkdown,
+			want: apiReqSend{
+				Body:          "Jobs <2>\n\n- a\n- b",
+				FormattedBody: "<h1>Jobs &lt;2&gt;</h1><ul>\n<li>a</li>\n<li><strong>b</strong></li>\n</ul>",
+			},
 		},
-		{name: "html without a title or message", written: FormatHTML, want: apiReqSend{Body: ""}},
+		{
+			name:    "markdown without formatting",
+			message: "Updated my_container_name\nand restarted it.\n",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "Updated my_container_name\nand restarted it."},
+		},
+		{name: "markdown with a title alone", title: "Alert", written: FormatMarkdown, want: apiReqSend{Body: "Alert\n\n"}},
+		{name: "markdown without a title or text", message: "  ", written: FormatMarkdown, want: apiReqSend{Body: "  "}},
 	}
 
 	for _, tt := range tests {

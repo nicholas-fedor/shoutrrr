@@ -42,9 +42,9 @@ func (acceptingHomeserver) Do(req *http.Request) (*http.Response, error) {
 }
 
 // BenchmarkSend measures sends to one listed room and to three listed rooms. It
-// also measures a send to the three rooms the account has joined, and a send of
-// an HTML message with a title to one room. The homeserver accepts every
-// request, and the logger discards records.
+// also measures a send to the three rooms the account has joined, and sends of
+// an HTML and a Markdown message with a title to one room. The homeserver
+// accepts every request, and the logger discards records.
 func BenchmarkSend(b *testing.B) {
 	// sends lists the query and the message of each case.
 	sends := []struct {
@@ -59,6 +59,11 @@ func BenchmarkSend(b *testing.B) {
 			name:    "html message",
 			query:   "?rooms=!a:example.com&format=html&title=Alert",
 			message: `<p>Disk at <b>92%</b>, see <a href="https://example.com/d">the dashboard</a>.</p>`,
+		},
+		{
+			name:    "markdown message",
+			query:   "?rooms=!a:example.com&format=markdown&title=Alert",
+			message: "Disk at **92%**, see [the dashboard](https://example.com/d).",
 		},
 	}
 

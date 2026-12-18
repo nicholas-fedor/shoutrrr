@@ -245,6 +245,7 @@ Every service follows the same rules, so services behave alike for users and for
 - Give every key a `desc` tag, which the docs and the CLI show.
 - Name the key that sets the format a message is written in `format`, with the values `Text`, `HTML`, and `Markdown` for the formats the service takes.
   Keys that predate this rule, such as Telegram's `parsemode`, keep their names.
+- Convert between message formats with `format.ConvertFormat`, such as Markdown to the HTML a provider takes, instead of a converter of the service's own.
 - Read the URL query with `format.ApplyQuery`.
   It matches keys in any case and rejects a key given in two spellings.
 - Read a service URL by its values, and give no particular URL, host, or user its own handling.
