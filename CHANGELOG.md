@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update step-security/harden-runner action to v2.24.1 by @renovate[bot] in [#2562](https://github.com/nicholas-fedor/shoutrrr/pull/2562)
 - Update dependency platformdirs to v4.16.0 by @renovate[bot] in [#2560](https://github.com/nicholas-fedor/shoutrrr/pull/2560)
 - Update dependency mkdocs-material to v9.8.3 by @renovate[bot] in [#2556](https://github.com/nicholas-fedor/shoutrrr/pull/2556)
 - Update matrixdotorg/synapse:latest docker digest to 51cd875 by @renovate[bot] in [#2548](https://github.com/nicholas-fedor/shoutrrr/pull/2548)
