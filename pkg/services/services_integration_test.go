@@ -91,6 +91,7 @@ func TestIntegrationDefaultClientsUseProxyEnvironment(t *testing.T) {
 		{"ntfy", "ntfy://ntfy.example.invalid/topic", "ntfy.example.invalid:443"},
 		{"signal", "signal://signal.example.invalid:8080/+15551234567/+15559876543", "signal.example.invalid:8080"},
 		{"signalgrid", "signalgrid://SECRETsignalgridKEY@channel", "api.signalgrid.co:443"},
+		{"watchgoose", "watchgoose://SECRETwatchgooseKEY/check", "watchgoose.com:443"},
 	}
 
 	for _, tt := range tests {

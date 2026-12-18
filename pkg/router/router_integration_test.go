@@ -631,6 +631,20 @@ var fixtures = []fixture{
 		body:    `{"sid":"SM123"}`,
 	},
 	{
+		// Every option is set, so the checks have a value of each to vary.
+		scheme:  "watchgoose",
+		url:     "watchgoose://SECRETwatchgoosePINGKEY/contract-check?create=yes&rid=123e4567-e89b-12d3-a456-426614174000&state=start&title=Contract",
+		secrets: []string{"SECRETwatchgoosePINGKEY"},
+		body:    "OK",
+	},
+	{
+		// A check named by its UUID, which is the secret of its ping URL.
+		scheme:  "watchgoose",
+		url:     "watchgoose://5ec2e7c0-ffee-4bad-8c0d-e5ec2e7c0de5",
+		secrets: []string{"5ec2e7c0-ffee-4bad-8c0d-e5ec2e7c0de5"},
+		body:    "OK",
+	},
+	{
 		scheme:  "wecom",
 		url:     "wecom://SECRETwecomKEY",
 		secrets: []string{"SECRETwecomKEY"},

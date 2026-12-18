@@ -393,6 +393,7 @@ jobs:
 | Teams          | Microsoft Teams webhooks                |
 | Telegram       | Telegram bots                           |
 | Twilio         | Twilio SMS notifications                |
+| Watchgoose     | Watchgoose heartbeat pings              |
 | WeCom          | WeCom (WeChat Work) webhook bots        |
 | XMPP           | XMPP chat and MUC notifications         |
 | Zulip          | Zulip chat                              |
