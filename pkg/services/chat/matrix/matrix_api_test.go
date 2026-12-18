@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,13 +32,8 @@ func TestAPIResErrorMessage(t *testing.T) {
 	}
 }
 
-// TestNewMessageEvent verifies the event content for each format.
-//
-// A text message is the plain body. An HTML message is the formatted body, with
-// its text as the plain body. A trimmed title goes before both. It is a line
-// followed by a blank line in the plain body and an escaped heading in the
-// formatted body. An HTML message without a title or text has no formatted
-// body.
+// TestNewMessageEvent verifies the event content for each format, with and
+// without a title.
 func TestNewMessageEvent(t *testing.T) {
 	t.Parallel()
 
@@ -76,17 +72,93 @@ func TestNewMessageEvent(t *testing.T) {
 		{
 			name:    "html with a title that holds markup",
 			title:   `a  < b & "c"`,
-			message: "ok",
+			message: "<b>ok</b>",
 			written: FormatHTML,
-			want:    apiReqSend{Body: "a  < b & \"c\"\n\nok", FormattedBody: "<h1>a  &lt; b &amp; &#34;c&#34;</h1>ok"},
+			want:    apiReqSend{Body: "a  < b & \"c\"\n\nok", FormattedBody: "<h1>a  &lt; b &amp; &#34;c&#34;</h1><b>ok</b>"},
+		},
+		{name: "html without tags", message: "Disk full", written: FormatHTML, want: apiReqSend{Body: "Disk full"}},
+		{
+			name:    "html without tags with a title",
+			title:   "Alert",
+			message: "<p>Disk full</p>",
+			written: FormatHTML,
+			want:    apiReqSend{Body: "Alert\n\nDisk full", FormattedBody: "<h1>Alert</h1><p>Disk full</p>"},
+		},
+		{name: "html with a title alone", title: "Alert", written: FormatHTML, want: apiReqSend{Body: "Alert\n\n"}},
+		{name: "html without a title or message", written: FormatHTML, want: apiReqSend{Body: ""}},
+		{
+			name:    "markdown",
+			message: "Disk at **92%**, see [the dashboard](https://example.com/d).",
+			written: FormatMarkdown,
+			want: apiReqSend{
+				Body:          "Disk at 92%, see the dashboard (https://example.com/d).",
+				FormattedBody: `<p>Disk at <strong>92%</strong>, see <a href="https://example.com/d">the dashboard</a>.</p>`,
+			},
 		},
 		{
-			name:    "html with a title alone",
-			title:   "Alert",
-			written: FormatHTML,
-			want:    apiReqSend{Body: "Alert\n\n", FormattedBody: "<h1>Alert</h1>"},
+			name:    "markdown with a title",
+			title:   " Jobs <2> ",
+			message: "- a\n- **b**",
+			written: FormatMarkdown,
+			want: apiReqSend{
+				Body:          "Jobs <2>\n\n- a\n- b",
+				FormattedBody: "<h1>Jobs &lt;2&gt;</h1><ul>\n<li>a</li>\n<li><strong>b</strong></li>\n</ul>",
+			},
 		},
-		{name: "html without a title or message", written: FormatHTML, want: apiReqSend{Body: ""}},
+		{
+			name:    "markdown without formatting",
+			message: "Updated my_container_name\nand restarted it.\n",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "Updated my_container_name\nand restarted it."},
+		},
+		{name: "html of paragraphs", message: "<p>Disk full</p>", written: FormatHTML, want: apiReqSend{Body: "Disk full"}},
+		{
+			name:    "markdown list",
+			message: "- a\n- b",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "- a\n- b", FormattedBody: "<ul>\n<li>a</li>\n<li>b</li>\n</ul>"},
+		},
+		{
+			name:    "markdown quote",
+			message: "> quoted",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "> quoted", FormattedBody: "<blockquote>\n<p>quoted</p>\n</blockquote>"},
+		},
+		{
+			name:    "markdown image",
+			message: "![logo](https://example.com/l.png)",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "logo (https://example.com/l.png)", FormattedBody: `<p><a href="https://example.com/l.png">logo</a></p>`},
+		},
+		{
+			name:    "markdown nested too deep",
+			message: strings.Repeat("> ", maxNesting) + "deep",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: strings.Repeat("> ", 8) + "deep"},
+		},
+		{
+			name:    "markdown image nested too deep",
+			message: strings.Repeat("> ", maxNesting) + "![logo](https://example.com/l.png)",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: strings.Repeat("> ", 8) + "logo (https://example.com/l.png)"},
+		},
+		{
+			name:    "markdown autolink inside a link",
+			message: "[a <https://x.example> b](https://y.example)",
+			written: FormatMarkdown,
+			want: apiReqSend{
+				Body:          "a https://x.example b (https://y.example)",
+				FormattedBody: `<p><a href="https://y.example">a https://x.example b</a></p>`,
+			},
+		},
+		{
+			name:    "markdown relative link",
+			message: "see [the docs](docs/a.html)",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "see the docs"},
+		},
+		{name: "markdown with a title alone", title: "Alert", written: FormatMarkdown, want: apiReqSend{Body: "Alert\n\n"}},
+		{name: "markdown without a title or text", message: "  ", written: FormatMarkdown, want: apiReqSend{Body: "  "}},
 	}
 
 	for _, tt := range tests {

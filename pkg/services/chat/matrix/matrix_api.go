@@ -221,9 +221,13 @@ func hasErrorCode(err error, code string) bool {
 
 // newMessageEvent returns the content of the event that sends a message.
 //
-// The formatted body is an HTML message as written. The plain body is its text.
-// A title goes before the message. It is a line followed by a blank line in the
-// plain body and a heading in the formatted body.
+// The formatted body is an HTML message as written, or the HTML that a Markdown
+// message renders to, fitted to what Matrix clients show. The plain body is the
+// text of that HTML. A message without a title whose HTML has no tags but
+// paragraphs and line breaks needs no formatting, so it is sent as plain text,
+// and so is Markdown that nests deeper than Matrix allows. A title goes before
+// the message. It is a line followed by a blank line in the plain body and a
+// heading in the formatted body.
 //
 // Parameters:
 //   - title: the title, or blank for none.
@@ -234,20 +238,35 @@ func hasErrorCode(err error, code string) bool {
 //   - apiReqSend: the event content.
 func newMessageEvent(title, message string, written messageFormat) apiReqSend {
 	event := apiReqSend{Body: message, FormattedBody: ""}
+	rendered, fits := "", true
 
 	switch written {
 	case FormatHTML:
-		//nolint:errcheck // HTML to text is a conversion that ConvertFormat supports.
-		event.Body, _ = format.ConvertFormat(message, "html", "text")
-		event.FormattedBody = message
+		rendered = message
+	case FormatMarkdown:
+		//nolint:errcheck // Markdown to HTML is a conversion that ConvertFormat supports.
+		markdownHTML, _ := format.ConvertFormat(message, "markdown", "html")
+		rendered, fits = fitMarkdownHTML(markdownHTML)
 	case FormatText:
 	default:
 	}
 
-	if title = strings.TrimSpace(title); title != "" {
+	title = strings.TrimSpace(title)
+
+	if rendered != "" {
+		//nolint:errcheck // HTML to text is a conversion that ConvertFormat supports.
+		event.Body, _ = format.ConvertFormat(rendered, "html", "text")
+
+		// A title is a heading, which plain text cannot show.
+		if fits && (title != "" || !onlyParagraphs(rendered)) {
+			event.FormattedBody = rendered
+		}
+	}
+
+	if title != "" {
 		event.Body = title + "\n\n" + event.Body
 
-		if written == FormatHTML {
+		if event.FormattedBody != "" {
 			event.FormattedBody = "<h1>" + html.EscapeString(title) + "</h1>" + event.FormattedBody
 		}
 	}

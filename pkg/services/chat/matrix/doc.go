@@ -46,8 +46,9 @@
 //     to all joined rooms.
 //   - title: notification title to prepend to the message
 //   - format: the format the message is written in, "text" by default. With
-//     "html" the message is sent as the event's formatted body, and its
-//     plain text as the body. A title is then sent as a heading.
+//     "html" the message is the event's formatted body, and with "markdown" it
+//     is rendered to HTML for it. The body is the text of that HTML, and a
+//     formatted message gets its title as a heading.
 //   - disabletls: set to "yes" or "true" to disable TLS (not recommended)
 //   - skiptlsverify: set to "yes" or "true" to skip verification of the
 //     homeserver's TLS certificate, such as a self-signed one
@@ -83,6 +84,11 @@
 //
 //	url := "matrix://:access_token@matrix.example.com?format=html"
 //	err := shoutrrr.Send(url, "Disk at <b>92%</b>")
+//
+// ## Notification written in Markdown
+//
+//	url := "matrix://:access_token@matrix.example.com?format=markdown"
+//	err := shoutrrr.Send(url, "Disk at **92%**")
 //
 // ## Custom port and TLS disabled
 //

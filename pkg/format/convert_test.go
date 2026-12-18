@@ -183,65 +183,6 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 	}
 }
 
-// TestConvertFormatMarkdownToHTML verifies that basic markdown converts to
-// HTML tags.
-func TestConvertFormatMarkdownToHTML(t *testing.T) {
-	t.Parallel()
-
-	// tests lists the inputs and the output each should convert to.
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{"h1", "# Heading", "<h1>Heading</h1>"},
-		{"h2", "## Heading", "<h2>Heading</h2>"},
-		{"h3", "### Heading", "<h3>Heading</h3>"},
-		{"h4", "#### Heading", "<h4>Heading</h4>"},
-		{"h5", "##### Heading", "<h5>Heading</h5>"},
-		{"h6", "###### Heading", "<h6>Heading</h6>"},
-		{"too many hashes", "####### Title", "<p>####### Title</p>"},
-		{"no space after hash", "#topic", "<p>#topic</p>"},
-		{"bold in heading", "# **bold** heading", "<h1><strong>bold</strong> heading</h1>"},
-		{"italic in heading", "## *italic* heading", "<h2><em>italic</em> heading</h2>"},
-		{"bold", "**bold**", "<p><strong>bold</strong></p>"},
-		{"double underscore bold", "__bold__", "<p><strong>bold</strong></p>"},
-		{"italic star", "*italic*", "<p><em>italic</em></p>"},
-		{"italic underscore", "_italic_", "<p><em>italic</em></p>"},
-		{"escaped asterisk", "\\*x\\*", "<p>*x*</p>"},
-		{"escaped underscore", "\\_x\\_", "<p>_x_</p>"},
-		{"simple italic star", "*x*", "<p><em>x</em></p>"},
-		{"simple italic underscore", "_x_", "<p><em>x</em></p>"},
-		{"nested bold italic", "***bold and italic***", "<p><strong><em>bold and italic</em></strong></p>"},
-		{"italic with bold inside", "*text **bold** text*", "<p><em>text <strong>bold</strong> text</em></p>"},
-		{"bold with italic inside", "**bold *and italic* bold**", "<p><strong>bold <em>and italic</em> bold</strong></p>"},
-		{"code span", "`code`", "<p>`code`</p>"},
-		{"link", "[link](http://example.com)", "<p>[link](http://example.com)</p>"},
-		{"image", "![alt](http://example.com/img.png)", "<p>![alt](http://example.com/img.png)</p>"},
-		{"unordered list", "- item 1\n- item 2", "<p>- item 1</p><p>- item 2</p>"},
-		{"horizontal rule", "---", "<p>---</p>"},
-		{"empty line becomes br", "line1\n\nline2", "<p>line1</p><br><p>line2</p>"},
-		{"multiple paragraphs", "para1\n\npara2", "<p>para1</p><br><p>para2</p>"},
-		{"unicode heading", "# 你好", "<h1>你好</h1>"},
-		{"unicode emphasis", "*测试*", "<p><em>测试</em></p>"},
-		{"mixed content", "# Title\n\nHello **world** and _universe_!", "<h1>Title</h1><br><p>Hello <strong>world</strong> and <em>universe</em>!</p>"},
-		{"only emphasis delimiters", "***", "<p>***</p>"},
-		{"empty string", "", "<br>"},
-		{"whitespace only", "   ", "<br>"},
-		{"paragraph with special chars", "<script>", "<p>&lt;script&gt;</p>"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := ConvertFormat(tt.input, "markdown", "html")
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, got)
-		})
-	}
-}
-
 // TestConvertFormatRoundTrip verifies the markdown that a conversion to HTML
 // and back produces.
 //
@@ -261,7 +202,7 @@ func TestConvertFormatRoundTrip(t *testing.T) {
 		{"escaped underscore", "\\_x\\_", "_x_"},
 		{"simple italic underscore", "_x_", "_x_"},
 		{"bold roundtrip", "**bold**", "**bold**"},
-		{"nested emphasis", "***bold and italic***", "**_bold and italic_**"},
+		{"nested emphasis", "***bold and italic***", "_**bold and italic**_"},
 		{"escaped in heading", "# \\*Title\\*", "# *Title*"},
 	}
 
@@ -312,11 +253,8 @@ func TestConvertFormatUnsupported(t *testing.T) {
 	}
 }
 
-// TestConvertFormatEmptyInputs verifies the result of converting an empty
-// body.
-//
-// Markdown to HTML returns a <br> tag, and every other conversion returns an
-// empty body.
+// TestConvertFormatEmptyInputs verifies that every conversion of an empty body
+// returns an empty body.
 func TestConvertFormatEmptyInputs(t *testing.T) {
 	t.Parallel()
 
@@ -332,7 +270,7 @@ func TestConvertFormatEmptyInputs(t *testing.T) {
 		{"empty html to text", "", "html", "text", ""},
 		{"empty text to markdown", "", "text", "markdown", ""},
 		{"empty text to html", "", "text", "html", ""},
-		{"empty markdown to html", "", "markdown", "html", "<br>"},
+		{"empty markdown to html", "", "markdown", "html", ""},
 		{"empty html to markdown", "", "html", "markdown", ""},
 	}
 

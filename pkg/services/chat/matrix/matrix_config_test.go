@@ -207,6 +207,7 @@ func TestConfigFormat(t *testing.T) {
 		{name: "text", query: "?format=text", want: FormatText, wantQuery: ""},
 		{name: "html", query: "?format=html", want: FormatHTML, wantQuery: "format=HTML"},
 		{name: "upper case", query: "?format=HTML", want: FormatHTML, wantQuery: "format=HTML"},
+		{name: "markdown", query: "?format=markdown", want: FormatMarkdown, wantQuery: "format=Markdown"},
 	}
 
 	for _, tt := range tests {
@@ -227,10 +228,10 @@ func TestConfigFormat(t *testing.T) {
 func TestConfigFormatInvalid(t *testing.T) {
 	t.Parallel()
 
-	err := (&Config{}).SetURL(parseTestURL(t, "matrix://:token@matrix.example.com?format=markdown"))
+	err := (&Config{}).SetURL(parseTestURL(t, "matrix://:token@matrix.example.com?format=rtf"))
 	require.ErrorIs(t, err, format.ErrInvalidEnumValue)
 
-	for _, value := range []messageFormat{-1, FormatHTML + 1} {
+	for _, value := range []messageFormat{-1, FormatMarkdown + 1} {
 		config := &Config{Host: "matrix.example.com", Password: "token", Format: value}
 
 		require.ErrorIs(t, config.prepare(), format.ErrInvalidEnumValue, "format %d", int(value))
