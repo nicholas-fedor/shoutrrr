@@ -63,11 +63,11 @@ func FuzzAPIReqSendEncode(f *testing.F) {
 // the limits the Matrix specification sets.
 //
 // Every image has an mxc:// source, and every link a target Matrix allows. No
-// link holds another, and no tag nests deeper than the limit.
+// link holds another or ends without one, and no tag nests deeper than the limit.
 //
 // The seed corpus holds images from a URL, from Matrix content, from a data URL,
-// without a source, and inside a link, a relative link, nested quotes and lists,
-// an image at the nesting limit, and plain paragraphs.
+// without a source, and inside a link, a relative link, autolinks inside links,
+// nested quotes and lists, an image at the nesting limit, and plain paragraphs.
 func FuzzNewMessageEvent(f *testing.F) {
 	f.Add("![a](https://example.com/a.png) ![b](mxc://example.com/b) ![c](javascript:x) ![](https://example.com/d)")
 	f.Add(strings.Repeat("> ", 101) + "x")
@@ -75,6 +75,7 @@ func FuzzNewMessageEvent(f *testing.F) {
 	f.Add("one\ntwo\n\nthree")
 	f.Add("[![a](https://example.com/a.png)](https://example.com/) [b](docs/b) ![c](data:image/png;base64,AAAA)")
 	f.Add(strings.Repeat("> ", 100) + "![a](https://example.com/a.png)")
+	f.Add("[a <https://x.example> b](https://y.example) [c <https://x.example> d](docs/y)")
 
 	f.Fuzz(func(t *testing.T, message string) {
 		event := newMessageEvent("", message, FormatMarkdown)
@@ -108,7 +109,12 @@ func FuzzNewMessageEvent(f *testing.F) {
 				depth++
 				require.LessOrEqual(t, depth, maxNesting, "nesting in %q", message)
 			case kind == nethtml.EndTagToken:
-				inLink = inLink && token.Data != "a"
+				if token.Data == "a" {
+					require.True(t, inLink, "link end tag without a link in %q", message)
+
+					inLink = false
+				}
+
 				depth--
 			default:
 			}

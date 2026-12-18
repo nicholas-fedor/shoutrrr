@@ -104,6 +104,36 @@ func TestFitMarkdownHTML(t *testing.T) {
 			wantFits: true,
 		},
 		{
+			name:     "link inside a link",
+			rendered: `<p><a href="https://y.example">a <a href="https://x.example">https://x.example</a> b</a></p>`,
+			want:     `<p><a href="https://y.example">a https://x.example b</a></p>`,
+			wantFits: true,
+		},
+		{
+			name:     "link end tag without a link",
+			rendered: `<img src="mxc://example.com/a" alt="a"> b</a>`,
+			want:     `<img src="mxc://example.com/a" alt="a"> b`,
+			wantFits: true,
+		},
+		{
+			name:     "dropped links side by side",
+			rendered: strings.Repeat(`<a href="docs/a">a</a>`, maxNesting+1),
+			want:     strings.Repeat("a", maxNesting+1),
+			wantFits: true,
+		},
+		{
+			name:     "link inside a dropped link",
+			rendered: `<p><a href="docs/y">a <a href="https://x.example">x</a> b</a> c</p>`,
+			want:     `<p>a <a href="https://x.example">x</a> b c</p>`,
+			wantFits: true,
+		},
+		{
+			name:     "image and link inside a link",
+			rendered: `<a href="https://y.example"><img src="https://i.example/a.png" alt="i"> <a href="https://x.example">x</a></a> z`,
+			want:     `<a href="https://y.example">i x</a> z`,
+			wantFits: true,
+		},
+		{
 			name:     "image after a link",
 			rendered: `<a href="https://example.com/">a</a><img src="https://example.com/b.png" alt="b">`,
 			want:     `<a href="https://example.com/">a</a><a href="https://example.com/b.png">b</a>`,
@@ -155,12 +185,12 @@ func TestAllowedLinkTarget(t *testing.T) {
 	}
 }
 
-// TestLinksAllowed verifies the scan of rendered Markdown for link targets
-// Matrix does not allow.
-func TestLinksAllowed(t *testing.T) {
+// TestLinksFit verifies the scan of rendered Markdown for link targets Matrix
+// does not allow and links inside links.
+func TestLinksFit(t *testing.T) {
 	t.Parallel()
 
-	// tests lists rendered HTML with whether all its link targets are allowed.
+	// tests lists rendered HTML with whether all its links fit.
 	tests := []struct {
 		name     string
 		rendered string
@@ -171,13 +201,16 @@ func TestLinksAllowed(t *testing.T) {
 		{name: "relative link after an allowed one", rendered: `<a href="https://a.example/">a</a><a href="b">b</a>`, want: false},
 		{name: "escaped scheme", rendered: `<a href="&#104;ttps://a.example/">a</a>`, want: true},
 		{name: "unclosed target", rendered: `<a href="https://a.example/`, want: false},
+		{name: "unclosed link", rendered: `<a href="https://a.example/">a`, want: false},
+		{name: "link inside a link", rendered: `<a href="https://a.example/">a <a href="https://b.example/">b</a></a>`, want: false},
+		{name: "links side by side", rendered: `<a href="https://a.example/">a</a> <a href="https://b.example/">b</a>`, want: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, linksAllowed(tt.rendered))
+			assert.Equal(t, tt.want, linksFit(tt.rendered))
 		})
 	}
 }

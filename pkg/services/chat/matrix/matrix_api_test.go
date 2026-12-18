@@ -76,7 +76,14 @@ func TestNewMessageEvent(t *testing.T) {
 			written: FormatHTML,
 			want:    apiReqSend{Body: "a  < b & \"c\"\n\nok", FormattedBody: "<h1>a  &lt; b &amp; &#34;c&#34;</h1><b>ok</b>"},
 		},
-		{name: "html without tags", title: "Alert", message: "Disk full", written: FormatHTML, want: apiReqSend{Body: "Alert\n\nDisk full"}},
+		{name: "html without tags", message: "Disk full", written: FormatHTML, want: apiReqSend{Body: "Disk full"}},
+		{
+			name:    "html without tags with a title",
+			title:   "Alert",
+			message: "<p>Disk full</p>",
+			written: FormatHTML,
+			want:    apiReqSend{Body: "Alert\n\nDisk full", FormattedBody: "<h1>Alert</h1><p>Disk full</p>"},
+		},
 		{name: "html with a title alone", title: "Alert", written: FormatHTML, want: apiReqSend{Body: "Alert\n\n"}},
 		{name: "html without a title or message", written: FormatHTML, want: apiReqSend{Body: ""}},
 		{
@@ -134,6 +141,15 @@ func TestNewMessageEvent(t *testing.T) {
 			message: strings.Repeat("> ", maxNesting) + "![logo](https://example.com/l.png)",
 			written: FormatMarkdown,
 			want:    apiReqSend{Body: strings.Repeat("> ", 8) + "logo (https://example.com/l.png)"},
+		},
+		{
+			name:    "markdown autolink inside a link",
+			message: "[a <https://x.example> b](https://y.example)",
+			written: FormatMarkdown,
+			want: apiReqSend{
+				Body:          "a https://x.example b (https://y.example)",
+				FormattedBody: `<p><a href="https://y.example">a https://x.example b</a></p>`,
+			},
 		},
 		{
 			name:    "markdown relative link",

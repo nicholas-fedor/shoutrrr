@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"html"
+	"slices"
 	"strings"
 
 	nethtml "golang.org/x/net/html"
@@ -12,14 +13,13 @@ import (
 type htmlFitter struct {
 	// out holds the HTML written so far.
 	out strings.Builder
+	// openLinks lists the links that are open, innermost last, each with
+	// whether its tags were written.
+	openLinks []bool
 	// depth is how many tags are open.
 	depth int
 	// deepest is the most tags that were open at once.
 	deepest int
-	// inLink reports whether a link is open.
-	inLink bool
-	// linkDropped reports whether the open link's tags were left out.
-	linkDropped bool
 }
 
 // maxNesting is the deepest the Matrix specification lets the tags of a
@@ -36,8 +36,8 @@ var linkSchemes = []string{"https", "http", "ftp", "mailto", "magnet"}
 // A link whose target is not an absolute URL with a scheme the specification
 // allows becomes its text. An image whose source is not an mxc:// URL becomes a
 // link to its source, with its alt text, or the source when it has none, as the
-// link's text. An image inside a link, or one whose source cannot be a link,
-// becomes its alt text.
+// link's text. A link or image inside a link, which HTML does not allow, becomes
+// its text or alt text, and so does an image whose source cannot be a link.
 //
 // Parameters:
 //   - rendered: the HTML that the Markdown renders to.
@@ -48,12 +48,12 @@ var linkSchemes = []string{"https", "http", "ftp", "mailto", "magnet"}
 func fitMarkdownHTML(rendered string) (string, bool) {
 	// A tag can only nest deeper than the limit when there are more tags than
 	// the limit, so most messages need no reading.
-	if !strings.Contains(rendered, "<img") && strings.Count(rendered, "<") <= maxNesting && linksAllowed(rendered) {
+	if !strings.Contains(rendered, "<img") && strings.Count(rendered, "<") <= maxNesting && linksFit(rendered) {
 		return rendered, true
 	}
 
 	tokenizer := nethtml.NewTokenizer(strings.NewReader(rendered))
-	fitter := htmlFitter{out: strings.Builder{}, depth: 0, deepest: 0, inLink: false, linkDropped: false}
+	fitter := htmlFitter{out: strings.Builder{}, depth: 0, deepest: 0, openLinks: nil}
 
 	fitter.out.Grow(len(rendered))
 
@@ -82,13 +82,8 @@ func fitMarkdownHTML(rendered string) (string, bool) {
 				}
 			}
 		case nethtml.EndTagToken:
-			if name, _ := tokenizer.TagName(); string(name) == "a" {
-				dropped := fitter.linkDropped
-				fitter.inLink, fitter.linkDropped = false, false
-
-				if dropped {
-					continue
-				}
+			if name, _ := tokenizer.TagName(); string(name) == "a" && !fitter.closeLink() {
+				continue
 			}
 
 			fitter.depth--
@@ -98,6 +93,23 @@ func fitMarkdownHTML(rendered string) (string, bool) {
 
 		fitter.out.Write(tokenizer.Raw())
 	}
+}
+
+// closeLink reads a link's end tag. An end tag without an open link is left
+// out.
+//
+// Returns:
+//   - bool: whether the end tag is written.
+func (f *htmlFitter) closeLink() bool {
+	last := len(f.openLinks) - 1
+	if last < 0 {
+		return false
+	}
+
+	written := f.openLinks[last]
+	f.openLinks = f.openLinks[:last]
+
+	return written
 }
 
 // image writes an image tag as the HTML that a Matrix client shows.
@@ -125,7 +137,7 @@ func (f *htmlFitter) image(tokenizer *nethtml.Tokenizer, hasAttr bool) {
 	switch {
 	case strings.HasPrefix(source, "mxc://"):
 		f.out.Write(tokenizer.Raw())
-	case f.inLink || !allowedLinkTarget(source):
+	case len(f.openLinks) > 0 || !allowedLinkTarget(source):
 		f.out.WriteString(html.EscapeString(alt))
 	default:
 		// The link holds its text, so it nests one level deeper than the image.
@@ -145,7 +157,7 @@ func (f *htmlFitter) image(tokenizer *nethtml.Tokenizer, hasAttr bool) {
 }
 
 // link reads a link's start tag, and leaves the link's tags out when its target
-// is not one the specification allows.
+// is not one the specification allows or a link that is written holds it.
 //
 // Parameters:
 //   - tokenizer: the tokenizer, at the link's start tag.
@@ -165,16 +177,14 @@ func (f *htmlFitter) link(tokenizer *nethtml.Tokenizer, hasAttr bool) bool {
 		}
 	}
 
-	f.inLink = true
-	f.linkDropped = !allowedLinkTarget(target)
+	written := allowedLinkTarget(target) && !slices.Contains(f.openLinks, true)
+	f.openLinks = append(f.openLinks, written)
 
-	if f.linkDropped {
-		return false
+	if written {
+		f.open()
 	}
 
-	f.open()
-
-	return true
+	return written
 }
 
 // open counts a tag that is opened.
@@ -183,16 +193,16 @@ func (f *htmlFitter) open() {
 	f.deepest = max(f.deepest, f.depth)
 }
 
-// linksAllowed reports whether every link target in rendered Markdown is one
-// the specification allows.
+// linksFit reports whether every link in rendered Markdown has a target the
+// specification allows and holds no other link.
 //
 // Parameters:
 //   - rendered: the HTML that the Markdown renders to.
 //
 // Returns:
-//   - bool: whether each link target is allowed.
-func linksAllowed(rendered string) bool {
-	const linkStart = `<a href="`
+//   - bool: whether each link fits.
+func linksFit(rendered string) bool {
+	const linkStart, linkEnd = `<a href="`, "</a>"
 
 	for rest := rendered; ; {
 		start := strings.Index(rest, linkStart)
@@ -207,7 +217,12 @@ func linksAllowed(rendered string) bool {
 			return false
 		}
 
-		rest = rest[end:]
+		closing := strings.Index(rest, linkEnd)
+		if next := strings.Index(rest, linkStart); closing < 0 || 0 <= next && next < closing {
+			return false
+		}
+
+		rest = rest[closing+len(linkEnd):]
 	}
 }
 
