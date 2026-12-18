@@ -161,7 +161,12 @@ Other clients show the plain body, and so do most push notifications.
 
 In the plain body, each paragraph and list item takes a line of its own.
 A link is followed by its target in parentheses.
-A message whose text is the message itself, such as one without tags or Markdown syntax, needs no formatted body and goes out as plain text.
+A message with no tags but paragraphs and line breaks, such as Markdown without any syntax, needs no formatted body and goes out as plain text.
+
+Shoutrrr fits rendered Markdown to what Matrix clients show:
+
+- An image whose source is not an `mxc://` URL becomes a link to its source, since clients show images only from Matrix content.
+- Markdown whose tags would nest more than 100 levels deep goes out as plain text, as the specification allows no deeper nesting.
 
 Markdown follows [CommonMark](https://commonmark.org/), with three differences:
 
@@ -220,6 +225,7 @@ Characters in the title that HTML reads as markup are escaped.
     Escape any text from another source before placing it in the HTML.
     The list allows a link only to an absolute `https`, `http`, `ftp`, `mailto`, or `magnet` URL, and an image only when its source is an `mxc://` URL.
     Tags may nest at most 100 levels deep.
+    Shoutrrr fits Markdown messages to these rules, but not HTML messages.
 
 ## Rooms
 

@@ -2,9 +2,12 @@ package matrix
 
 import (
 	"encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	nethtml "golang.org/x/net/html"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 )
@@ -53,5 +56,44 @@ func FuzzAPIReqSendEncode(f *testing.F) {
 		got := apiReqSend{Body: body, FormattedBody: formatted}.encode()
 
 		require.Equal(t, string(want), string(got))
+	})
+}
+
+// FuzzNewMessageEvent checks the formatted body of any Markdown message against
+// the limits the Matrix specification sets.
+//
+// Every image has an mxc:// source, and no tag nests deeper than the limit.
+//
+// The seed corpus holds images from a URL, from Matrix content, and without a
+// source, nested quotes and lists, and plain paragraphs.
+func FuzzNewMessageEvent(f *testing.F) {
+	f.Add("![a](https://example.com/a.png) ![b](mxc://example.com/b) ![c](javascript:x) ![](https://example.com/d)")
+	f.Add(strings.Repeat("> ", 101) + "x")
+	f.Add(strings.Repeat("- ", 60) + "x\n\n" + strings.Repeat("  ", 60) + "1. y")
+	f.Add("one\ntwo\n\nthree")
+
+	f.Fuzz(func(t *testing.T, message string) {
+		event := newMessageEvent("", message, FormatMarkdown)
+		tokenizer := nethtml.NewTokenizer(strings.NewReader(event.FormattedBody))
+		depth := 0
+
+		for kind := tokenizer.Next(); kind != nethtml.ErrorToken; kind = tokenizer.Next() {
+			token := tokenizer.Token()
+
+			switch {
+			case token.Data == "img":
+				for _, attr := range token.Attr {
+					if attr.Key == "src" {
+						require.True(t, strings.HasPrefix(attr.Val, "mxc://"), "image source %q", attr.Val)
+					}
+				}
+			case kind == nethtml.StartTagToken && token.Data != "br" && token.Data != "hr":
+				depth++
+				require.LessOrEqual(t, depth, maxNesting, "nesting in %q", message)
+			case kind == nethtml.EndTagToken:
+				depth--
+			default:
+			}
+		}
 	})
 }

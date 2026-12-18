@@ -1,6 +1,7 @@
 package matrix
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -102,6 +103,31 @@ func TestNewMessageEvent(t *testing.T) {
 			message: "Updated my_container_name\nand restarted it.\n",
 			written: FormatMarkdown,
 			want:    apiReqSend{Body: "Updated my_container_name\nand restarted it."},
+		},
+		{name: "html of paragraphs", message: "<p>Disk full</p>", written: FormatHTML, want: apiReqSend{Body: "Disk full"}},
+		{
+			name:    "markdown list",
+			message: "- a\n- b",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "- a\n- b", FormattedBody: "<ul>\n<li>a</li>\n<li>b</li>\n</ul>"},
+		},
+		{
+			name:    "markdown quote",
+			message: "> quoted",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "> quoted", FormattedBody: "<blockquote>\n<p>quoted</p>\n</blockquote>"},
+		},
+		{
+			name:    "markdown image",
+			message: "![logo](https://example.com/l.png)",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: "logo (https://example.com/l.png)", FormattedBody: `<p><a href="https://example.com/l.png">logo</a></p>`},
+		},
+		{
+			name:    "markdown nested too deep",
+			message: strings.Repeat("> ", maxNesting) + "deep",
+			written: FormatMarkdown,
+			want:    apiReqSend{Body: strings.Repeat("> ", 8) + "deep"},
 		},
 		{name: "markdown with a title alone", title: "Alert", written: FormatMarkdown, want: apiReqSend{Body: "Alert\n\n"}},
 		{name: "markdown without a title or text", message: "  ", written: FormatMarkdown, want: apiReqSend{Body: "  "}},
