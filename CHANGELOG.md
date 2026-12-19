@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reject unknown oauth2 providers as usage errors by @nicholas-fedor in [#2539](https://github.com/nicholas-fedor/shoutrrr/pull/2539)
 - Reject properties the telegram and oauth2 generators ignore by @nicholas-fedor in [#2537](https://github.com/nicholas-fedor/shoutrrr/pull/2537)
 
+### Tests
+
+- Keep default-client tests clear of other tests' server closes by @nicholas-fedor in [#2570](https://github.com/nicholas-fedor/shoutrrr/pull/2570)
+
 ### Chores
 
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1219.160545 by @renovate[bot] in [#2572](https://github.com/nicholas-fedor/shoutrrr/pull/2572)
