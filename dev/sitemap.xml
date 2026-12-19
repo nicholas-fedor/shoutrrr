@@ -149,6 +149,14 @@
          <lastmod>2026-12-19</lastmod>
     </url>
     <url>
+         <loc>https://shoutrrr.nickfedor.com/dev/services/incident/healthchecks/</loc>
+         <lastmod>2026-12-19</lastmod>
+    </url>
+    <url>
+         <loc>https://shoutrrr.nickfedor.com/dev/services/incident/healthchecks/config/</loc>
+         <lastmod>2026-12-19</lastmod>
+    </url>
+    <url>
          <loc>https://shoutrrr.nickfedor.com/dev/services/incident/opsgenie/</loc>
          <lastmod>2026-12-19</lastmod>
     </url>
