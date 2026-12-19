@@ -294,7 +294,7 @@ func TestIntegrationRefusedPings(t *testing.T) {
 			err := newTestService(t, fake, tt.rawURL).Send("Message", nil)
 
 			require.ErrorIs(t, err, watchgoose.ErrUnexpectedStatus)
-			require.EqualError(t, err, "watchgoose returned unexpected status: "+tt.wantErr)
+			require.EqualError(t, err, "server returned unexpected status: "+tt.wantErr)
 			assert.Empty(t, fake.pings)
 		})
 	}

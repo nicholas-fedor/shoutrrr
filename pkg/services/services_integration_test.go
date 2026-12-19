@@ -82,6 +82,7 @@ func TestIntegrationDefaultClientsUseProxyEnvironment(t *testing.T) {
 		{"generic", "generic://generic.example.invalid/webhook", "generic.example.invalid:443"},
 		{"gotify", "gotify://gotify.example.invalid/ASECRETgotifyTK", "gotify.example.invalid:443"},
 		{"homeassistant", "homeassistant://SECREThassTOKEN@ha.example.invalid", "ha.example.invalid:443"},
+		{"healthchecks", "healthchecks://hc.example.invalid/SECREThealthchecksKEY/check", "hc.example.invalid:443"},
 		{"mattermost", "mattermost://proxy@mattermost.example.invalid/SECRETmattermostTOKEN", "mattermost.example.invalid:443"},
 		{
 			"mattermost without TLS",

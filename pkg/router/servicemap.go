@@ -15,6 +15,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/xmpp"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/zulip"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
+	"github.com/nicholas-fedor/shoutrrr/pkg/services/incident/healthchecks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/incident/opsgenie"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/incident/pagerduty"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/incident/watchgoose"
@@ -42,6 +43,7 @@ var serviceMap = map[string]func() types.Service{
 	"gotify":        func() types.Service { return &gotify.Service{} },
 	"googlechat":    func() types.Service { return &googlechat.Service{} },
 	"hangouts":      func() types.Service { return &googlechat.Service{} },
+	"healthchecks":  func() types.Service { return &healthchecks.Service{} },
 	"homeassistant": func() types.Service { return &homeassistant.Service{} },
 	"ifttt":         func() types.Service { return &ifttt.Service{} },
 	"lark":          func() types.Service { return &lark.Service{} },
