@@ -2,6 +2,7 @@ package healthchecks_test
 
 import (
 	"cmp"
+	"context"
 	"io"
 	"log"
 	"net"
@@ -55,6 +56,15 @@ type fakeHealthchecks struct {
 	rateLimited bool
 	// mu guards the fields above, which the server's goroutines write.
 	mu sync.Mutex
+}
+
+// cancelAfterReply is an HTTP client that ends the context of a send once the
+// server's reply has arrived, before the send reads the reply's body.
+type cancelAfterReply struct {
+	// client sends the requests.
+	client *http.Client
+	// cancel ends the context of the send.
+	cancel context.CancelFunc
 }
 
 // Values shared by the integration tests.
@@ -480,4 +490,91 @@ func TestIntegrationLongMessage(t *testing.T) {
 	defer fake.mu.Unlock()
 
 	assert.Equal(t, len(message), fake.received)
+}
+
+// Do sends a request and ends the context of the send once the reply arrives.
+//
+// Parameters:
+//   - req: the request.
+//
+// Returns:
+//   - *http.Response: the reply, whose body is not read yet.
+//   - error: the error of the request.
+func (c *cancelAfterReply) Do(req *http.Request) (*http.Response, error) {
+	res, err := c.client.Do(req)
+
+	c.cancel()
+
+	return res, err
+}
+
+// TestIntegrationCutOffReply verifies that a send fails when a success reply
+// ends before it can be read. Such a reply is long enough to report an ignored
+// ping. It cannot say whether Healthchecks recorded the ping.
+func TestIntegrationCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	// header starts a reply that declares the 14 bytes of "OK (not found)".
+	const header = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 14\r\n\r\n"
+
+	t.Run("context ends before the body arrives", func(t *testing.T) {
+		t.Parallel()
+
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Length", "14")
+			w.WriteHeader(http.StatusOK)
+
+			if !assert.NoError(t, http.NewResponseController(w).Flush()) {
+				return
+			}
+
+			<-r.Context().Done()
+		}))
+		t.Cleanup(server.Close)
+
+		serviceURL, err := url.Parse("healthchecks://" + server.Listener.Addr().String() + "/" + checkUUID)
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		service := &healthchecks.Service{}
+		require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "", 0)))
+		service.SetHTTPClient(&cancelAfterReply{client: server.Client(), cancel: cancel})
+
+		err = service.SendContext(ctx, "Message", nil)
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.NotErrorIs(t, err, healthchecks.ErrPingIgnored)
+	})
+
+	t.Run("connection closes inside the body", func(t *testing.T) {
+		t.Parallel()
+
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			conn, buffered, err := http.NewResponseController(w).Hijack()
+			if !assert.NoError(t, err) {
+				return
+			}
+
+			defer func() { _ = conn.Close() }()
+
+			_, _ = buffered.WriteString(header + "OK (not fou")
+			_ = buffered.Flush()
+		}))
+		t.Cleanup(server.Close)
+
+		serviceURL, err := url.Parse("healthchecks://" + server.Listener.Addr().String() + "/" + checkUUID)
+		require.NoError(t, err)
+
+		service := &healthchecks.Service{}
+		require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "", 0)))
+		service.SetHTTPClient(server.Client())
+
+		err = service.Send("Message", nil)
+
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		assert.NotErrorIs(t, err, healthchecks.ErrPingIgnored)
+	})
 }

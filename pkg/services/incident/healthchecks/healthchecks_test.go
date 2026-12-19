@@ -400,28 +400,61 @@ func TestSendReplies(t *testing.T) {
 	}
 }
 
-// TestSendUnreadableReply verifies that the status alone decides a ping's
-// outcome when the reply's body cannot be read.
+// TestSendUnreadableReply verifies what a send returns when the reply's body
+// cannot be read. A success reply that could report an ignored ping fails the
+// send with the read error, since it cannot say whether Healthchecks recorded
+// the ping. A success reply too short to report one is not read. An error
+// status decides the outcome by itself.
 func TestSendUnreadableReply(t *testing.T) {
 	t.Parallel()
 
-	// tests lists statuses with whether a ping answered so counts as sent.
+	// tests lists replies whose body fails with the error of each send.
 	tests := []struct {
 		name       string
-		statusCode int
-		wantSent   bool
+		readErr    error
+		wantErr    error
+		answer     reply
+		wantStatus bool
 	}{
-		{name: "ok", statusCode: http.StatusOK, wantSent: true},
-		{name: "not found", statusCode: http.StatusNotFound, wantSent: false},
+		{
+			name:    "success of unknown length",
+			answer:  reply{statusCode: http.StatusOK, chunked: true},
+			readErr: errBodyRead, wantErr: errBodyRead,
+		},
+		{
+			name:    "success with the length of an ignored ping",
+			answer:  reply{statusCode: http.StatusOK, body: "OK (not found)"},
+			readErr: io.ErrUnexpectedEOF, wantErr: io.ErrUnexpectedEOF,
+		},
+		{
+			name:    "success whose read the context ended",
+			answer:  reply{statusCode: http.StatusOK, body: "OK (not found)"},
+			readErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded,
+		},
+		{
+			name:    "created",
+			answer:  reply{statusCode: http.StatusCreated, body: "Created"},
+			readErr: errBodyRead, wantErr: errBodyRead,
+		},
+		{
+			name:    "success with the length of an accepted ping",
+			answer:  reply{statusCode: http.StatusOK, body: "OK"},
+			readErr: errBodyRead, wantErr: nil,
+		},
+		{
+			name:    "not found",
+			answer:  reply{statusCode: http.StatusNotFound, chunked: true},
+			readErr: errBodyRead, wantStatus: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// The length is left out. The reply to an accepted ping is then read too.
-			response := reply{statusCode: tt.statusCode, contentType: "text/plain", body: "", chunked: true}.response()
-			response.Body = io.NopCloser(iotest.ErrReader(errBodyRead))
+			tt.answer.contentType = plainUTF8
+			response := tt.answer.response()
+			response.Body = io.NopCloser(iotest.ErrReader(tt.readErr))
 
 			client := mocks.NewMockHTTPClient(t)
 			client.EXPECT().Do(mock.Anything).Return(response, nil).Once()
@@ -431,14 +464,17 @@ func TestSendUnreadableReply(t *testing.T) {
 
 			err := service.Send("Message", nil)
 
-			if tt.wantSent {
+			switch {
+			case tt.wantStatus:
+				require.ErrorIs(t, err, ErrUnexpectedStatus)
+				require.NotErrorIs(t, err, tt.readErr)
+			case tt.wantErr != nil:
+				require.ErrorIs(t, err, tt.wantErr)
+				require.NotErrorIs(t, err, ErrPingIgnored)
+				require.NotErrorIs(t, err, ErrUnexpectedStatus)
+			default:
 				require.NoError(t, err)
-
-				return
 			}
-
-			require.ErrorIs(t, err, ErrUnexpectedStatus)
-			assert.NotErrorIs(t, err, errBodyRead)
 		})
 	}
 }
@@ -689,22 +725,21 @@ func TestSetHTTPClient(t *testing.T) {
 	})
 }
 
-// TestIgnoredReason verifies which success replies report a ping that
+// TestCheckRecorded verifies which success replies report a ping that
 // Healthchecks did not record. A reply too short to report one is not read.
-func TestIgnoredReason(t *testing.T) {
+func TestCheckRecorded(t *testing.T) {
 	t.Parallel()
 
-	// tests lists replies with the reason each one gives, or none, and whether
+	// tests lists replies with the error each one gives, or none, and whether
 	// the reply's body is read.
 	tests := []struct {
 		name     string
 		answer   reply
-		want     string
-		wantOK   bool
+		wantErr  string
 		wantRead bool
 	}{
-		{name: "not found", answer: reply{body: "OK (not found)"}, want: "not found", wantOK: true, wantRead: true},
-		{name: "rate limited", answer: reply{body: "OK (rate limited)\n"}, want: "rate limited", wantOK: true, wantRead: true},
+		{name: "not found", answer: reply{body: "OK (not found)"}, wantErr: "healthchecks ignored the ping: not found", wantRead: true},
+		{name: "rate limited", answer: reply{body: "OK (rate limited)\n"}, wantErr: "healthchecks ignored the ping: rate limited", wantRead: true},
 		{name: "ok", answer: reply{body: "OK"}},
 		{name: "ok of unknown length", answer: reply{body: "OK", chunked: true}, wantRead: true},
 		{name: "empty", answer: reply{body: ""}},
@@ -724,14 +759,18 @@ func TestIgnoredReason(t *testing.T) {
 			body := &readRecorder{reader: response.Body, read: false}
 			response.Body = io.NopCloser(body)
 
-			got, ok := ignoredReason(response)
+			err := checkRecorded(response)
 
-			assert.Equal(t, tt.wantOK, ok)
 			assert.Equal(t, tt.wantRead, body.read)
 
-			if tt.wantOK {
-				assert.Equal(t, tt.want, got)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
 			}
+
+			require.ErrorIs(t, err, ErrPingIgnored)
+			assert.EqualError(t, err, tt.wantErr)
 		})
 	}
 }

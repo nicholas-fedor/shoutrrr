@@ -48,6 +48,10 @@
 // over its rate limit, with a success status. Its reply names the reason, as
 // in "OK (not found)". A send fails on such a reply with [ErrPingIgnored].
 //
+// A success reply that could name such a reason and ends before it can be read
+// fails the send with the read error. It cannot say whether Healthchecks
+// recorded the ping.
+//
 // # Example
 //
 //	healthchecks://hc-ping.com/5bf66975-d4c7-4bf5-bcc8-b8d8a82ea278

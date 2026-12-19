@@ -118,8 +118,9 @@ func (s *Service) Send(message string, params *types.Params) error {
 //     from the params or the config's checks. A status other than success
 //     gives an error wrapping [ErrUnexpectedStatus]. A ping that Healthchecks
 //     answers with success but does not record gives one wrapping
-//     [ErrPingIgnored]. A request error matches ctx's error when ctx ends the
-//     request.
+//     [ErrPingIgnored]. A success reply that could report such a ping and
+//     ends before it can be read gives the read error. An error matches ctx's
+//     error when ctx ends the request or the read of the reply.
 func (s *Service) SendContext(ctx context.Context, message string, params *types.Params) error {
 	if s.Config == nil {
 		return types.ErrServiceNotInitialized
@@ -171,8 +172,8 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //
 // Returns:
 //   - error: the request error, the error of [hcping.CheckStatus] for a
-//     status other than success, or one wrapping [ErrPingIgnored] for a ping
-//     that Healthchecks did not record.
+//     status other than success, or the error of the check that Healthchecks
+//     recorded the ping.
 func (s *Service) ping(ctx context.Context, client types.HTTPClient, target, body string) error {
 	req, err := hcping.NewRequest(ctx, target, body)
 	if err != nil {
@@ -192,8 +193,8 @@ func (s *Service) ping(ctx context.Context, client types.HTTPClient, target, bod
 		return err
 	}
 
-	if reason, ignored := ignoredReason(res); ignored {
-		return fmt.Errorf("%w: %s", ErrPingIgnored, reason)
+	if err := checkRecorded(res); err != nil {
+		return err
 	}
 
 	if res.StatusCode == http.StatusCreated {
@@ -222,8 +223,8 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 	return s.client.Client()
 }
 
-// ignoredReason reads the reason out of a success reply that reports a ping
-// Healthchecks did not record, such as "OK (not found)".
+// checkRecorded checks that a success reply does not report a ping that
+// Healthchecks did not record, as "OK (not found)" does.
 //
 // Healthchecks.io answers 200 to a ping for a check UUID it does not know, and
 // to one over its rate limit. A self-hosted server answers both with an error
@@ -234,18 +235,30 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 //     declared length is too short for such a reply, as that of "OK" is.
 //
 // Returns:
-//   - string: the reason, such as "not found".
-//   - bool: whether the reply reports an ignored ping. A reply that cannot be
-//     read reports none.
-func ignoredReason(res *http.Response) (string, bool) {
+//   - error: nil for a recorded ping. A reply that reports an ignored ping
+//     gives an error wrapping [ErrPingIgnored] with the reason, such as "not
+//     found". A reply that ends before it can be read gives the read error,
+//     since it cannot say which of the two it is. That error matches the
+//     context's error when the context ended the read.
+func checkRecorded(res *http.Response) error {
 	if res.ContentLength >= 0 && res.ContentLength < int64(len(ignoredPrefix)) {
-		return "", false
+		return nil
 	}
 
-	inner, found := strings.CutPrefix(hcping.ReadReason(res.Header, res.Body), ignoredPrefix)
+	reply, err := hcping.ReadReason(res.Header, res.Body)
+	if err != nil {
+		return err
+	}
+
+	inner, found := strings.CutPrefix(reply, ignoredPrefix)
 	if !found {
-		return "", false
+		return nil
 	}
 
-	return strings.CutSuffix(inner, ")")
+	reason, closed := strings.CutSuffix(inner, ")")
+	if !closed {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s", ErrPingIgnored, reason)
 }

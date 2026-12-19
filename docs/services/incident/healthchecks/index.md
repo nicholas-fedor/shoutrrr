@@ -135,6 +135,10 @@ The error names the reason.
 | `not found`    | No check on Healthchecks.io has this UUID.            |
 | `rate limited` | The check got more than 5 pings a minute by its UUID. |
 
+A success reply that ends before Shoutrrr can read it fails the send too.
+Such a reply cannot say whether Healthchecks recorded the ping.
+The error is the read error, such as the context's error when the send ran out of time.
+
 Every other refusal has an error status.
 The error names the status and the reason Healthchecks gives.
 

@@ -1,6 +1,7 @@
 package hcping
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -393,6 +394,22 @@ func TestCheckStatus(t *testing.T) {
 		},
 	}
 
+	// A reply that cannot be read leaves the status to name the failure.
+	t.Run("unreadable reply", func(t *testing.T) {
+		t.Parallel()
+
+		err := CheckStatus(&http.Response{
+			Status:     "404 Not Found",
+			StatusCode: http.StatusNotFound,
+			Header:     http.Header{"Content-Type": {"text/plain"}},
+			Body:       io.NopCloser(io.MultiReader(strings.NewReader("not"), iotest.ErrReader(errRead))),
+		})
+
+		require.ErrorIs(t, err, ErrUnexpectedStatus)
+		require.NotErrorIs(t, err, errRead)
+		assert.EqualError(t, err, "server returned unexpected status: 404 Not Found")
+	})
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -556,9 +573,20 @@ func TestReadReason(t *testing.T) {
 
 			header := http.Header{"Content-Type": {tt.contentType}}
 
-			assert.Equal(t, tt.want, ReadReason(header, strings.NewReader(tt.body)))
-			// A reader that gives one byte at a time must read the same.
-			assert.Equal(t, tt.want, ReadReason(header, iotest.OneByteReader(strings.NewReader(tt.body))))
+			// readers lists ways a body can hand over the same bytes. Each
+			// must read the same.
+			readers := map[string]io.Reader{
+				"whole":              strings.NewReader(tt.body),
+				"one byte at a time": iotest.OneByteReader(strings.NewReader(tt.body)),
+				"end with the data":  iotest.DataErrReader(strings.NewReader(tt.body)),
+			}
+
+			for name, reader := range readers {
+				got, err := ReadReason(header, reader)
+
+				require.NoError(t, err, name)
+				assert.Equal(t, tt.want, got, name)
+			}
 		})
 	}
 }
@@ -586,18 +614,46 @@ func TestReadReasonReadsLittle(t *testing.T) {
 
 			body := &countingReader{reader: strings.NewReader(strings.Repeat("a", 4096)), count: 0}
 
-			assert.Empty(t, ReadReason(http.Header{"Content-Type": {tt.contentType}}, body))
+			got, err := ReadReason(http.Header{"Content-Type": {tt.contentType}}, body)
+
+			require.NoError(t, err)
+			assert.Empty(t, got)
 			assert.Equal(t, tt.want, body.count)
 		})
 	}
 }
 
 // TestReadReasonReadError verifies that a reply that cannot be read to its end
-// gives no reason, since the text read so far may be part of another.
+// gives the read error and no reason, since the text read so far may be part
+// of another.
 func TestReadReasonReadError(t *testing.T) {
 	t.Parallel()
 
-	body := io.MultiReader(strings.NewReader("OK"), iotest.ErrReader(errRead))
+	// tests lists bodies that fail with the error each read gives.
+	tests := []struct {
+		name    string
+		body    io.Reader
+		wantErr error
+	}{
+		{name: "before any text", body: iotest.ErrReader(errRead), wantErr: errRead},
+		{name: "after some text", body: io.MultiReader(strings.NewReader("OK"), iotest.ErrReader(errRead)), wantErr: errRead},
+		{
+			// net/http reports a body that ends before its declared length so.
+			name:    "cut off inside the text",
+			body:    io.MultiReader(strings.NewReader("OK (not fou"), iotest.ErrReader(io.ErrUnexpectedEOF)),
+			wantErr: io.ErrUnexpectedEOF,
+		},
+		{name: "context ended", body: iotest.ErrReader(context.DeadlineExceeded), wantErr: context.DeadlineExceeded},
+	}
 
-	assert.Empty(t, ReadReason(http.Header{"Content-Type": {"text/plain"}}, body))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := ReadReason(http.Header{"Content-Type": {"text/plain"}}, tt.body)
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Empty(t, got)
+		})
+	}
 }

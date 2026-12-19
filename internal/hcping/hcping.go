@@ -242,12 +242,14 @@ func CheckStatus(res *http.Response) error {
 		return nil
 	}
 
-	// A reply that cannot be read changes only what the error can quote.
-	if reason := ReadReason(res.Header, res.Body); reason != "" {
-		return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
+	// The status decides the outcome here. A reply that cannot be read changes
+	// only what the error can quote.
+	reason, err := ReadReason(res.Header, res.Body)
+	if err != nil || reason == "" {
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
 	}
 
-	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+	return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
 }
 
 // LevelState returns the state that a message's level gives a ping whose
@@ -316,44 +318,61 @@ func NewRequest(ctx context.Context, target, log string) (*http.Request, error) 
 //
 // Returns:
 //   - string: the reason, without the whitespace around it. It is empty when
-//     the reply is not one line of printable text of at most 100 bytes, or
-//     cannot be read. It is also empty for a reply of a type other than
-//     text/plain and text/html. A text/html reply that holds a tag gives none
-//     either.
-func ReadReason(header http.Header, body io.Reader) string {
+//     the reply is not one line of printable text of at most 100 bytes. It is
+//     also empty for a reply of a type other than text/plain and text/html. A
+//     text/html reply that holds a tag gives none either.
+//   - error: the error of a read that failed before the reply ended, such as
+//     the error of a context that ended or io.ErrUnexpectedEOF for a
+//     connection that closed early. The reason is then empty, since the text
+//     read so far may be part of another.
+func ReadReason(header http.Header, body io.Reader) (string, error) {
 	mediaType := mediaTypeOf(header.Get("Content-Type"))
 	if mediaType != plainText && mediaType != htmlText {
-		return ""
+		return "", nil
 	}
 
 	// One byte past the limit tells a longer reply from one at the limit.
 	var buffer [maxReplyLength + 1]byte
 
-	// A reply that ends before the buffer is full was read whole. Any other
-	// outcome is an empty reply, one past the limit, or a failed read.
-	read, err := io.ReadFull(body, buffer[:])
-	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		return ""
+	read := 0
+
+	// The loop tells the end of a reply from a failed read. io.ReadFull gives
+	// io.ErrUnexpectedEOF for a short reply and for a body cut off alike.
+	for read < len(buffer) {
+		count, err := body.Read(buffer[read:])
+		read += count
+
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			return "", fmt.Errorf("reading reply: %w", err)
+		}
+	}
+
+	if read == len(buffer) {
+		return "", nil
 	}
 
 	reply := bytes.TrimSpace(buffer[:read])
 	if !utf8.Valid(reply) {
-		return ""
+		return "", nil
 	}
 
 	reason := string(reply)
 
 	if strings.ContainsFunc(reason, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return ""
+		return "", nil
 	}
 
 	// Text that is sent as HTML and holds the start or the end of a tag is
 	// markup.
 	if mediaType == htmlText && strings.ContainsAny(reason, "<>") {
-		return ""
+		return "", nil
 	}
 
-	return reason
+	return reason, nil
 }
 
 // SplitPath reads the check out of the path of a ping URL, as [Ping.URL]
