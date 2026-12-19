@@ -4,8 +4,10 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/stretchr/testify/assert"
@@ -19,19 +21,22 @@ import (
 // a webhook.
 const maxContentUnits = 4000
 
-// marker returns text that only one test's messages hold. The test finds its
-// messages by it among the channel's other messages. It names the test and
-// the run, since the channel keeps the messages of earlier runs.
+// newMarker returns text that only one run of a test puts in its messages. The
+// test finds its messages by it among the channel's other messages, which
+// include those of earlier runs of the same test.
+//
+// Each call returns another marker. A test takes one and uses it for the send
+// and for reading the messages back.
 //
 // Parameters:
 //   - t: the test.
 //
 // Returns:
-//   - string: the marker.
-func marker(t *testing.T) string {
+//   - string: the marker, which names the test and the time of the call.
+func newMarker(t *testing.T) string {
 	t.Helper()
 
-	return "[" + strings.ReplaceAll(t.Name(), "/", " ") + " " + runID + "]"
+	return "[" + strings.ReplaceAll(t.Name(), "/", " ") + " " + strconv.FormatInt(time.Now().UnixNano(), 36) + "]"
 }
 
 // TestSend verifies that a message reaches the webhook's channel with the
@@ -64,11 +69,12 @@ func TestSend(t *testing.T) {
 			t.Parallel()
 
 			service := initializeService(t, serviceURL(t, tt.query))
-			message := "backup ok " + marker(t)
+			marker := newMarker(t)
+			message := "backup ok " + marker
 
 			require.NoError(t, service.Send(message, tt.params))
 
-			posted := messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker(t))
+			posted := messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker)
 			require.Len(t, posted, 1)
 
 			assert.Equal(t, tt.wantPrefix+message, posted[0].Content)
@@ -87,9 +93,11 @@ func TestSendWebhookURLWithVersion(t *testing.T) {
 	versioned := strings.Replace(serviceURL(t, ""), "/api/webhooks/", "/api/v1/webhooks/", 1)
 	require.Contains(t, versioned, "/api/v1/webhooks/")
 
-	require.NoError(t, initializeService(t, versioned).Send("versioned "+marker(t), nil))
+	marker := newMarker(t)
 
-	assert.Len(t, messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker(t)), 1)
+	require.NoError(t, initializeService(t, versioned).Send("versioned "+marker, nil))
+
+	assert.Len(t, messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker), 1)
 }
 
 // TestSendLongMessage verifies that a text over Fluxer's limit arrives as
@@ -114,12 +122,13 @@ func TestSendLongMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			line := marker(t) + " " + strings.TrimSpace(tt.line)
+			marker := newMarker(t)
+			line := marker + " " + strings.TrimSpace(tt.line)
 			message := strings.TrimSpace(strings.Repeat(line+"\n", 9000/len([]rune(line))))
 
 			require.NoError(t, initializeService(t, serviceURL(t, "")).Send(message, nil))
 
-			posted := messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker(t))
+			posted := messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker)
 			require.Len(t, posted, tt.want)
 
 			var joined strings.Builder
@@ -142,9 +151,11 @@ func TestSendMentionNotifiesNoOne(t *testing.T) {
 	t.Parallel()
 	requireFluxer(t)
 
-	require.NoError(t, initializeService(t, serviceURL(t, "")).Send("@everyone @here "+marker(t), nil))
+	marker := newMarker(t)
 
-	posted := messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker(t))
+	require.NoError(t, initializeService(t, serviceURL(t, "")).Send("@everyone @here "+marker, nil))
+
+	posted := messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker)
 	require.Len(t, posted, 1)
 
 	assert.False(t, posted[0].MentionEveryone)
@@ -158,11 +169,12 @@ func TestSendToThread(t *testing.T) {
 	requireFluxer(t)
 
 	thread := startThread(t)
+	marker := newMarker(t)
 
-	require.NoError(t, initializeService(t, serviceURL(t, "thread_id="+thread)).Send("in the thread "+marker(t), nil))
+	require.NoError(t, initializeService(t, serviceURL(t, "thread_id="+thread)).Send("in the thread "+marker, nil))
 
-	assert.Len(t, messagesWith(t, thread, marker(t)), 1)
-	assert.Empty(t, messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker(t)))
+	assert.Len(t, messagesWith(t, thread, marker), 1)
+	assert.Empty(t, messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker))
 }
 
 // TestSendRefused verifies that a message Fluxer refuses fails the send with
@@ -214,11 +226,13 @@ func TestSendRefused(t *testing.T) {
 				target.Path, target.RawPath = tt.newPath(target.Path), ""
 			}
 
-			err = initializeService(t, target.String()).Send("refused "+marker(t), nil)
+			marker := newMarker(t)
+
+			err = initializeService(t, target.String()).Send("refused "+marker, nil)
 
 			require.ErrorIs(t, err, fluxer.ErrUnexpectedStatus)
 			require.EqualError(t, err, tt.wantErr)
-			assert.Empty(t, messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker(t)))
+			assert.Empty(t, messagesWith(t, os.Getenv("SHOUTRRR_FLUXER_CHANNEL_ID"), marker))
 		})
 	}
 }

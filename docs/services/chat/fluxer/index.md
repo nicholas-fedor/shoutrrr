@@ -76,7 +76,8 @@ An emoji outside the Basic Multilingual Plane counts as two.
 
 Shoutrrr posts a longer text as several messages.
 It splits at a space or a line break when one lies within the last 100 characters of a part.
-Every part is attempted.
+A part that fails does not stop the parts after it.
+Shoutrrr attempts them until the send's deadline passes or the send is canceled.
 When a part fails, the error names it, as in `part 2 of 3`.
 
 ## Name and Avatar

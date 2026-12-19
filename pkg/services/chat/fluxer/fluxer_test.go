@@ -379,9 +379,9 @@ func TestPartSize(t *testing.T) {
 	}
 }
 
-// TestSendPartFailures verifies that every part of a long message is
-// attempted. The send returns the errors of the parts that failed, and each
-// names its part.
+// TestSendPartFailures verifies that a part that fails does not stop the
+// parts after it. The send returns the errors of the parts that failed. Each
+// error names its part.
 func TestSendPartFailures(t *testing.T) {
 	t.Parallel()
 

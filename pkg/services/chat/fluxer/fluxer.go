@@ -112,8 +112,9 @@ func (s *Service) Send(message string, params *types.Params) error {
 // deadline is bounded by the budget that [Service.ServiceTimeout] reports.
 //
 // A message longer than 4000 UTF-16 code units is posted as several messages,
-// split at spaces and line breaks where it can be. Every part is attempted.
-// The errors of the parts that failed are joined.
+// split at spaces and line breaks where it can be. A part that fails does not
+// stop the parts after it. They are attempted until the context ends. The
+// errors of the parts that failed are joined.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the requests.

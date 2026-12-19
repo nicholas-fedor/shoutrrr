@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,10 +53,6 @@ const (
 	// historyLimit is the number of recent messages a test reads back.
 	historyLimit = "50"
 )
-
-// runID tells the messages of this run of the tests from those of earlier
-// runs.
-var runID = strconv.FormatInt(time.Now().UnixNano(), 36)
 
 // TestMain loads the .env file in this directory, which setup.sh writes after
 // it creates the webhook, before running the tests.
