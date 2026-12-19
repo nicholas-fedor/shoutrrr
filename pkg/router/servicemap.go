@@ -2,6 +2,7 @@ package router
 
 import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/discord"
+	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/fluxer"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/googlechat"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/lark"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/chat/matrix"
@@ -39,6 +40,7 @@ import (
 var serviceMap = map[string]func() types.Service{
 	"bark":          func() types.Service { return &bark.Service{} },
 	"discord":       func() types.Service { return &discord.Service{} },
+	"fluxer":        func() types.Service { return &fluxer.Service{} },
 	"generic":       func() types.Service { return &generic.Service{} },
 	"gotify":        func() types.Service { return &gotify.Service{} },
 	"googlechat":    func() types.Service { return &googlechat.Service{} },

@@ -368,6 +368,7 @@ jobs:
 |----------------|-----------------------------------------|
 | Bark           | iOS push notifications                  |
 | Discord        | Discord webhooks                        |
+| Fluxer         | Fluxer webhooks                         |
 | Generic        | Custom HTTP webhooks                    |
 | Google Chat    | Google Chat webhooks                    |
 | Gotify         | Gotify push notifications               |
