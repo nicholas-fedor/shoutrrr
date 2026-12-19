@@ -318,22 +318,22 @@ func TestSendReplies(t *testing.T) {
 		{
 			name:    "not found",
 			answer:  reply{statusCode: http.StatusNotFound, contentType: "text/plain; charset=utf-8", body: "not found"},
-			wantErr: "watchgoose returned unexpected status: 404 Not Found: not found",
+			wantErr: "server returned unexpected status: 404 Not Found: not found",
 		},
 		{
 			name:    "error page",
 			answer:  reply{statusCode: http.StatusNotFound, contentType: "text/html; charset=utf-8", body: "<!DOCTYPE html><html>"},
-			wantErr: "watchgoose returned unexpected status: 404 Not Found",
+			wantErr: "server returned unexpected status: 404 Not Found",
 		},
 		{
 			name:    "informational status",
 			answer:  reply{statusCode: http.StatusSwitchingProtocols, contentType: "text/plain", body: "OK"},
-			wantErr: "watchgoose returned unexpected status: 101 Switching Protocols: OK",
+			wantErr: "server returned unexpected status: 101 Switching Protocols: OK",
 		},
 		{
 			name:    "redirect",
 			answer:  reply{statusCode: http.StatusTemporaryRedirect, contentType: "text/plain", body: "OK"},
-			wantErr: "watchgoose returned unexpected status: 307 Temporary Redirect: OK",
+			wantErr: "server returned unexpected status: 307 Temporary Redirect: OK",
 		},
 	}
 
@@ -556,40 +556,4 @@ func TestSetHTTPClient(t *testing.T) {
 
 		assert.IsType(t, &http.Client{}, service.client.Client())
 	})
-}
-
-// TestReplyReason verifies which replies an error quotes.
-func TestReplyReason(t *testing.T) {
-	t.Parallel()
-
-	// tests lists replies with the reason each one gives.
-	tests := []struct {
-		name        string
-		contentType string
-		body        string
-		want        string
-	}{
-		{name: "plain text", contentType: "text/plain; charset=utf-8", body: "not found", want: "not found"},
-		{name: "plain text in upper case", contentType: "TEXT/PLAIN", body: " ambiguous slug\r\n", want: "ambiguous slug"},
-		{name: "non-ASCII text", contentType: "text/plain", body: "nicht gefunden: prüfen", want: "nicht gefunden: prüfen"},
-		{name: "at the length limit", contentType: "text/plain", body: strings.Repeat("a", maxReasonLength), want: strings.Repeat("a", maxReasonLength)},
-		{name: "past the length limit", contentType: "text/plain", body: strings.Repeat("a", maxReasonLength+1), want: ""},
-		{name: "only whitespace", contentType: "text/plain", body: " \n", want: ""},
-		{name: "several lines", contentType: "text/plain", body: "invalid\nurl format", want: ""},
-		{name: "invalid UTF-8", contentType: "text/plain", body: "invalid \xff", want: ""},
-		{name: "no content type", contentType: "", body: "forbidden", want: ""},
-		{name: "HTML", contentType: "text/html", body: "not found", want: ""},
-		{name: "malformed content type", contentType: "text/plain; charset", body: "not found", want: ""},
-		{name: "tab in the text", contentType: "text/plain", body: "not\tfound", want: ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			header := http.Header{"Content-Type": {tt.contentType}}
-
-			assert.Equal(t, tt.want, replyReason(header, []byte(tt.body)))
-		})
-	}
 }

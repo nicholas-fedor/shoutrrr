@@ -212,6 +212,9 @@ Every service follows the same rules, so services behave alike for users and for
   The request then knows the body's length and can send it again for a redirect or a retry.
 - Count a request as answered only on a 2xx status, or on the success statuses the provider documents.
   A redirect reaches the service only when the client did not follow it, so the request never reached the provider and the send fails.
+- Fail the send when a reply with a success status says the provider did not take the message.
+  Slack's `ok` field, Lark's `code`, and the `OK (not found)` text of Healthchecks.io report this.
+  When only the reply's body tells an accepted message from a refused one, a body that cannot be read fails the send too.
 - Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body fails with `httpbody.ErrTooLarge` instead of being read on.
 - Within that limit, read each response body to its end before closing it, so the next request or send can reuse the connection.
   `httpbody.Read` and decoding a reply read it to its end.

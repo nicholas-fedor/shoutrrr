@@ -116,8 +116,8 @@ func TestConfigSetURLErrors(t *testing.T) {
 		{name: "UUID with a port", url: "watchgoose://" + testUUID + ":443", wantErr: ErrInvalidUUID},
 		{name: "state in the path", url: "watchgoose://" + testUUID + "/fail", wantErr: ErrUnexpectedSlug},
 		{name: "slug and state in the path", url: "watchgoose://" + testPingKey + "/db/fail", wantErr: ErrInvalidSlug},
-		{name: "ping key with a port", url: "watchgoose://" + testPingKey + ":443/db", wantErr: serviceurl.ErrInvalidHost},
-		{name: "ping key of one dot", url: "watchgoose://./db", wantErr: serviceurl.ErrInvalidPathSegment},
+		{name: "ping key with a port", url: "watchgoose://" + testPingKey + ":443/db", wantErr: ErrInvalidPingKey},
+		{name: "ping key of one dot", url: "watchgoose://./db", wantErr: ErrInvalidPingKey},
 		{name: "unknown state", url: "watchgoose://" + testUUID + "?state=done", wantErr: ErrInvalidState},
 		{name: "run ID that is no UUID", url: "watchgoose://" + testUUID + "?rid=run-7", wantErr: ErrInvalidRunID},
 		{name: "create with a check UUID", url: "watchgoose://" + testUUID + "?create=yes", wantErr: ErrCreateWithoutSlug},
@@ -214,7 +214,8 @@ func TestConfigGetURLKeepsExplicitState(t *testing.T) {
 	}
 }
 
-// TestConfigPingURL verifies the ping URL of each kind of config.
+// TestConfigPingURL verifies that a config's ping URL starts at Watchgoose's
+// ping endpoint and holds every field of the config.
 func TestConfigPingURL(t *testing.T) {
 	t.Parallel()
 
@@ -226,39 +227,9 @@ func TestConfigPingURL(t *testing.T) {
 	}{
 		{name: "check UUID", config: Config{Key: testUUID}, want: "https://watchgoose.com/ping/" + testUUID},
 		{
-			name:   "check UUID in upper case",
-			config: Config{Key: strings.ToUpper(testUUID)},
-			want:   "https://watchgoose.com/ping/" + testUUID,
-		},
-		{
-			name:   "run ID",
-			config: Config{Key: testUUID, State: "start", RunID: testRunID},
-			want:   "https://watchgoose.com/ping/" + testUUID + "/start?rid=" + testRunID,
-		},
-		{
-			name:   "ping key and slug",
-			config: Config{Key: testPingKey, Slug: "database-backup"},
-			want:   "https://watchgoose.com/ping/" + testPingKey + "/database-backup",
-		},
-		{
-			name:   "ping key and slug with a state",
-			config: Config{Key: testPingKey, Slug: "db", State: "3"},
-			want:   "https://watchgoose.com/ping/" + testPingKey + "/db/3",
-		},
-		{
-			name:   "create",
-			config: Config{Key: testPingKey, Slug: "db", Create: true},
-			want:   "https://watchgoose.com/ping/" + testPingKey + "/db?create=1",
-		},
-		{
-			name:   "create with a run ID",
-			config: Config{Key: testPingKey, Slug: "db", State: "fail", Create: true, RunID: testRunID},
+			name:   "every field",
+			config: Config{Key: testPingKey, Slug: "db", State: "fail", Create: true, RunID: testRunID, Title: "T"},
 			want:   "https://watchgoose.com/ping/" + testPingKey + "/db/fail?create=1&rid=" + testRunID,
-		},
-		{
-			name:   "ping key that needs an escape",
-			config: Config{Key: "a;b", Slug: "db"},
-			want:   "https://watchgoose.com/ping/a%3Bb/db",
 		},
 	}
 
@@ -274,104 +245,12 @@ func TestConfigPingURL(t *testing.T) {
 	}
 }
 
-// TestConfigPingURLAllocations verifies that a ping URL is built in one
-// buffer. Writing a check UUID in lower case and an exit status of three digits
-// must take no buffer of their own.
+// TestConfigPingURLAllocations verifies that a ping URL is built with one
+// allocation.
 func TestConfigPingURLAllocations(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
-	// tests lists the configs to build a ping URL for.
-	tests := []struct {
-		name   string
-		config Config
-	}{
-		{name: "check UUID", config: Config{Key: testUUID}},
-		{name: "check UUID in upper case", config: Config{Key: strings.ToUpper(testUUID)}},
-		{name: "exit status and run ID", config: Config{Key: testUUID, State: "255", RunID: testRunID}},
-		{name: "ping key and slug", config: Config{Key: testPingKey, Slug: "database-backup", State: "fail", Create: true, RunID: testRunID}},
-	}
+	config := Config{Key: testPingKey, Slug: "database-backup", State: "fail", Create: true, RunID: testRunID}
 
-	for _, tt := range tests {
-		allocs := testing.AllocsPerRun(100, func() { _, _ = tt.config.pingURL() })
+	allocs := testing.AllocsPerRun(100, func() { _, _ = config.pingURL() })
 
-		assert.InDelta(t, 1, allocs, 0, tt.name)
-	}
-}
-
-// TestWriteState verifies what each state adds to a ping URL's path.
-func TestWriteState(t *testing.T) {
-	t.Parallel()
-
-	// tests lists states with the suffix of each, or no suffix and false for a
-	// state that is rejected.
-	tests := []struct {
-		state string
-		want  string
-		ok    bool
-	}{
-		{state: "", want: "", ok: true},
-		{state: "success", want: "", ok: true},
-		{state: "SUCCESS", want: "", ok: true},
-		{state: "start", want: "/start", ok: true},
-		{state: "Fail", want: "/fail", ok: true},
-		{state: "log", want: "/log", ok: true},
-		{state: "0", want: "/0", ok: true},
-		{state: "255", want: "/255", ok: true},
-		{state: "007", want: "/7", ok: true},
-		{state: "256", ok: false},
-		{state: "-1", ok: false},
-		{state: "+1", ok: false},
-		{state: "1.5", ok: false},
-		{state: "0x1", ok: false},
-		{state: " 1", ok: false},
-		{state: "failed", ok: false},
-		{state: "ſtart", ok: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.state, func(t *testing.T) {
-			t.Parallel()
-
-			var got strings.Builder
-
-			err := writeState(&got, tt.state)
-
-			if !tt.ok {
-				require.ErrorIs(t, err, ErrInvalidState)
-				assert.Empty(t, got.String())
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got.String())
-		})
-	}
-}
-
-// TestIsSlug verifies which texts count as a check's slug.
-func TestIsSlug(t *testing.T) {
-	t.Parallel()
-
-	// tests lists texts with whether each is a slug.
-	tests := []struct {
-		text string
-		want bool
-	}{
-		{text: "database-backup", want: true},
-		{text: "db_1", want: true},
-		{text: "0", want: true},
-		{text: "", want: false},
-		{text: "Database", want: false},
-		{text: "data base", want: false},
-		{text: "data.base", want: false},
-		{text: "db/fail", want: false},
-		{text: "dé", want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.text, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, isSlug(tt.text))
-		})
-	}
+	assert.InDelta(t, 1, allocs, 0)
 }

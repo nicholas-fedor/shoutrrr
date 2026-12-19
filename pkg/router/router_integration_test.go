@@ -396,6 +396,7 @@ var subpathFields = map[string][]string{
 	"googlechat":    {"Path"},
 	"gotify":        {"Path"},
 	"hangouts":      {"Path"},
+	"healthchecks":  {"Path"},
 	"homeassistant": {"Path"},
 	"ntfy":          {"Topic"},
 }
@@ -430,8 +431,8 @@ var listSamples = map[string]map[string]string{
 // serverHostSchemes lists the schemes whose URL host is the server they connect
 // to, which the host and port tests read with other hosts and ports.
 var serverHostSchemes = []string{
-	"bark", "generic", "googlechat", "gotify", "hangouts", "homeassistant", "matrix", "mattermost", "mqtt",
-	"mqtts", "ntfy", "opsgenie", "pagerduty", "rocketchat", "signal", "smtp", "xmpp", "xmpps", "zulip",
+	"bark", "generic", "googlechat", "gotify", "hangouts", "healthchecks", "homeassistant", "matrix", "mattermost",
+	"mqtt", "mqtts", "ntfy", "opsgenie", "pagerduty", "rocketchat", "signal", "smtp", "xmpp", "xmpps", "zulip",
 }
 
 // fixtures covers every scheme returned by router.SupportedSchemas.
@@ -471,6 +472,23 @@ var fixtures = []fixture{
 		scheme:  "hangouts",
 		url:     "hangouts://chat.googleapis.com/v1/spaces/FOO/messages?key=SECREThangoutsKEY&token=SECREThangoutsTOKEN",
 		secrets: []string{"SECREThangoutsKEY", "SECREThangoutsTOKEN"},
+	},
+	{
+		// A self-hosted server's check, named by ping key and slug after the
+		// base path. Every option is set. The checks then have a value of each
+		// to vary.
+		scheme: "healthchecks",
+		url: "healthchecks://hc.example.invalid/ping/SECREThealthchecksPINGKEY/contract-check" +
+			"?create=yes&rid=123e4567-e89b-12d3-a456-426614174000&state=start&title=Contract",
+		secrets: []string{"SECREThealthchecksPINGKEY"},
+		body:    "OK",
+	},
+	{
+		// A check named by its UUID, which is the secret of its ping URL.
+		scheme:  "healthchecks",
+		url:     "healthchecks://hc-ping.example.invalid/7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec",
+		secrets: []string{"7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec"},
+		body:    "OK",
 	},
 	{
 		scheme:  "homeassistant",
@@ -940,7 +958,7 @@ func TestIntegrationMissingHost(t *testing.T) {
 	}
 
 	// requiredHostSchemes lists the schemes whose URL must name a host.
-	requiredHostSchemes := []string{"generic", "gotify", "mattermost", "notifiarr", "rocketchat", "smtp"}
+	requiredHostSchemes := []string{"generic", "gotify", "healthchecks", "mattermost", "notifiarr", "rocketchat", "smtp"}
 
 	for _, scheme := range requiredHostSchemes {
 		t.Run(scheme+" rejected", func(t *testing.T) {

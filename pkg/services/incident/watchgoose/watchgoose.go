@@ -1,20 +1,14 @@
 package watchgoose
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"net/url"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/hcping"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -37,17 +31,8 @@ type Service struct {
 	pkr format.PropKeyResolver
 }
 
-// Settings for ping requests and their replies.
-const (
-	// contentType is the type of a ping's body, which Watchgoose keeps as text.
-	contentType = "text/plain; charset=utf-8"
-	// plainText is the media type of the replies whose text names an error.
-	plainText = "text/plain"
-	// stateKey is the config key that holds the ping's state.
-	stateKey = "state"
-	// maxReasonLength is the longest reply, in bytes, that an error quotes.
-	maxReasonLength = 100
-)
+// stateKey is the config key that holds the ping's state.
+const stateKey = "state"
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -134,7 +119,11 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
-	s.applyLevel(&config, params)
+	// A state set in the service URL or the send params takes precedence over
+	// the one the message's level gives.
+	if state, ok := hcping.LevelState(params); ok && s.pkr.KeepsDefault(s.Config, params, stateKey) {
+		config.State = state
+	}
 
 	target, err := config.pingURL()
 	if err != nil {
@@ -153,22 +142,6 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 	s.client.Set(client)
 }
 
-// applyLevel makes a message at the Error level a fail ping. A state set in the
-// service URL or the send params takes precedence.
-//
-// Parameters:
-//   - config: the config for this send, with params already applied.
-//   - params: the send params, or nil.
-func (s *Service) applyLevel(config *Config, params *types.Params) {
-	if params == nil {
-		return
-	}
-
-	if level, ok := params.Level(); ok && level == types.Error && s.pkr.KeepsDefault(s.Config, params, stateKey) {
-		config.State = stateFail
-	}
-}
-
 // ping posts one ping to Watchgoose.
 //
 // Parameters:
@@ -177,22 +150,13 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 //   - body: the text Watchgoose keeps as the ping's log, or empty for none.
 //
 // Returns:
-//   - error: the request error, or an error wrapping [ErrUnexpectedStatus] for
-//     a status other than success.
+//   - error: the request error, or the error of [hcping.CheckStatus] for a
+//     status other than success.
 func (s *Service) ping(ctx context.Context, target, body string) error {
-	// A ping without a log needs no body reader.
-	var requestBody io.Reader = http.NoBody
-	if body != "" {
-		requestBody = strings.NewReader(body)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, requestBody)
+	req, err := hcping.NewRequest(ctx, target, body)
 	if err != nil {
-		return fmt.Errorf("creating request: %w", redact.URLError(err))
+		return err
 	}
-
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("User-Agent", meta.UserAgent())
 
 	res, err := s.client.Client().Do(req)
 	if err != nil {
@@ -203,17 +167,9 @@ func (s *Service) ping(ctx context.Context, target, body string) error {
 
 	defer func() { _ = res.Body.Close() }()
 
-	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		// Watchgoose reports a ping's outcome in the status. A reply that
-		// cannot be read changes only what the error can quote.
-		//nolint:errcheck // The status decides the outcome.
-		reply, _ := httpbody.Read(res.Body, httpbody.MaxSize)
-
-		if reason := replyReason(res.Header, reply); reason != "" {
-			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
-		}
-
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+	// Watchgoose reports a ping's outcome in the status.
+	if err := hcping.CheckStatus(res); err != nil {
+		return err
 	}
 
 	if res.StatusCode == http.StatusCreated {
@@ -221,37 +177,4 @@ func (s *Service) ping(ctx context.Context, target, body string) error {
 	}
 
 	return nil
-}
-
-// replyReason returns the text of a reply that names why a ping failed, such as
-// "not found".
-//
-// Watchgoose answers a ping with a few words of plain text. Any other reply,
-// such as an HTML error page, gives no reason.
-//
-// Parameters:
-//   - header: the reply's header.
-//   - reply: the reply's body.
-//
-// Returns:
-//   - string: the reason, or an empty string when the reply is not one line of
-//     plain text of at most 100 bytes.
-func replyReason(header http.Header, reply []byte) string {
-	mediaType, _, err := mime.ParseMediaType(header.Get("Content-Type"))
-	if err != nil || mediaType != plainText {
-		return ""
-	}
-
-	reply = bytes.TrimSpace(reply)
-	if len(reply) > maxReasonLength || !utf8.Valid(reply) {
-		return ""
-	}
-
-	reason := string(reply)
-
-	if strings.ContainsFunc(reason, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return ""
-	}
-
-	return reason
 }

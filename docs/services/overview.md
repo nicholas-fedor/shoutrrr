@@ -42,11 +42,12 @@ Click on the service for a more thorough explanation.
 
 ## Incident Services
 
-| Service                                      | URL format                                                                                 |
-|----------------------------------------------|--------------------------------------------------------------------------------------------|
-| [OpsGenie](./incident/opsgenie/index.md)     | *opsgenie://[__`HOST`__]/__`API_KEY`__[?responders=__`RESPONDER_1`__[,__`RESPONDER_2`__]]* |
-| [PagerDuty](./incident/pagerduty/index.md)   | *pagerduty://[__`HOST`__[:__`PORT`__]]/__`INTEGRATION_KEY`__[?__`QUERY_PARAMETERS`__]*     |
-| [Watchgoose](./incident/watchgoose/index.md) | *watchgoose://__`CHECK_UUID`__* or *watchgoose://__`PING_KEY`__/__`SLUG`__*                |
+| Service                                          | URL format                                                                                                                                |
+|--------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| [Healthchecks](./incident/healthchecks/index.md) | *healthchecks://__`HOST`__[/__`BASE_PATH`__]/__`CHECK_UUID`__* or *healthchecks://__`HOST`__[/__`BASE_PATH`__]/__`PING_KEY`__/__`SLUG`__* |
+| [OpsGenie](./incident/opsgenie/index.md)         | *opsgenie://[__`HOST`__]/__`API_KEY`__[?responders=__`RESPONDER_1`__[,__`RESPONDER_2`__]]*                                                |
+| [PagerDuty](./incident/pagerduty/index.md)       | *pagerduty://[__`HOST`__[:__`PORT`__]]/__`INTEGRATION_KEY`__[?__`QUERY_PARAMETERS`__]*                                                    |
+| [Watchgoose](./incident/watchgoose/index.md)     | *watchgoose://__`CHECK_UUID`__* or *watchgoose://__`PING_KEY`__/__`SLUG`__*                                                               |
 
 ## Email Services
 

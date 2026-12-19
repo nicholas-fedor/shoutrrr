@@ -1,0 +1,28 @@
+# Healthchecks server for local E2E testing
+#
+# https://github.com/healthchecks/healthchecks
+#
+# Usage:
+#   ./setup.sh setup-all
+#
+# Web UI and API: http://localhost:8000
+# Ping endpoint:  http://localhost:8000/ping/
+#
+# The server keeps its SQLite database inside the container. Removing the
+# container removes every check. setup.sh creates the project and its keys.
+
+services:
+  healthchecks:
+    image: healthchecks/healthchecks:v5.1@sha256:b9bbb91f605a57715808cb0c356e7e426727cd0223cc4138d1d2ef07b073f09b
+    container_name: shoutrrr-healthchecks
+    ports:
+      - "127.0.0.1:${HEALTHCHECKS_PORT:-8000}:8000"
+    environment:
+      ALLOWED_HOSTS: "*"
+      DB: sqlite
+      DB_NAME: /tmp/hc.sqlite
+      DEBUG: "False"
+      REGISTRATION_OPEN: "False"
+      SECRET_KEY: shoutrrr-e2e-secret-key
+      SITE_ROOT: "http://localhost:${HEALTHCHECKS_PORT:-8000}"
+    restart: unless-stopped

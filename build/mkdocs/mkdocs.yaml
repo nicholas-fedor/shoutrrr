@@ -147,6 +147,7 @@ nav:
           - Pushover: services/push/pushover/index.md
           - Signalgrid: services/push/signalgrid/index.md
       - Incident and Alert Management:
+          - Healthchecks: services/incident/healthchecks/index.md
           - OpsGenie: services/incident/opsgenie/index.md
           - PagerDuty: services/incident/pagerduty/index.md
           - Watchgoose: services/incident/watchgoose/index.md
