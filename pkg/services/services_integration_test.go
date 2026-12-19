@@ -79,6 +79,11 @@ func TestIntegrationDefaultClientsUseProxyEnvironment(t *testing.T) {
 		url  string
 		host string
 	}{
+		{
+			"fluxer",
+			"fluxer://fluxer.example.invalid/api/webhooks/1447000000000000001/SECRETfluxerTOKEN",
+			"fluxer.example.invalid:443",
+		},
 		{"generic", "generic://generic.example.invalid/webhook", "generic.example.invalid:443"},
 		{"gotify", "gotify://gotify.example.invalid/ASECRETgotifyTK", "gotify.example.invalid:443"},
 		{"homeassistant", "homeassistant://SECREThassTOKEN@ha.example.invalid", "ha.example.invalid:443"},

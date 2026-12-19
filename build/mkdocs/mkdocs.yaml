@@ -122,6 +122,7 @@ nav:
       - Overview: services/overview.md
       - Chat and Messaging Platforms:
           - Discord: services/chat/discord/index.md
+          - Fluxer: services/chat/fluxer/index.md
           - Google Chat: services/chat/googlechat/index.md
           - Hangouts: services/chat/hangouts/index.md
           - Lark: services/chat/lark/index.md

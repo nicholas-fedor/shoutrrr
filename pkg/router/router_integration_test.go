@@ -393,6 +393,7 @@ var pathSegmentSuffixes = []string{"/../../evil", "/evil", "?evil=1", "#evil"}
 // "." or ".." segment.
 var subpathFields = map[string][]string{
 	"bark":          {"Path"},
+	"fluxer":        {"BasePath"},
 	"googlechat":    {"Path"},
 	"gotify":        {"Path"},
 	"hangouts":      {"Path"},
@@ -431,7 +432,7 @@ var listSamples = map[string]map[string]string{
 // serverHostSchemes lists the schemes whose URL host is the server they connect
 // to, which the host and port tests read with other hosts and ports.
 var serverHostSchemes = []string{
-	"bark", "generic", "googlechat", "gotify", "hangouts", "healthchecks", "homeassistant", "matrix", "mattermost",
+	"bark", "fluxer", "generic", "googlechat", "gotify", "hangouts", "healthchecks", "homeassistant", "matrix", "mattermost",
 	"mqtt", "mqtts", "ntfy", "opsgenie", "pagerduty", "rocketchat", "signal", "smtp", "xmpp", "xmpps", "zulip",
 }
 
@@ -448,6 +449,23 @@ var fixtures = []fixture{
 		scheme:  "discord",
 		url:     "discord://SECRETdiscordTOKEN@123456789012345678",
 		secrets: []string{"SECRETdiscordTOKEN"},
+		status:  http.StatusNoContent,
+	},
+	{
+		// A webhook of a self-hosted instance, as the Fluxer app shows it.
+		// Every option is set. The checks then have a value of each to vary.
+		scheme: "fluxer",
+		url: "fluxer://chat.example.invalid/api/webhooks/1447000000000000001/SECRETfluxerTOKEN" +
+			"?avatar=https%3A%2F%2Fimg.example.invalid%2Favatar.png&thread_id=1447000000000000002" +
+			"&title=Contract&username=Contract+Bot",
+		secrets: []string{"SECRETfluxerTOKEN"},
+		status:  http.StatusNoContent,
+	},
+	{
+		// A webhook whose URL names the API version.
+		scheme:  "fluxer",
+		url:     "fluxer://fluxer.example.invalid/api/v1/webhooks/1447000000000000003/SECRETfluxerVERSIONED",
+		secrets: []string{"SECRETfluxerVERSIONED"},
 		status:  http.StatusNoContent,
 	},
 	{
@@ -958,7 +976,7 @@ func TestIntegrationMissingHost(t *testing.T) {
 	}
 
 	// requiredHostSchemes lists the schemes whose URL must name a host.
-	requiredHostSchemes := []string{"generic", "gotify", "healthchecks", "mattermost", "notifiarr", "rocketchat", "smtp"}
+	requiredHostSchemes := []string{"fluxer", "generic", "gotify", "healthchecks", "mattermost", "notifiarr", "rocketchat", "smtp"}
 
 	for _, scheme := range requiredHostSchemes {
 		t.Run(scheme+" rejected", func(t *testing.T) {
