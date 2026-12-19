@@ -149,6 +149,7 @@ nav:
       - Incident and Alert Management:
           - OpsGenie: services/incident/opsgenie/index.md
           - PagerDuty: services/incident/pagerduty/index.md
+          - Watchgoose: services/incident/watchgoose/index.md
       - Email Services:
           - SMTP: services/email/smtp/index.md
       - SMS Services:
