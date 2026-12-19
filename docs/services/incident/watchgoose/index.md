@@ -82,7 +82,7 @@ The message is the body of the ping.
 Watchgoose keeps it as the ping's log and shows it with the ping's event.
 It stores the first 10000 bytes of each ping.
 Put what matters first in a long message.
-An empty message sends a ping without a log.
+A send with neither a message nor a title sends a ping without a log.
 
 ## Errors
 

@@ -96,7 +96,8 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 // It delegates to [Service.SendContext] with [context.Background].
 //
 // Parameters:
-//   - message: the text Watchgoose keeps as the ping's log, or empty for none.
+//   - message: the text Watchgoose keeps as the ping's log. A ping with
+//     neither a message nor a title has no log.
 //   - params: optional values for the state, run ID, title, and create keys.
 //
 // Returns:
@@ -111,7 +112,8 @@ func (s *Service) Send(message string, params *types.Params) error {
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
-//   - message: the text Watchgoose keeps as the ping's log, or empty for none.
+//   - message: the text Watchgoose keeps as the ping's log. A ping with
+//     neither a message nor a title has no log.
 //   - params: optional values for the state, run ID, title, and create keys.
 //
 // Returns:
