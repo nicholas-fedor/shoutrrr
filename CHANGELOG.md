@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a Fluxer webhook service by @nicholas-fedor in [#2568](https://github.com/nicholas-fedor/shoutrrr/pull/2568)
 - Add a Healthchecks ping service by @nicholas-fedor in [#2566](https://github.com/nicholas-fedor/shoutrrr/pull/2566)
 - Add a Watchgoose heartbeat service by @nicholas-fedor in [#2564](https://github.com/nicholas-fedor/shoutrrr/pull/2564)
 - Send Markdown messages rendered through goldmark by @nicholas-fedor in [#2558](https://github.com/nicholas-fedor/shoutrrr/pull/2558)
