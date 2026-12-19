@@ -423,3 +423,16 @@ Given the prevalence of LLM's for generating code, it is expected that testing f
 - E2E testing: black-box testing that resides within the `/testing/e2e/<service>` directory, uses the `e2e_test` package, performs outbound calls to the corresponding service, and uses the Testify testing framework.
 
 Use the pre-existing implementations, such as for Discord and Matrix, as a guide to help with this process.
+
+### Parallel Tests
+
+`httptest.Server.Close` closes the idle connections of `http.DefaultTransport`.
+A request through that transport can then fail with `CloseIdleConnections called` when its reply has no body, such as a 204, an empty 200, or a redirect of a POST.
+The transport returns such a connection to its idle pool before it hands over the response.
+Another test's `Close` can then break it.
+Go's own tests fail the same way ([golang/go#69002](https://github.com/golang/go/issues/69002)).
+
+A test whose requests get such replies through `http.DefaultTransport` follows one of two rules.
+
+- A test that only needs the server's replies sends through a client with a transport of its own, such as `server.Client()`.
+- A test that checks the default client, or code that builds its own client, does not call `t.Parallel()`. Its subtests do not call it either. Its `//nolint:paralleltest` comment gives the reason.

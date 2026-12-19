@@ -760,12 +760,10 @@ func newGotifyServer(t *testing.T, useTLS bool) (*httptest.Server, *atomic.Int32
 //     verification, because disabling TLS does not skip it.
 //   - A redirect to another host, or from HTTPS to HTTP, is not followed, so
 //     the token in the X-Gotify-Key header goes nowhere else.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendDefaultClientLoopback(t *testing.T) {
-	t.Parallel()
-
 	t.Run("plain HTTP", func(t *testing.T) {
-		t.Parallel()
-
 		server, accepted := newGotifyServer(t, false)
 		rawURL := "gotify://" + server.Listener.Addr().String() + "/" + testToken + "?disabletls=yes"
 
@@ -775,8 +773,6 @@ func TestSendDefaultClientLoopback(t *testing.T) {
 	})
 
 	t.Run("self-signed HTTPS", func(t *testing.T) {
-		t.Parallel()
-
 		server, accepted := newGotifyServer(t, true)
 		rawURL := "gotify://" + server.Listener.Addr().String() + "/" + testToken
 
@@ -801,8 +797,6 @@ func TestSendDefaultClientLoopback(t *testing.T) {
 	})
 
 	t.Run("redirect to self-signed HTTPS", func(t *testing.T) {
-		t.Parallel()
-
 		target, accepted := newGotifyServer(t, true)
 		redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, target.URL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
@@ -817,8 +811,6 @@ func TestSendDefaultClientLoopback(t *testing.T) {
 	})
 
 	t.Run("redirect to another host", func(t *testing.T) {
-		t.Parallel()
-
 		// The target listens on 127.0.0.1 and the redirect names it as
 		// localhost, another host name for the same server.
 		target, accepted := newGotifyServer(t, false)
@@ -838,8 +830,6 @@ func TestSendDefaultClientLoopback(t *testing.T) {
 	})
 
 	t.Run("redirect from HTTPS to HTTP", func(t *testing.T) {
-		t.Parallel()
-
 		target, accepted := newGotifyServer(t, false)
 		redirect := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, target.URL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
