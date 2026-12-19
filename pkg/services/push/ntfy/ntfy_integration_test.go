@@ -365,7 +365,12 @@ func TestIntegrationSendErrors(t *testing.T) {
 
 			serviceURL, received := newFakeNtfy(t, tt.statusCode, tt.body)
 
-			err := newTestService(t, serviceURL).Send("Test message", nil)
+			// A transport of its own keeps the send off http.DefaultTransport,
+			// whose idle connections another test's server.Close closes.
+			service := newTestService(t, serviceURL)
+			service.SetHTTPClient(&http.Client{Transport: &http.Transport{}})
+
+			err := service.Send("Test message", nil)
 
 			require.EqualError(t, err, tt.wantError)
 			assert.Len(t, received(), 1)

@@ -410,9 +410,9 @@ func TestSendContextErrors(t *testing.T) {
 // TestSendDefaultClient verifies that a send reaches a plain HTTP server
 // through the default client, both when no client was set and when a nil
 // *http.Client restores it.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendDefaultClient(t *testing.T) {
-	t.Parallel()
-
 	// tests lists how each case sets up the service's HTTP client.
 	tests := []struct {
 		configure func(*Service)
@@ -424,8 +424,6 @@ func TestSendDefaultClient(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
 			server, recorder := newRecordingServer(t)
 			service := newTestService(t, "mattermost://"+server.Listener.Addr().String()+"/token?disabletls=yes")
 

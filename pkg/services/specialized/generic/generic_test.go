@@ -760,9 +760,9 @@ func TestInitializeRejectsInvalidHost(t *testing.T) {
 
 // TestSendDefaultClient verifies that a send without a custom client, or with
 // a nil *http.Client, reaches a plain HTTP server through the default client.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendDefaultClient(t *testing.T) {
-	t.Parallel()
-
 	// tests lists how each case sets up the service's HTTP client.
 	tests := []struct {
 		configure func(*Service)
@@ -774,8 +774,6 @@ func TestSendDefaultClient(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
 			requests := make(chan capturedRequest, 1)
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -813,9 +811,9 @@ func TestSendDefaultClient(t *testing.T) {
 // client fails when the webhook answers its POST with a 302 on its own host,
 // since net/http would resend the POST as a GET without the message. A 303
 // points to the webhook's response to the POST, so the send succeeds.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendDefaultClientRedirects(t *testing.T) {
-	t.Parallel()
-
 	// tests lists the webhook's redirect status with the error the send gets.
 	tests := []struct {
 		wantErr error
@@ -828,8 +826,6 @@ func TestSendDefaultClientRedirects(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.URL.Path == "/hook" {
 					http.Redirect(w, req, "/target", tt.status)

@@ -616,6 +616,7 @@ func TestSendTokenClientLeavesRedirectsToInjectedClient(t *testing.T) {
 
 	rawURL := strings.Replace(testRefreshURL, "https%3A%2F%2Foauth.example.com", url.QueryEscape(tokenServer.URL), 1)
 	service := newRefreshingService(t, rawURL, newFakeSMTP("AUTH XOAUTH2"), &http.Client{
+		Transport:     tokenServer.Client().Transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	})
 

@@ -331,9 +331,9 @@ func TestGeneratorUsesAPIURL(t *testing.T) {
 // fetches the bot info and the long-poll client. The redirect names the
 // server as localhost, which is another host name for it. A followed redirect
 // then reaches the same server.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestGeneratorRefusesRedirects(t *testing.T) {
-	t.Parallel()
-
 	// tests lists the Bot API method the server redirects.
 	tests := []struct {
 		name     string
@@ -345,8 +345,6 @@ func TestGeneratorRefusesRedirects(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
 			var redirected atomic.Int32
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
