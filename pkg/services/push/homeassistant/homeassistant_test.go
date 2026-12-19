@@ -650,6 +650,7 @@ func TestSendWarnings(t *testing.T) {
 			parseTestURL(t, "homeassistant://s3cret@"+strings.TrimPrefix(plain.URL, "http://")+"?disabletls=yes"),
 			log.New(&logs, "", 0),
 		))
+		service.SetHTTPClient(plain.Client())
 
 		require.NoError(t, service.Send("Message", nil))
 		require.NoError(t, service.Send("Message", nil))

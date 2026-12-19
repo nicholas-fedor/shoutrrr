@@ -637,9 +637,9 @@ func Test_runOAuth2Flow(t *testing.T) {
 // body again, with the client secret, the code, and the PKCE verifier. The
 // redirect names the token endpoint as localhost, another host name for it,
 // so a followed redirect reaches the same server.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestTokenExchangeRefusesRedirects(t *testing.T) {
-	t.Parallel()
-
 	var redirected atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

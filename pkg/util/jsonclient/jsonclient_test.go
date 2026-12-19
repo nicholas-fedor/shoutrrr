@@ -374,9 +374,9 @@ func TestClient_Post_StringBody(t *testing.T) {
 // TestClient_Post_StringBodyRedirect verifies that a string request is sent
 // again in full when the server answers with a 307 redirect on its own host,
 // which the default client follows.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestClient_Post_StringBodyRedirect(t *testing.T) {
-	t.Parallel()
-
 	request := "plain text message"
 
 	var redirected atomic.Bool
@@ -705,8 +705,7 @@ func TestParseResponse_Success(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, http.NoBody)
 	require.NoError(t, err, "Failed to create request")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err, "Failed to make request")
 
 	defer func() { _ = resp.Body.Close() }()
@@ -737,8 +736,7 @@ func TestParseResponse_HTTPError(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, http.NoBody)
 	require.NoError(t, err, "Failed to create request")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err, "Failed to make request")
 
 	defer func() { _ = resp.Body.Close() }()
@@ -770,8 +768,7 @@ func TestParseResponse_InvalidJSON(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, http.NoBody)
 	require.NoError(t, err, "Failed to create request")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err, "Failed to make request")
 
 	defer func() { _ = resp.Body.Close() }()
@@ -844,8 +841,7 @@ func TestParseResponse_EmptyBody(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, http.NoBody)
 	require.NoError(t, err, "Failed to create request")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err, "Failed to make request")
 
 	defer func() { _ = resp.Body.Close() }()
@@ -1383,8 +1379,7 @@ func TestParseResponse_NonJSONErrorBody(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, http.NoBody)
 	require.NoError(t, err, "Failed to create request")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err, "Failed to make request")
 
 	defer func() { _ = resp.Body.Close() }()
@@ -1505,8 +1500,7 @@ func TestParseResponse_EmptyBodyError(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, http.NoBody)
 	require.NoError(t, err, "Failed to create request")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := server.Client().Do(req)
 	require.NoError(t, err, "Failed to make request")
 
 	defer func() { _ = resp.Body.Close() }()

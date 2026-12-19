@@ -140,9 +140,9 @@ func TestResolve(t *testing.T) {
 
 // TestSendDelivers verifies that the message reaches the service from an argument
 // or from stdin. A URL given twice is sent to once.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendDelivers(t *testing.T) {
-	t.Parallel()
-
 	tests := []struct {
 		name     string
 		args     func(url string) []string
@@ -169,8 +169,6 @@ func TestSendDelivers(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
 			url, bodies := newWebhook(t, http.StatusOK)
 
 			got := execute(t, tc.args(url), tc.stdin)
@@ -188,9 +186,9 @@ func TestSendDelivers(t *testing.T) {
 // service that failed by the position its URL was first given, while the others
 // are still sent. The repeated URL is sent to once and still counts as a
 // position.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendReportsFailures(t *testing.T) {
-	t.Parallel()
-
 	good, goodBodies := newWebhook(t, http.StatusOK)
 	bad, _ := newWebhook(t, http.StatusInternalServerError)
 
@@ -260,9 +258,9 @@ func TestSendCanceled(t *testing.T) {
 // TestSendServiceOutput verifies what reaches stderr. The logger service's
 // notification and the services' warnings always appear. With --verbose, each
 // service's progress and the send's details appear too, with the URLs masked.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestSendServiceOutput(t *testing.T) {
-	t.Parallel()
-
 	quiet := execute(t, []string{"logger://", "hello"}, "")
 	require.NoError(t, quiet.err)
 	assert.Equal(t, "INFO hello service=logger\n", quiet.stderr)

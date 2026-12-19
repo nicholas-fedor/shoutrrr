@@ -434,9 +434,9 @@ func TestHolderDefaultClient(t *testing.T) {
 // refuses one that names the server as localhost, another host name for it,
 // before connecting. A POST answered with 302 fails before it is resent as a
 // GET, and one answered with 303 fetches the response it points to.
+//
+//nolint:paralleltest // Gets replies without a body through http.DefaultTransport, which another test's server.Close can break.
 func TestHolderDefaultClientsRedirect(t *testing.T) {
-	t.Parallel()
-
 	var holder Holder
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -463,8 +463,6 @@ func TestHolderDefaultClientsRedirect(t *testing.T) {
 
 	for name, client := range clients {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/same", http.NoBody)
 			require.NoError(t, err)
 
