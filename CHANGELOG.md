@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1219.222955 by @renovate[bot] in [#2578](https://github.com/nicholas-fedor/shoutrrr/pull/2578)
+- Update ghcr.io/home-assistant/home-assistant:stable docker digest to fa89e5d by @renovate[bot] in [#2574](https://github.com/nicholas-fedor/shoutrrr/pull/2574)
+- Update dependency pymdown-extensions to v14.0.1 by @renovate[bot] in [#2577](https://github.com/nicholas-fedor/shoutrrr/pull/2577)
+- Update dependency backrefs to v8.3.3 by @renovate[bot] in [#2576](https://github.com/nicholas-fedor/shoutrrr/pull/2576)
+- Update golangci/golangci-lint-action action to v10 by @renovate[bot] in [#2571](https://github.com/nicholas-fedor/shoutrrr/pull/2571)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1219.160545 by @renovate[bot] in [#2572](https://github.com/nicholas-fedor/shoutrrr/pull/2572)
 - Update step-security/harden-runner action to v2.24.1 by @renovate[bot] in [#2562](https://github.com/nicholas-fedor/shoutrrr/pull/2562)
 - Update dependency platformdirs to v4.16.0 by @renovate[bot] in [#2560](https://github.com/nicholas-fedor/shoutrrr/pull/2560)
