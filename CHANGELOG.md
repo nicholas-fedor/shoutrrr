@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1219.160545 by @renovate[bot] in [#2572](https://github.com/nicholas-fedor/shoutrrr/pull/2572)
 - Update step-security/harden-runner action to v2.24.1 by @renovate[bot] in [#2562](https://github.com/nicholas-fedor/shoutrrr/pull/2562)
 - Update dependency platformdirs to v4.16.0 by @renovate[bot] in [#2560](https://github.com/nicholas-fedor/shoutrrr/pull/2560)
 - Update dependency mkdocs-material to v9.8.3 by @renovate[bot] in [#2556](https://github.com/nicholas-fedor/shoutrrr/pull/2556)
