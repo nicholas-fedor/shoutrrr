@@ -6,14 +6,14 @@ babel==2.19.0 \
     # via
     #   mkdocs-git-revision-date-localized-plugin
     #   mkdocs-material
-backrefs==8.3.2 \
-    --hash=sha256:01ddab08306373127181fa2dcfeedc12e53d0e75bdeafacd47abce904e06ea34 \
-    --hash=sha256:11eee061c0c5886aed8396d8f6cf6ace80bc41e31903012af39c0415751042af \
-    --hash=sha256:1d9d792a7f1868fb2935408916f4515afc4e02456000d229b57983363712da38 \
-    --hash=sha256:30dea6686aaf96dfebb9ae788e23b0ca15213ea6ed92937fe10db703e53a9c49 \
-    --hash=sha256:4d8ab09ac3ab5929a4158f58c428bc4819e8666cc326d5ba1941c3852f01503e \
-    --hash=sha256:7a846ce7001087d7bcec9f24b22cf77605bc093efb3ccfcd1f53077722be2051 \
-    --hash=sha256:9f30c54b6540be7ac8f53eb0161facdc188f1a89c67c43952fd90c5c369e046a
+backrefs==8.3.3 \
+    --hash=sha256:2ae21e21912d3d0e0d10178624fd8ea070788b9040573fee6220b4faff536b03 \
+    --hash=sha256:6f8a17d3303bdb747ee506d035fd88c765c6adacca973f61c7b3c3f0bb4e9fda \
+    --hash=sha256:a0fd93af4a275bebd07ec91d6777a12122a9e15ec866546d2fb0e2d1e05064e7 \
+    --hash=sha256:a779bb55fb61925ad989ae34bef41c5fceafa146dc6da82f3966cf2447ef34ea \
+    --hash=sha256:acd8c9901e86da90dab889f6f0d7837335ffee79d9feada2c5d201c24f0320e6 \
+    --hash=sha256:bf5bf8f813456d7bf8890334559a7d926885bb67dfdb06279042fb3ed5b6f808 \
+    --hash=sha256:ccc0f0bc65435a6124f0e933837596a1a511e6b227dfc014da129d14ea6c1daa
     # via mkdocs-material
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
