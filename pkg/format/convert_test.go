@@ -19,8 +19,9 @@ func TestConvertFormatSameFormat(t *testing.T) {
 	assert.Equal(t, body, got)
 }
 
-// TestConvertFormatMarkdownToText verifies that markdown formatting is
-// stripped to plain text, with escaped delimiters kept as literal characters.
+// TestConvertFormatMarkdownToText verifies that Markdown converts to the text
+// of the HTML it renders to. Formatting marks go. Characters that only look
+// like marks stay, as do link targets, list markers, and line breaks.
 func TestConvertFormatMarkdownToText(t *testing.T) {
 	t.Parallel()
 
@@ -35,23 +36,32 @@ func TestConvertFormatMarkdownToText(t *testing.T) {
 		{"italic", "*italic*", "italic"},
 		{"underscore italic", "_italic_", "italic"},
 		{"code", "`code`", "code"},
-		{"link", "[link](http://example.com)", "link"},
+		{"link", "[link](http://example.com)", "link (http://example.com)"},
+		{"autolink", "<https://example.com>", "https://example.com"},
+		{"autolink with escaped characters", "<https://example.com/café|b>", "https://example.com/café|b"},
+		{"link to an escaped delimiter", "[https://example.com/a?b](https://example.com/a%3Fb)", "https://example.com/a?b (https://example.com/a%3Fb)"},
+		{"script link", "[x](javascript:alert(1))", "x"},
 		{"image alt text", "![alt text](http://example.com/image.png)", "alt text"},
 		{"plain text", "plain text", "plain text"},
-		{"list item", "- list item", "list item"},
+		{"underscores inside a word", "my_container_name updated", "my_container_name updated"},
+		{"underscores in code", "`a_b_c`", "a_b_c"},
+		{"asterisks inside a word", "2*3*4 = 24", "234 = 24"},
+		{"list item", "- list item", "- list item"},
+		{"ordered list", "1. first\n2. second", "1. first\n2. second"},
+		{"nested list", "- a\n  - b", "- a\n  - b"},
+		{"line break", "line one\nline two", "line one\nline two"},
+		{"block quote", "> quoted", "> quoted"},
+		{"code block", "```\ncode  block\n```", "code  block"},
 		{"escaped asterisk", "\\*x\\*", "*x*"},
 		{"escaped underscore", "\\_x\\_", "_x_"},
 		{"unclosed italic", "*x", "*x"},
-		{"unclosed bold", "**x", "**x"},
-		{"empty emphasis", "****", "*"},
 		{"hr", "---", ""},
-		{"multiple headings", "# H1\n## H2\n### H3", "H1\nH2\nH3"},
+		{"multiple headings", "# H1\n## H2\n### H3", "H1\n\nH2\n\nH3"},
 		{"mixed formatting", "# Title\n\nHello **bold** and *italic* world!", "Title\n\nHello bold and italic world!"},
-		{"unicode content", "# 你好\n\n*测试*", "你好\n\n测试"},
-		{"special chars preserved", "a<b>c&d\"e", "a<b>c&d\"e"},
-		{"only delimiters", "***", "*"},
+		{"HTML shown as text", "a<b>c&d\"e", "a<b>c&d\"e"},
+		{"entity reference", "a &amp; b", "a & b"},
+		{"surrounding spaces", "  padded  ", "padded"},
 		{"empty string", "", ""},
-		{"nested escaped", "\\*\\*bold\\*\\*", "**bold**"},
 	}
 
 	for _, tt := range tests {

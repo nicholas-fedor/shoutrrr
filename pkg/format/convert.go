@@ -8,24 +8,8 @@ import (
 	"strings"
 )
 
-// Patterns for the markdown and HTML conversions, and the conversion error.
+// The pattern for the HTML to Markdown conversion, and the conversion error.
 var (
-	// markdownHeadingRegex matches the # marks that open a heading line.
-	markdownHeadingRegex = regexp.MustCompile(`(?m)^#{1,6}\s+`)
-	// markdownBoldRegex matches text in one or two asterisks.
-	markdownBoldRegex = regexp.MustCompile(`\*{1,2}(.+?)\*{1,2}`)
-	// markdownItalicRegex matches text in one or two underscores.
-	markdownItalicRegex = regexp.MustCompile(`_{1,2}(.+?)_{1,2}`)
-	// markdownCodeRegex matches inline code in backticks.
-	markdownCodeRegex = regexp.MustCompile("`(.+?)`")
-	// markdownLinkRegex matches a link and captures its text.
-	markdownLinkRegex = regexp.MustCompile(`\[(.+?)\]\(.+?\)`)
-	// markdownImageRegex matches an image and captures its alt text.
-	markdownImageRegex = regexp.MustCompile(`!\[(.+?)\]\(.+?\)`)
-	// markdownListRegex matches the marker that opens a list item line.
-	markdownListRegex = regexp.MustCompile(`(?m)^\s*[-+*]\s+`)
-	// markdownHRRegex matches a horizontal rule line.
-	markdownHRRegex = regexp.MustCompile(`(?m)^\s*[-*_]{3,}\s*$`)
 	// htmlTagRegex matches an HTML tag.
 	htmlTagRegex = regexp.MustCompile(`<[^>]+>`)
 	// ErrUnsupportedFormat indicates a conversion between formats that
@@ -37,7 +21,7 @@ var (
 //
 // The formats are "text", "markdown", and "html". Each conversion works as
 // follows.
-//   - markdown → text: strips markdown formatting and returns plain text
+//   - markdown → text: renders the Markdown to HTML and returns its text
 //   - html → text: returns the text as the HTML displays
 //   - text → markdown: escapes special characters for safe markdown inclusion
 //   - text → html: escapes HTML entities
@@ -79,7 +63,7 @@ func ConvertFormat(body, from, targetFormat string) (string, error) {
 	case "markdown":
 		switch targetFormat {
 		case "text":
-			return markdownToText(body), nil
+			return htmlToText(markdownToHTML(body)), nil
 		case "html":
 			return markdownToHTML(body), nil
 		}
@@ -100,37 +84,6 @@ func ConvertFormat(body, from, targetFormat string) (string, error) {
 	}
 
 	return "", fmt.Errorf("%w: %s → %s", ErrUnsupportedFormat, from, targetFormat)
-}
-
-// markdownToText strips markdown formatting from the body and returns plain text.
-//
-// Parameters:
-//   - body: the markdown text.
-//
-// Returns:
-//   - string: the plain text.
-func markdownToText(body string) string {
-	const (
-		astPlaceholder = "\x00AST\x00"
-		undPlaceholder = "\x00UND\x00"
-	)
-
-	text := body
-	text = markdownHeadingRegex.ReplaceAllString(text, "")
-	text = strings.ReplaceAll(text, `\*`, astPlaceholder)
-	text = strings.ReplaceAll(text, `\_`, undPlaceholder)
-	text = markdownBoldRegex.ReplaceAllString(text, "$1")
-	text = markdownItalicRegex.ReplaceAllString(text, "$1")
-	text = markdownCodeRegex.ReplaceAllString(text, "$1")
-	text = markdownImageRegex.ReplaceAllString(text, "$1")
-	text = markdownLinkRegex.ReplaceAllString(text, "$1")
-	text = markdownListRegex.ReplaceAllString(text, "")
-	text = markdownHRRegex.ReplaceAllString(text, "")
-	text = strings.ReplaceAll(text, astPlaceholder, "*")
-	text = strings.ReplaceAll(text, undPlaceholder, "_")
-	text = strings.TrimSpace(text)
-
-	return text
 }
 
 // htmlToMarkdown converts basic HTML to markdown.

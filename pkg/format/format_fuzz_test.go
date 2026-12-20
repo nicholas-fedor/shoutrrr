@@ -167,6 +167,7 @@ func FuzzPropKeyResolver(f *testing.F) {
 // becomes HTML in the output. No link or image target uses a script scheme,
 // once its entities are decoded and the tabs, line breaks, and leading spaces
 // that a browser ignores are removed. The output never ends with a line break.
+// Valid UTF-8 stays valid.
 //
 // The seed corpus covers each construct, HTML written as blocks and inline,
 // script links in mixed case and written with entities, and broken markup.
@@ -194,6 +195,10 @@ func FuzzMarkdownToHTML(f *testing.F) {
 		got, err := ConvertFormat(input, "markdown", "html")
 		require.NoError(t, err)
 		require.False(t, strings.HasSuffix(got, "\n"), "output ends with a line break")
+
+		if utf8.ValidString(input) {
+			require.True(t, utf8.ValidString(got), "valid UTF-8 became invalid")
+		}
 
 		tokenizer := nethtml.NewTokenizer(strings.NewReader(got))
 
@@ -276,12 +281,60 @@ func FuzzHTMLToText(f *testing.F) {
 			assert.Equal(t, htmlToText(input+"<!---->"), text, "text without a tag converts differently")
 		}
 
-		collapsed := strings.Join(strings.FieldsFunc(input, func(char rune) bool {
-			return char < utf8.RuneSelf && isSpace(byte(char))
-		}), " ")
+		collapsed := collapseSpace(input)
 		escaped := html.EscapeString(input)
 		assert.Equal(t, collapsed, htmlToText(escaped))
 		assert.Equal(t, collapsed, htmlToText("<i>"+escaped+"</i>"))
+	})
+}
+
+// FuzzMarkdownToText checks that text on one line, with each ASCII punctuation
+// character escaped by a backslash as CommonMark allows for every one of them,
+// converts from Markdown back to itself with its whitespace collapsed. That
+// checks that no character of plain text is read as a mark or lost. The text
+// of any HTML is checked by [FuzzHTMLToText], and the HTML any Markdown renders
+// to by [FuzzMarkdownToHTML].
+//
+// The seed corpus covers characters that look like marks, at the start of a
+// line and inside words, HTML and entities written as text, and indentation.
+func FuzzMarkdownToText(f *testing.F) {
+	for _, seed := range []string{
+		"# Title **bold** _em_ `code` [link](https://example.com) ![img](x.png)",
+		"- a 1. b > quote --- ```go",
+		"my_container_name 2*3*4 a\\*b",
+		"Tag <latest> a &amp; b &#35;",
+		"    indented",
+	} {
+		f.Add(seed)
+	}
+
+	// asciiPunctuation lists the characters CommonMark lets a backslash escape.
+	const asciiPunctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+	f.Fuzz(func(t *testing.T, input string) {
+		// CommonMark replaces a null character. Text with one cannot read back
+		// as written.
+		if !utf8.ValidString(input) || strings.ContainsRune(input, 0) {
+			return
+		}
+
+		collapsed := collapseSpace(input)
+
+		var escaped strings.Builder
+
+		escaped.Grow(2 * len(collapsed))
+
+		for _, char := range collapsed {
+			if strings.ContainsRune(asciiPunctuation, char) {
+				escaped.WriteByte('\\')
+			}
+
+			escaped.WriteRune(char)
+		}
+
+		text, err := ConvertFormat(escaped.String(), "markdown", "text")
+		require.NoError(t, err)
+		assert.Equal(t, collapsed, text)
 	})
 }
 
@@ -336,6 +389,20 @@ func FuzzTagName(f *testing.F) {
 			}
 		}
 	})
+}
+
+// collapseSpace joins the words of a text with single spaces, as HTML shows
+// text, splitting at ASCII whitespace only.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the words, each pair separated by one space.
+func collapseSpace(text string) string {
+	return strings.Join(strings.FieldsFunc(text, func(char rune) bool {
+		return char < utf8.RuneSelf && isSpace(byte(char))
+	}), " ")
 }
 
 // isScriptURL reports whether a browser would read a URL with a scheme that

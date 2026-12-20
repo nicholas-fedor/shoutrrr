@@ -2,6 +2,7 @@ package format
 
 import (
 	"bytes"
+	"encoding/hex"
 	"math"
 	"strconv"
 	"strings"
@@ -111,6 +112,8 @@ const (
 	maxNumberLength = 20
 	// decimal is the base that item numbers are written in.
 	decimal = 10
+	// escapeLength is the length of a percent escape in a URL, such as %3F.
+	escapeLength = 3
 )
 
 // attribute returns the value of an attribute of the start tag last read.
@@ -755,16 +758,62 @@ func listStart(start []byte) int {
 //   - href: the link's target.
 //
 // Returns:
-//   - bool: true when the text is the target. A mailto prefix of the target and
-//     a slash at the end of either do not count.
+//   - bool: true when the text is the target. A mailto prefix of the target,
+//     with or without the same prefix on the text, and a slash at the end of
+//     either do not count. A percent escape in the target matches itself or
+//     the character it encodes, unless that character is a percent sign, a
+//     backslash, a tab, a line break, or one RFC 3986 reserves as a delimiter.
+//     An escaped space or control character at either end matches only itself.
 func showsTarget(text string, href []byte) bool {
 	if text == string(href) {
 		return true
 	}
 
-	target := bytes.TrimSuffix(bytes.TrimPrefix(href, []byte("mailto:")), []byte{'/'})
+	address, mail := bytes.CutPrefix(href, []byte("mailto:"))
+	if mail {
+		text = strings.TrimPrefix(text, "mailto:")
+	}
 
-	return strings.TrimSuffix(text, "/") == string(target)
+	address = bytes.TrimSuffix(address, []byte{'/'})
+	text = strings.TrimSuffix(text, "/")
+
+	// A text can show the target with its escapes as written.
+	if text == string(address) {
+		return true
+	}
+
+	// A decoded escape is never a slash, so trimming the slash before
+	// decoding gives the same result as trimming it after.
+	whole := len(address)
+
+	for len(address) > 0 {
+		char, size := address[0], 1
+
+		// RFC 3986 section 2.2 makes a delimiter and its escape different URLs.
+		// The WHATWG URL Standard reads a backslash in an http URL as a slash.
+		// It removes tabs and line breaks anywhere in a URL. It removes spaces
+		// and control characters at either end. Such an escape therefore
+		// matches only itself.
+		var decoded [1]byte
+		if char == '%' && len(address) >= escapeLength {
+			_, err := hex.Decode(decoded[:], address[1:escapeLength])
+			end := len(address) == whole || len(address) == escapeLength
+
+			if err == nil && strings.IndexByte(":/?#[]@!$&'()*+,;=%\\\t\n\r", decoded[0]) < 0 &&
+				(decoded[0] > ' ' || !end) {
+				char, size = decoded[0], escapeLength
+			}
+		}
+
+		if text == "" || text[0] != char {
+			return false
+		}
+
+		text = text[1:]
+		address = address[size:]
+	}
+
+	return text == ""
 }
 
 // tagName returns the lower-cased name of a tag.
