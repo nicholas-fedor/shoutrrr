@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1220.24258 by @renovate[bot] in [#2583](https://github.com/nicholas-fedor/shoutrrr/pull/2583)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1219.222955 by @renovate[bot] in [#2578](https://github.com/nicholas-fedor/shoutrrr/pull/2578)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to fa89e5d by @renovate[bot] in [#2574](https://github.com/nicholas-fedor/shoutrrr/pull/2574)
 - Update dependency pymdown-extensions to v14.0.1 by @renovate[bot] in [#2577](https://github.com/nicholas-fedor/shoutrrr/pull/2577)
