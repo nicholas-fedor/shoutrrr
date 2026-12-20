@@ -6,14 +6,15 @@
 /*
  * Hextra derives its primary shades from the three --primary values. They are
  * the cyan of the Shoutrrr logo, set so that links take the darker cyan the
- * MkDocs site used. The header bar takes the logo's own cyan, and an amber
- * accent marks a link under the pointer.
+ * MkDocs site used. The header bar takes a darker shade of the logo's cyan,
+ * dark enough for its white text to meet the WCAG AA contrast of 4.5:1, and an
+ * amber accent marks a link under the pointer.
  */
 :root {
   --primary-hue: 193deg;
   --primary-saturation: 100%;
   --primary-lightness: 37%;
-  --shoutrrr-header: hsl(193 100% 44%);
+  --shoutrrr-header: hsl(193 100% 32%);
   --shoutrrr-accent: hsl(39 84% 44%);
 }
 
@@ -24,49 +25,45 @@
 }
 
 /*
- * The header bar, in the logo's cyan with white text. The theme sets its dark
- * header background as important, so this one is too.
+ * The header bar, in cyan with white text. The theme sets its dark header
+ * background as important, so this one is too. Text stays fully white and the
+ * controls darken the bar behind it, so every label keeps its contrast.
  */
 .hextra-nav-container .hextra-nav-container-blur {
   background-color: var(--shoutrrr-header) !important;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
 }
 
-.hextra-nav-container nav {
-  color: #fff;
-}
-
+.hextra-nav-container nav,
 .hextra-nav-container nav > a,
 .hextra-nav-container nav > div:first-child > a,
 .hextra-nav-container .version-selector > button {
-  color: rgb(255 255 255 / 0.85);
-}
-
-.hextra-nav-container nav > a:hover,
-.hextra-nav-container nav > a.hx\:font-medium,
-.hextra-nav-container nav > div:first-child > a,
-.hextra-nav-container .version-selector > button:hover {
   color: #fff;
 }
 
+.hextra-nav-container nav > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
 .hextra-nav-container .version-selector > button:hover {
-  background-color: rgb(255 255 255 / 0.15);
+  background-color: rgb(0 0 0 / 0.15);
 }
 
 .hextra-nav-container .hextra-search-trigger {
   border-color: transparent;
-  background-color: rgb(255 255 255 / 0.15);
-  color: rgb(255 255 255 / 0.9);
+  background-color: rgb(0 0 0 / 0.15);
+  color: #fff;
 }
 
 .hextra-nav-container .hextra-search-trigger:hover {
-  background-color: rgb(255 255 255 / 0.25);
+  background-color: rgb(0 0 0 / 0.25);
 }
 
 .hextra-nav-container .hextra-search-trigger-kbd {
-  border-color: rgb(255 255 255 / 0.3);
+  border-color: rgb(255 255 255 / 0.5);
   background-color: transparent;
-  color: rgb(255 255 255 / 0.8);
+  color: rgb(255 255 255 / 0.9);
 }
 
 /* Page and section titles in the lighter weights of the MkDocs site. */
