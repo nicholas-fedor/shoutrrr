@@ -31,6 +31,7 @@ docs/content/services/*/*/config.md
 
 # Generated WASM artifacts
 docs/static/playground/assets/*.wasm
+docs/static/playground/assets/*.wasm.gz
 docs/static/playground/assets/wasm_exec.js
 
 # Environment variables

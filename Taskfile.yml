@@ -175,10 +175,9 @@ tasks:
       - go mod download
 
   wasm:
-    desc: "Build the playground WASM module and copy wasm_exec.js next to it"
+    desc: "Build the compressed playground WASM module and copy wasm_exec.js next to it"
     cmds:
-      - GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/static/playground/assets/shoutrrr.wasm ./tools/playground/
-      - cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/static/playground/assets/
+      - bash ./scripts/build-playground-wasm.sh
 
   docs:gen:
     desc: "Generate the service config docs, or one service's with: task docs:gen -- <service>"

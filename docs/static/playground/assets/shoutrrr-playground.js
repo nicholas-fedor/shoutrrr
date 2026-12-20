@@ -292,6 +292,31 @@
   }
 
   /**
+   * Downloads the gzip-compressed WASM module and decompresses it as it arrives.
+   *
+   * The module is published compressed, so the server sends it as a plain
+   * file without a Content-Encoding and the browser does not decompress it.
+   *
+   * @async
+   * @param {string} url - URL of the compressed module
+   * @returns {Promise<Response>} The module, typed as application/wasm for
+   *   WebAssembly.compileStreaming
+   */
+  async function fetchCompressedModule(url) {
+    var response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(
+        "could not download " + url + " (" + response.status + ")",
+      );
+    }
+
+    return new Response(
+      response.body.pipeThrough(new DecompressionStream("gzip")),
+      { headers: { "Content-Type": "application/wasm" } },
+    );
+  }
+
+  /**
    * Loads the WASM module and initializes the playground.
    *
    * Persistently overrides window.fetch with wasmFetch for the page lifetime.
@@ -310,7 +335,9 @@
       // The module's download starts at once and runs while the Go runtime
       // waits for the page. A failed download is reported where the module
       // is awaited, so the handler here only keeps it from being unhandled.
-      var compiled = WebAssembly.compileStreaming(fetch(config.wasmPath));
+      var compiled = WebAssembly.compileStreaming(
+        fetchCompressedModule(config.wasmPath),
+      );
       compiled.catch(function () {});
 
       await loadGoRuntime(config.wasmExecPath);
@@ -1034,7 +1061,7 @@
 
   /**
    * @typedef {Object} PlaygroundOptions
-   * @property {string} [wasmPath] - Path to the WASM binary
+   * @property {string} [wasmPath] - Path to the gzip-compressed WASM module
    * @property {string} [wasmExecPath] - Path to Go's wasm_exec.js runtime
    * @property {string} [containerId] - Container element ID
    * @property {string} [defaultMessage] - Default test message
@@ -1051,7 +1078,7 @@
 
     var config = Object.assign(
       {
-        wasmPath: "assets/shoutrrr.wasm",
+        wasmPath: "assets/shoutrrr.wasm.gz",
         wasmExecPath: "assets/wasm_exec.js",
         containerId: "playground-app",
         defaultMessage: "Hello World",
