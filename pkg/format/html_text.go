@@ -112,6 +112,8 @@ const (
 	maxNumberLength = 20
 	// decimal is the base that item numbers are written in.
 	decimal = 10
+	// escapeLength is the length of a percent escape in a URL, such as %3F.
+	escapeLength = 3
 )
 
 // attribute returns the value of an attribute of the start tag last read.
@@ -761,6 +763,7 @@ func listStart(start []byte) int {
 //     either do not count. A percent escape in the target matches itself or
 //     the character it encodes, unless that character is a percent sign, a
 //     backslash, a tab, a line break, or one RFC 3986 reserves as a delimiter.
+//     An escaped space or control character at either end matches only itself.
 func showsTarget(text string, href []byte) bool {
 	if text == string(href) {
 		return true
@@ -781,18 +784,24 @@ func showsTarget(text string, href []byte) bool {
 
 	// A decoded escape is never a slash, so trimming the slash before
 	// decoding gives the same result as trimming it after.
+	whole := len(address)
+
 	for len(address) > 0 {
 		char, size := address[0], 1
 
 		// RFC 3986 section 2.2 makes a delimiter and its escape different URLs.
-		// The WHATWG URL Standard reads a backslash in an http URL as a slash
-		// and removes tabs and line breaks. Such an escape therefore matches
-		// only itself.
+		// The WHATWG URL Standard reads a backslash in an http URL as a slash.
+		// It removes tabs and line breaks anywhere in a URL. It removes spaces
+		// and control characters at either end. Such an escape therefore
+		// matches only itself.
 		var decoded [1]byte
-		if char == '%' && len(address) >= 3 {
-			if _, err := hex.Decode(decoded[:], address[1:3]); err == nil &&
-				strings.IndexByte(":/?#[]@!$&'()*+,;=%\\\t\n\r", decoded[0]) < 0 {
-				char, size = decoded[0], 3
+		if char == '%' && len(address) >= escapeLength {
+			_, err := hex.Decode(decoded[:], address[1:escapeLength])
+			end := len(address) == whole || len(address) == escapeLength
+
+			if err == nil && strings.IndexByte(":/?#[]@!$&'()*+,;=%\\\t\n\r", decoded[0]) < 0 &&
+				(decoded[0] > ' ' || !end) {
+				char, size = decoded[0], escapeLength
 			}
 		}
 

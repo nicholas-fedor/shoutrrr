@@ -128,6 +128,17 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		},
 		{"preformatted link whose text keeps an escaped tab", "<pre><a href=\"https://example.com/a%09b\">https://example.com/a%09b</a></pre>", "https://example.com/a%09b"},
 		{"mail link whose text is its escaped target", `<a href="mailto:caf%C3%A9@example.com">mailto:café@example.com</a>`, "mailto:café@example.com"},
+		{
+			"preformatted link whose target escapes a space its text ends with",
+			`<pre><a href="https://example.com/a%20">https://example.com/a </a></pre>`,
+			"https://example.com/a  (https://example.com/a%20)",
+		},
+		{
+			"preformatted link whose target escapes a space its text starts with",
+			`<pre><a href="%20https://example.com/a"> https://example.com/a</a></pre>`,
+			" https://example.com/a (%20https://example.com/a)",
+		},
+		{"link whose target escapes a space inside its text", `<a href="https://example.com/a%20b">https://example.com/a b</a>`, "https://example.com/a b"},
 		{"link whose text is another path", `<a href="https://example.com/a/">https://example.com/b</a>`, "https://example.com/b (https://example.com/a/)"},
 		{"link target with a tab and line breaks", "<blockquote><a href=\"https://example.com/a\r\n\tb\">go</a></blockquote>", "> go (https://example.com/ab)"},
 
