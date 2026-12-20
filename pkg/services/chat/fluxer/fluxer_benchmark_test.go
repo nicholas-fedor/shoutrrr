@@ -75,6 +75,7 @@ func BenchmarkSendContext(b *testing.B) {
 	}{
 		{name: "short message", message: "12 GB copied"},
 		{name: "title and name from params", message: "12 GB copied", params: &types.Params{"title": "Backup", "username": "Bot"}},
+		{name: "message of one long part", message: strings.Repeat("word ", 600)},
 		{name: "message of three parts", message: strings.Repeat("word ", 2000)},
 	}
 

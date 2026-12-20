@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -81,7 +82,9 @@ func (c *closeRecorder) Close() error {
 // TestLimit verifies that a limited body reads at most [httpbody.MaxSize]+1
 // bytes. Its Close reads the rest of a body whose declared length is within
 // the limit before it closes the body, and closes a body of unknown or larger
-// length without reading on.
+// length without reading on. A body that declares no bytes but holds some, as
+// a client other than net/http can return, is still limited and read to its
+// end.
 func TestLimit(t *testing.T) {
 	t.Parallel()
 
@@ -98,6 +101,7 @@ func TestLimit(t *testing.T) {
 		"declared over the limit": {size: 3 * httpbody.MaxSize, length: 3 * httpbody.MaxSize, wantRead: httpbody.MaxSize + 1, wantAfterRead: 10},
 		"unknown length":          {size: 100, length: -1, wantRead: 100, wantAfterRead: 10},
 		"unknown length over it":  {size: 3 * httpbody.MaxSize, length: -1, wantRead: httpbody.MaxSize + 1, wantAfterRead: 10},
+		"declared empty":          {size: 100, length: 0, wantRead: 100, wantAfterRead: 100},
 	}
 
 	for name, tt := range tests {
@@ -132,6 +136,17 @@ func TestLimit(t *testing.T) {
 			assert.True(t, body.closed)
 		})
 	}
+}
+
+// TestLimitNoBody verifies that [http.NoBody], which net/http gives a reply
+// without a body, is returned as it is, since it has nothing to limit or read.
+func TestLimitNoBody(t *testing.T) {
+	t.Parallel()
+
+	limited := httpbody.Limit(http.NoBody, 0)
+
+	assert.Equal(t, http.NoBody, limited)
+	require.NoError(t, limited.Close())
 }
 
 // TestRead verifies that a body within the limit is returned whole, and that a

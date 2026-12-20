@@ -207,6 +207,11 @@ func TestPartition(t *testing.T) {
 	}{
 		{name: "empty string", input: "", chunkSize: 100, distance: 10, wantTexts: []string{}},
 		{name: "short message", input: "Hello World", chunkSize: 100, distance: 10, wantTexts: []string{"Hello World"}},
+		{name: "as many bytes as the chunk size", input: "abcde", chunkSize: 5, distance: 3, wantTexts: []string{"abcde"}},
+		{name: "invalid byte in one chunk", input: "a\xffb", chunkSize: 5, distance: 3, wantTexts: []string{"a\uFFFDb"}},
+		{name: "stray continuation bytes past one chunk", input: "ab\x80\x80", chunkSize: 3, distance: 0, wantTexts: []string{"ab\uFFFD", "\uFFFD"}},
+		{name: "only whitespace in one chunk", input: " \t ", chunkSize: 5, distance: 3, wantTexts: []string{}},
+		{name: "more bytes than the chunk size in one chunk", input: "héllo", chunkSize: 5, distance: 3, wantTexts: []string{"héllo"}},
 		{
 			name:      "split at whitespace",
 			input:     "Hello World this is a test message",

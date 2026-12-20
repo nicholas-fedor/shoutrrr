@@ -163,15 +163,9 @@ func (c *Config) postURL() (string, error) {
 
 	path, rawPath := serviceurl.JoinEscapedPath(append(segments, webhooksSegment, c.WebhookID, c.Token))
 
-	target := url.URL{Scheme: schemeHTTPS, Host: c.Host, Path: path}
+	target := url.URL{Scheme: schemeHTTPS, Host: c.Host, Path: path, RawPath: rawPath}
 	if c.DisableTLS {
 		target.Scheme = schemeHTTP
-	}
-
-	// A path that needs no escape is written as it is. The URL then skips the
-	// check that an escaped path matches its path.
-	if rawPath != path {
-		target.RawPath = rawPath
 	}
 
 	// A snowflake holds only digits. The query therefore needs no escape.

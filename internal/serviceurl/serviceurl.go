@@ -267,10 +267,11 @@ func SplitEscapedPath(escapedPath string) []string {
 // Returns:
 //   - path: the decoded path, for [url.URL.Path].
 //   - rawPath: the path with each value escaped by [url.PathEscape], for
-//     [url.URL.RawPath].
+//     [url.URL.RawPath]. It is empty when no value needs an escape, as
+//     [url.URL] leaves it for a path its own encoding writes.
 func JoinEscapedPath(values []string) (path, rawPath string) { //nolint:nonamedreturns // Same-type returns need names.
 	if len(values) == 0 {
-		return "/", "/"
+		return "/", ""
 	}
 
 	size := len(values)
@@ -281,13 +282,27 @@ func JoinEscapedPath(values []string) (path, rawPath string) { //nolint:nonamedr
 	var decoded, escaped strings.Builder
 
 	decoded.Grow(size)
-	escaped.Grow(size)
+
+	// The escaped path starts at the first value that escaping changes, as a
+	// copy of the decoded path so far. An escape always lengthens a value.
+	escaping := false
 
 	for _, value := range values {
+		escapedValue := url.PathEscape(value)
+		if !escaping && len(escapedValue) != len(value) {
+			escaping = true
+
+			escaped.Grow(size)
+			escaped.WriteString(decoded.String())
+		}
+
 		decoded.WriteByte('/')
 		decoded.WriteString(value)
-		escaped.WriteByte('/')
-		escaped.WriteString(url.PathEscape(value))
+
+		if escaping {
+			escaped.WriteByte('/')
+			escaped.WriteString(escapedValue)
+		}
 	}
 
 	return decoded.String(), escaped.String()

@@ -84,3 +84,30 @@ func BenchmarkJoinHostPortNumber(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkJoinEscapedPath measures writing values as URL path segments, as
+// services build their request URLs on every send.
+//
+// Values that need no escape are the usual case. Their path must be one
+// string.
+func BenchmarkJoinEscapedPath(b *testing.B) {
+	// paths lists values that need no escape and values where one does.
+	paths := []struct {
+		name   string
+		values []string
+	}{
+		{name: "no escapes", values: []string{"api", "v1", "webhooks", "1234567890123456789", "token"}},
+		{name: "last value escaped", values: []string{"api", "v1", "webhooks", "1234567890123456789", "to/ken"}},
+		{name: "first value escaped", values: []string{"+1 555 0100", "+18005550101", "+18005550102"}},
+	}
+
+	for _, tc := range paths {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				JoinEscapedPath(tc.values)
+			}
+		})
+	}
+}

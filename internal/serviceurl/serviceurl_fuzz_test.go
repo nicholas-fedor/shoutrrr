@@ -74,8 +74,10 @@ func FuzzValidatePathSegments(f *testing.F) {
 
 // FuzzJoinEscapedPath checks that values written by JoinEscapedPath into a
 // URL's path come back whole from SplitEscapedPath after the URL is written
-// and parsed again. Seeds hold values with slashes, signs, escapes, and
-// invalid UTF-8.
+// and parsed again. Both paths must equal each value after a slash, as written
+// and escaped by [url.PathEscape], with the escaped path left empty when it
+// would equal the decoded one. Seeds hold values with slashes, signs, escapes,
+// and invalid UTF-8.
 func FuzzJoinEscapedPath(f *testing.F) {
 	for _, seed := range [][2]string{{"a", "b"}, {"group.ab/+cd==", "+15551234567"}, {"%2F", "#tag"}, {"a b?c", "../x"}, {"\xff", ""}} {
 		f.Add(seed[0], seed[1])
@@ -84,6 +86,15 @@ func FuzzJoinEscapedPath(f *testing.F) {
 	f.Fuzz(func(t *testing.T, first, second string) {
 		values := []string{first, second}
 		path, rawPath := JoinEscapedPath(values)
+
+		assert.Equal(t, "/"+first+"/"+second, path)
+
+		wantRaw := "/" + url.PathEscape(first) + "/" + url.PathEscape(second)
+		if wantRaw == path {
+			wantRaw = ""
+		}
+
+		assert.Equal(t, wantRaw, rawPath)
 
 		parsed, err := url.Parse((&url.URL{Scheme: "x", Host: "h", Path: path, RawPath: rawPath}).String())
 		require.NoError(t, err)
