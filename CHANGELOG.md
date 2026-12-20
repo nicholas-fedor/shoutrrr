@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Restore the original site's look on the Hugo site by @nicholas-fedor in [#2590](https://github.com/nicholas-fedor/shoutrrr/pull/2590)
 - Migrate the documentation site from mkdocs to hugo by @nicholas-fedor in [#2588](https://github.com/nicholas-fedor/shoutrrr/pull/2588)
 
 ### Tests
