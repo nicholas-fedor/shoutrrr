@@ -116,6 +116,18 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"link whose text keeps the escapes of its target", `<a href="https://example.com/caf%C3%A9/">https://example.com/caf%C3%A9</a>`, "https://example.com/caf%C3%A9"},
 		{"mail link whose text keeps the escapes of its address", `<a href="mailto:caf%C3%A9@example.com">caf%C3%A9@example.com</a>`, "caf%C3%A9@example.com"},
 		{"link whose target escapes a backslash its text holds", `<a href="https://example.com/a%5Cb">https://example.com/a\b</a>`, `https://example.com/a\b (https://example.com/a%5Cb)`},
+		{
+			"preformatted link whose target escapes a tab its text holds",
+			"<pre><a href=\"https://example.com/a%09b\">https://example.com/a\tb</a></pre>",
+			"https://example.com/a\tb (https://example.com/a%09b)",
+		},
+		{
+			"preformatted link whose target escapes a line break its text holds",
+			"<pre><a href=\"https://example.com/a%0Ab\">https://example.com/a\nb</a></pre>",
+			"https://example.com/a\nb (https://example.com/a%0Ab)",
+		},
+		{"preformatted link whose text keeps an escaped tab", "<pre><a href=\"https://example.com/a%09b\">https://example.com/a%09b</a></pre>", "https://example.com/a%09b"},
+		{"mail link whose text is its escaped target", `<a href="mailto:caf%C3%A9@example.com">mailto:café@example.com</a>`, "mailto:café@example.com"},
 		{"link whose text is another path", `<a href="https://example.com/a/">https://example.com/b</a>`, "https://example.com/b (https://example.com/a/)"},
 		{"link target with a tab and line breaks", "<blockquote><a href=\"https://example.com/a\r\n\tb\">go</a></blockquote>", "> go (https://example.com/ab)"},
 

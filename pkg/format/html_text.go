@@ -756,17 +756,22 @@ func listStart(start []byte) int {
 //   - href: the link's target.
 //
 // Returns:
-//   - bool: true when the text is the target. A mailto prefix of the target and
-//     a slash at the end of either do not count. A percent escape in the
-//     target matches itself or the character it encodes, unless that
-//     character is a percent sign, a backslash, or one RFC 3986 reserves as a
-//     delimiter.
+//   - bool: true when the text is the target. A mailto prefix of the target,
+//     with or without the same prefix on the text, and a slash at the end of
+//     either do not count. A percent escape in the target matches itself or
+//     the character it encodes, unless that character is a percent sign, a
+//     backslash, a tab, a line break, or one RFC 3986 reserves as a delimiter.
 func showsTarget(text string, href []byte) bool {
 	if text == string(href) {
 		return true
 	}
 
-	address := bytes.TrimSuffix(bytes.TrimPrefix(href, []byte("mailto:")), []byte{'/'})
+	address, mail := bytes.CutPrefix(href, []byte("mailto:"))
+	if mail {
+		text = strings.TrimPrefix(text, "mailto:")
+	}
+
+	address = bytes.TrimSuffix(address, []byte{'/'})
 	text = strings.TrimSuffix(text, "/")
 
 	// A text can show the target with its escapes as written.
@@ -779,13 +784,14 @@ func showsTarget(text string, href []byte) bool {
 	for len(address) > 0 {
 		char, size := address[0], 1
 
-		// RFC 3986 section 2.2 makes a delimiter and its escape different URLs,
-		// and the WHATWG URL Standard reads a backslash in an http URL as a
-		// slash. Such an escape therefore matches only itself.
+		// RFC 3986 section 2.2 makes a delimiter and its escape different URLs.
+		// The WHATWG URL Standard reads a backslash in an http URL as a slash
+		// and removes tabs and line breaks. Such an escape therefore matches
+		// only itself.
 		var decoded [1]byte
 		if char == '%' && len(address) >= 3 {
 			if _, err := hex.Decode(decoded[:], address[1:3]); err == nil &&
-				strings.IndexByte(`:/?#[]@!$&'()*+,;=%\`, decoded[0]) < 0 {
+				strings.IndexByte(":/?#[]@!$&'()*+,;=%\\\t\n\r", decoded[0]) < 0 {
 				char, size = decoded[0], 3
 			}
 		}
