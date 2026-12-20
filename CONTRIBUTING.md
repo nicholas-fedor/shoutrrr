@@ -56,28 +56,12 @@ git clone https://github.com/nicholas-fedor/shoutrrr.git
 
   Installation Documentation: <https://goreleaser.com/install/>
 
-- [MkDocs](https://www.mkdocs.org/)
+- [Hugo](https://gohugo.io/)
 
-  Installation Documentation: <https://www.mkdocs.org/user-guide/installation/>
+  The docs site needs Hugo 0.146.0 or later.
+  Hugo downloads the site's theme, [Hextra](https://imfing.github.io/hextra/), as a Hugo module, which needs Go.
 
-  1. Confirm that you have Python and Pip installed:
-
-      ```bash
-      python --version
-      pip --version
-      ```
-
-  2. Install MkDocs:
-
-      ```bash
-      pip install mkdocs
-      ```
-
-  3. Install Shoutrrr's dependencies:
-
-      ```bash
-      pip install -r build/mkdocs/docs-requirements.txt
-      ```
+  Installation Documentation: <https://gohugo.io/installation/>
 
 ## Building and Testing
 
@@ -95,9 +79,15 @@ task check              # runs fmt, vet, modernize, test, lint, and vuln
 
 ## Documentation
 
-Shoutrrr's documentation is provided via a GitHub Pages static website.
-MkDocs is used to generate the files, via the `./github/workflows/publish-docs.yaml` GitHub workflow, which are deployed to the root directory of the `gh-pages` branch.
-GitHub automatically deploys the website upon changes to the `gh-pages` branch.
+Shoutrrr's documentation is a [Hugo](https://gohugo.io/) site in the `docs` directory, built with the [Hextra](https://imfing.github.io/hextra/) theme.
+Its pages are the Markdown files under `docs/content`.
+
+The `.github/workflows/publish-docs.yaml` workflow builds the site.
+A pull request builds it as a check.
+A push to `main` publishes it as the `dev` version, and a release publishes it as that release's version and as `latest`.
+Each version has its own directory on the `cf-pages` branch, which Cloudflare Pages serves.
+The files in `docs/root` sit at the published site's root, outside the version directories.
+They are the landing page, the 404 page, and the files those two pages load.
 
 ### Local Development
 
@@ -108,10 +98,24 @@ To run the website locally, run the following from the root directory:
 task docs
 ```
 
-This creates the `shoutrrr-docs` virtual environment, generates the service config docs and the Playground WASM module, and serves the site with live reload.
-After the first run, `task docs:serve` skips the environment setup.
+This generates the service config docs and the Playground WASM module, and serves the site with live reload.
+`task docs:build` builds the site into `docs/public` instead.
 
-Note: Disable the markdown extension pymdownx.snippets > check_paths option if not generating the service config docs via the `scripts\generate-service-config-docs.sh` script.
+To see this checkout beside every published version, run `task docs:preview:build` and then `task docs:preview:serve`.
+The first copies the published site from the `cf-pages` branch and builds this checkout over its `dev` version.
+
+### Writing Pages
+
+- Each page is an `index.md` in its own directory, and a section's page is an `_index.md`.
+  The front matter sets the page's `title`.
+- Pages in a section appear in the sidebar by `weight`, then by title.
+  Service pages and CLI command pages set no weight, so they sort by title.
+- Link to another page with a relative URL, such as `../../guides/proxy/#redirects`.
+  The build fails when a relative link names a page or a heading that does not exist.
+  Links inside the theme's `callout`, `tabs`, and `cards` shortcodes are not checked.
+- A service page includes its generated config reference with the `service-config` shortcode.
+- Write a note as a GitHub-style alert, such as `> [!NOTE]` or `> [!WARNING]`.
+  The `callout` shortcode is only for a service's URL format box, which has no title.
 
 ### Placeholders
 
@@ -205,7 +209,7 @@ Every service follows the same rules, so services behave alike for users and for
 
 - Keep the clients in `internal/httpclient.Holder`, and implement `SetHTTPClient` through it.
 - Send every request through that client, including token and API requests, so the holder's redirect policy covers them.
-  Its default clients refuse the redirects that the proxy guide's [Redirects](docs/guides/proxy/index.md#redirects) section lists.
+  Its default clients refuse the redirects that the proxy guide's [Redirects](docs/content/guides/proxy/index.md#redirects) section lists.
 - Build any other client with `httpclient.NewClient`, such as a generator's.
   It follows the same redirect policy.
 - Build a request body as a `bytes.Reader`, `bytes.Buffer`, or `strings.Reader` over the bytes or string the service already holds, without converting one to the other.
@@ -356,7 +360,7 @@ Every service follows the same rules, so services behave alike for users and for
   Give the field a `desc` that starts with "Deprecated:".
 - Warn with `Once.DeprecatedKeys` about the keys that the resolver reports.
   Move the deprecated fields of the send's copy into their replacements with `logging.ApplyDeprecatedFields`, which copies the config only when one is set and warns about each one that is set.
-- List the old name on the [deprecations page](docs/usage/deprecations/index.md).
+- List the old name on the [deprecations page](docs/content/usage/deprecations/index.md).
 
 ### Enforcement
 

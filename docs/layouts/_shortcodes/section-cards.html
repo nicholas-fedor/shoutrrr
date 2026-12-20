@@ -1,0 +1,11 @@
+{{- /*
+  Lists the pages and sections directly below the current section as cards,
+  in sidebar order.
+
+  @example {{< section-cards >}}
+*/ -}}
+{{- $cards := "" -}}
+{{- range .Page.Pages -}}
+  {{- $cards = printf "%s%s" $cards (partial "shortcodes/card" (dict "link" .RelPermalink "title" .LinkTitle)) -}}
+{{- end -}}
+{{- partial "shortcodes/cards" (dict "content" ($cards | safeHTML)) -}}

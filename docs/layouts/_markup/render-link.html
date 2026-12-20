@@ -1,0 +1,32 @@
+{{- /*
+  Checks a relative link, then renders the link with Hextra's own hook, which
+  hugo.yaml mounts as a partial.
+
+  A relative link must lead to a page of the site or to a file beside the
+  page, and its anchor to a heading of the page it names. A link to anything
+  else fails the build.
+
+  Hextra's callout, tabs, and card shortcodes render their Markdown without a
+  page, so a link inside them arrives here as a link on the home page. Such a
+  link cannot be checked, and the home page's own links are skipped with it.
+*/ -}}
+{{- $dest := .Destination -}}
+{{- with try (urls.Parse $dest) -}}
+  {{- $url := .Value -}}
+  {{- if and $url $dest (not $url.IsAbs) (not (hasPrefix $dest "/")) (not $.PageInner.IsHome) -}}
+    {{- $source := $.PageInner.File.Path -}}
+    {{- $target := $.PageInner -}}
+    {{- with $url.Path -}}
+      {{- $target = site.GetPage (path.Join $.PageInner.Path .) -}}
+      {{- if and (not $target) (not ($.PageInner.Resources.Get .)) -}}
+        {{- errorf "%s: the link %q leads to no page" $source $dest -}}
+      {{- end -}}
+    {{- end -}}
+    {{- with $url.Fragment -}}
+      {{- if and $target (not ($target.Fragments.Identifiers.Contains .)) -}}
+        {{- errorf "%s: the link %q names an anchor that %s does not have" $source $dest $target.File.Path -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- partial "hextra/render-link.html" . -}}

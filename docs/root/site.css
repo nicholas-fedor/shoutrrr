@@ -1,0 +1,123 @@
+/* Styles for the pages at the site root, outside the version directories.
+   These pages are not part of a Hugo build, so they carry their own palette.
+   Its cyan has the primary hue of assets/css/custom.css. */
+
+:root {
+  color-scheme: light dark;
+  --site-bg: #ffffff;
+  --site-bg-soft: hsl(193 40% 96%);
+  --site-fg: hsl(200 20% 12%);
+  --site-fg-muted: hsl(200 10% 38%);
+  --site-border: hsl(200 15% 85%);
+  --site-link: hsl(193 76% 33%);
+  --site-primary: hsl(193 100% 35%);
+  --site-primary-hover: hsl(193 76% 28%);
+  --site-on-primary: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --site-bg: hsl(200 14% 9%);
+    --site-bg-soft: hsl(200 14% 13%);
+    --site-fg: hsl(193 30% 94%);
+    --site-fg-muted: hsl(193 12% 68%);
+    --site-border: hsl(200 12% 24%);
+    --site-link: hsl(193 100% 55%);
+    --site-primary-hover: hsl(193 100% 42%);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Keeps elements with the hidden attribute hidden, even when a class sets display. */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: radial-gradient(circle at 50% 30%, var(--site-bg-soft) 0%, var(--site-bg) 60%);
+  color: var(--site-fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  text-align: center;
+}
+
+main {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.logo {
+  display: block;
+  width: 7.5rem;
+  height: 7.5rem;
+  margin: 0 auto 1.5rem;
+}
+
+.code {
+  margin: 0;
+  color: var(--site-link);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0 0 1.5rem;
+  color: var(--site-fg-muted);
+}
+
+.button {
+  display: inline-block;
+  padding: 0.625rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: var(--site-primary);
+  color: var(--site-on-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover,
+.button:focus-visible {
+  background: var(--site-primary-hover);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: center;
+  margin: 0;
+}
+
+.button.secondary {
+  border-color: var(--site-border);
+  background: transparent;
+  color: var(--site-link);
+}
+
+.button.secondary:hover,
+.button.secondary:focus-visible {
+  background: var(--site-bg-soft);
+}

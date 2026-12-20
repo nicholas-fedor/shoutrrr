@@ -1,0 +1,15 @@
+{{- /*
+  Includes the service's config.md, the list of URL fields and query props
+  that `shoutrrr docs -f markdown` generates beside the page. Its headings
+  join the page's table of contents.
+
+  Call it with the {{% %}} notation. The build fails when the file is missing.
+  Generate the files with `task docs:gen`.
+
+  @example {{% service-config %}}
+*/ -}}
+{{- with .Page.Resources.Get "config.md" -}}
+  {{- .RenderShortcodes -}}
+{{- else -}}
+  {{- errorf "The %q shortcode found no config.md beside %s. Generate it with `task docs:gen`. See %s" .Name .Page.File.Path .Position -}}
+{{- end -}}

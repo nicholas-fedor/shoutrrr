@@ -1,8 +1,20 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:best-practices", ":semanticCommits"],
-  "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
+    {
+      "description": "Tidy only the root module after an update. docs/go.mod pins the Hextra theme as a Hugo module, which no Go code imports, so go mod tidy would remove it. Post-update options merge across rules, so tidying is enabled here instead of for every module.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["go.mod"],
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "description": "Update docs/go.mod on branches of its own. A branch merges the post-update options of every update on it, so sharing a branch with the root module would tidy docs/go.mod too.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["docs/go.mod"],
+      "additionalBranchPrefix": "docs-",
+      "commitMessageSuffix": "in the docs site"
+    },
     {
       "description": "Handle Go version updates",
       "matchManagers": ["gomod"],
@@ -29,6 +41,12 @@
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "automerge": true,
       "platformAutomerge": false
+    },
+    {
+      "description": "A Hextra update needs a person to recheck the docs site's copies of the theme's navbar-title.html, llms.txt, and page.markdown.md against the new theme before it merges. Later rules win, so this one follows the automerge rule.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/imfing/hextra"],
+      "automerge": false
     }
   ],
   "vulnerabilityAlerts": {

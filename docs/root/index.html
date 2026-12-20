@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shoutrrr Documentation</title>
+  <link rel="canonical" href="/latest/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <!-- Fires only when the script below can't run, such as with scripts blocked. -->
+  <meta http-equiv="refresh" content="1; url=/latest/">
+  <!-- The script comes before the stylesheet, which would otherwise hold it back. -->
+  <script>
+    // Keeps the query string and anchor, which the refresh above drops.
+    location.replace("/latest/" + location.search + location.hash);
+  </script>
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <main>
+    <img class="logo" src="/logo.png" alt="Shoutrrr logo">
+    <h1>Shoutrrr Documentation</h1>
+    <p>Taking you to the latest documentation…</p>
+    <a class="button" href="/latest/">Go to the documentation</a>
+  </main>
+</body>
+</html>

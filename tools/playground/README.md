@@ -22,13 +22,14 @@ tools/playground/         # Go source of the WASM module
 ├── fetch_test.go         # Send function tests (WASM-only)
 └── wasm_integration_test.go # Integration-style tests
 
-docs/playground/          # Page and frontend
-├── index.md              # MkDocs page content
-└── assets/
-    ├── shoutrrr-playground.js   # Frontend: WASM loader, UI logic
-    ├── shoutrrr-playground.css  # Styling
-    ├── shoutrrr.wasm            # Compiled WASM binary (build output)
-    └── wasm_exec.js             # Go WASM runtime (build output)
+docs/                                    # Page and frontend, in the Hugo site
+├── content/playground/index.md         # Page that calls the playground shortcode
+├── layouts/_shortcodes/playground.html # Markup and asset loading
+└── static/playground/assets/
+    ├── shoutrrr-playground.js          # Frontend: WASM loader, UI logic
+    ├── shoutrrr-playground.css         # Styling
+    ├── shoutrrr.wasm                   # Compiled WASM binary (build output)
+    └── wasm_exec.js                    # Go WASM runtime (build output)
 ```
 
 ## How It Works
@@ -74,10 +75,10 @@ This compiles the Go source to WASM and copies `wasm_exec.js` from the Go toolch
 ```bash
 GOOS=js GOARCH=wasm go build \
     -trimpath \
-    -o docs/playground/assets/shoutrrr.wasm \
+    -o docs/static/playground/assets/shoutrrr.wasm \
     -ldflags="-s -w" \
     ./tools/playground/
-cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
+cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/static/playground/assets/
 ```
 
 ### Build Flags
@@ -102,12 +103,16 @@ Tests use Testify and cover all pure logic functions. WASM-only tests (`main_tes
 golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
 ```
 
-## MkDocs Integration
+## Hugo Integration
 
-The playground is served as a MkDocs page with:
+The playground is a page of the Hugo docs site:
 
-- Navigation entry: `Playground: playground/index.md` in `build/mkdocs/mkdocs.yaml`
-- Conditional asset loading in `docs/overrides/main.html`
+- `docs/content/playground/index.md` uses the theme's `wide` layout and calls the `playground` shortcode.
+- `docs/layouts/_shortcodes/playground.html` holds the markup and loads the stylesheet and the script.
+  It passes the URLs of the WASM module and of `wasm_exec.js` to the script in `window.ShoutrrrPlaygroundConfig`, so the page works from a version's subpath such as `/dev/`.
+- The script loads `wasm_exec.js` itself, after the page's `load` event.
+  The Go runtime defines a global `process`, which breaks the site's search when it loads earlier.
+- The `Playground` entry of the main menu in `docs/hugo.yaml` links to the page.
 
 ## Adding Service Support
 
