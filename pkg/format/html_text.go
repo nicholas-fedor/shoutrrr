@@ -2,6 +2,7 @@ package format
 
 import (
 	"bytes"
+	"encoding/hex"
 	"math"
 	"strconv"
 	"strings"
@@ -756,15 +757,41 @@ func listStart(start []byte) int {
 //
 // Returns:
 //   - bool: true when the text is the target. A mailto prefix of the target and
-//     a slash at the end of either do not count.
+//     a slash at the end of either do not count. A percent escape in the
+//     target matches the character it encodes, unless that character is a
+//     percent sign or one RFC 3986 reserves as a delimiter.
 func showsTarget(text string, href []byte) bool {
 	if text == string(href) {
 		return true
 	}
 
-	target := bytes.TrimSuffix(bytes.TrimPrefix(href, []byte("mailto:")), []byte{'/'})
+	address := bytes.TrimSuffix(bytes.TrimPrefix(href, []byte("mailto:")), []byte{'/'})
+	text = strings.TrimSuffix(text, "/")
 
-	return strings.TrimSuffix(text, "/") == string(target)
+	// A decoded escape is never a slash, so trimming the slash before
+	// decoding gives the same result as trimming it after.
+	for len(address) > 0 {
+		char, size := address[0], 1
+
+		// RFC 3986 section 2.2 makes a delimiter and its escape different URLs,
+		// so such an escape matches only itself.
+		var decoded [1]byte
+		if char == '%' && len(address) >= 3 {
+			if _, err := hex.Decode(decoded[:], address[1:3]); err == nil &&
+				strings.IndexByte(":/?#[]@!$&'()*+,;=%", decoded[0]) < 0 {
+				char, size = decoded[0], 3
+			}
+		}
+
+		if text == "" || text[0] != char {
+			return false
+		}
+
+		text = text[1:]
+		address = address[size:]
+	}
+
+	return text == ""
 }
 
 // tagName returns the lower-cased name of a tag.

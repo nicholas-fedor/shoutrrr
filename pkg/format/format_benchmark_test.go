@@ -2,6 +2,7 @@ package format_test
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,14 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
+// markdownBody is a named Markdown message for the benchmarks.
+type markdownBody struct {
+	// name names the case.
+	name string
+	// markdown is the message.
+	markdown string
+}
+
 // benchConfigURL is an ntfy URL that sets keys of each kind the formatter
 // supports.
 //
@@ -21,6 +30,24 @@ import (
 const benchConfigURL = "ntfy://user:pass@ntfy.example.com/alerts?title=Backup&priority=high" +
 	"&tags=warning,skull&markdown=yes&cache=no&click=https://example.com" +
 	"&actions=view,Open,https://example.com;http,Ping,https://example.com/ping"
+
+// markdownBodies lists the Markdown messages the Markdown benchmarks convert. The
+// cases are a message without formatting, a short notification, and a longer
+// body with headings, paragraphs, a list, and code.
+var markdownBodies = []markdownBody{
+	{name: "text", markdown: "Updated nginx to 1.27 and restarted it."},
+	{name: "notification", markdown: "Updated **nginx** to [1.27](https://example.com/r/1.27)."},
+	{
+		name: "report",
+		markdown: strings.Repeat(
+			"## Backup & restore\n\n"+
+				"The nightly run **finished** with [2 warnings](https://example.com/runs/42).\n\n"+
+				"- db-primary: 14 GB\n- db-replica: skipped\n\n"+
+				"```\nrestic snapshots\n  --latest 1\n```\n\n",
+			8,
+		),
+	},
+}
 
 // BenchmarkNewPropKeyResolver measures building a resolver for a config type
 // whose key tables are already read, as every resolver after the first is.
@@ -414,30 +441,11 @@ func BenchmarkHTMLToText(b *testing.B) {
 // BenchmarkMarkdownToHTML measures rendering Markdown to HTML.
 //
 // A service that sends Markdown renders each message once, for the HTML that
-// goes with it. The cases are a message without formatting, a short
-// notification, and a longer body with headings, lists, and code. The last case
-// is 64 KB of unclosed links, which takes time that grows with the square of
-// its length in parsers that rescan them.
+// goes with it. The cases are the messages in markdownBodies, and 64 KB of
+// unclosed links, which takes time that grows with the square of its length in
+// parsers that rescan them.
 func BenchmarkMarkdownToHTML(b *testing.B) {
-	// report is a body with a heading, paragraphs, a list, and code.
-	report := strings.Repeat(
-		"## Backup & restore\n\n"+
-			"The nightly run **finished** with [2 warnings](https://example.com/runs/42).\n\n"+
-			"- db-primary: 14 GB\n- db-replica: skipped\n\n"+
-			"```\nrestic snapshots\n  --latest 1\n```\n\n",
-		8,
-	)
-
-	// bodies lists the Markdown of each case.
-	bodies := []struct {
-		name     string
-		markdown string
-	}{
-		{name: "text", markdown: "Updated nginx to 1.27 and restarted it."},
-		{name: "notification", markdown: "Updated **nginx** to [1.27](https://example.com/r/1.27)."},
-		{name: "report", markdown: report},
-		{name: "unclosed links", markdown: strings.Repeat("[a](", 16<<10)},
-	}
+	bodies := slices.Concat(markdownBodies, []markdownBody{{name: "unclosed links", markdown: strings.Repeat("[a](", 16<<10)}})
 
 	for _, body := range bodies {
 		b.Run(body.name, func(b *testing.B) {
@@ -446,6 +454,24 @@ func BenchmarkMarkdownToHTML(b *testing.B) {
 
 			for b.Loop() {
 				_, _ = format.ConvertFormat(body.markdown, "markdown", "html")
+			}
+		})
+	}
+}
+
+// BenchmarkMarkdownToText measures converting Markdown to plain text.
+//
+// A service that takes Markdown but sends text converts each message once. The
+// cases are the messages in markdownBodies, which [BenchmarkMarkdownToHTML]
+// renders too. The difference between the two is the cost of taking the text.
+func BenchmarkMarkdownToText(b *testing.B) {
+	for _, body := range markdownBodies {
+		b.Run(body.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(body.markdown)))
+
+			for b.Loop() {
+				_, _ = format.ConvertFormat(body.markdown, "markdown", "text")
 			}
 		})
 	}

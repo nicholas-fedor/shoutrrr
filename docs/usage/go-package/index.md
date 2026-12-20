@@ -272,8 +272,14 @@ A link or image whose target uses the `javascript`, `vbscript`, `file`, or `data
 
 HTML converts to text as it displays.
 Each paragraph, heading, list item, and table row takes a line of its own.
+A list item starts with a dash, or with its number in an ordered list.
 A link is followed by its target in parentheses.
 An image is replaced by its alt text.
+
+Markdown converts to text by rendering it to HTML and converting that HTML to text.
+Underscores inside a word, as in `my_container_name`, stay as written.
+Asterisks inside a word mark emphasis, as CommonMark specifies.
+Write `2\*3\*4` to keep them.
 
 ### Service Discovery
 
