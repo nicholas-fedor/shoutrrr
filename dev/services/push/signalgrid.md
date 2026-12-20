@@ -4,9 +4,9 @@ Upstream docs: <https://docs.signalgrid.co/api/push-api/>
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 signalgrid://__`CLIENT_KEY`__@__`CHANNEL`__[?title=__`TITLE`__][&type=__`TYPE`__][&critical=Yes]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

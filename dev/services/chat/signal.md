@@ -2,9 +2,9 @@
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 signal://[__`USER`__[:__`PASSWORD`__]@]__`HOST`__[:__`PORT`__]/__`SOURCE_PHONE`__/__`RECIPIENT_1`__[/__`RECIPIENT_2`__/...]
-{{< /callout >}}
+{{< /url-format >}}
 
 A URL without a host, such as `signal:///+18005550100/+18005550101`, uses `localhost`, with port `8080` unless the URL sets one.
 

@@ -50,9 +50,9 @@ Props can be given in the params argument or in the URL query, as `?key=value&ke
 
 The PagerDuty service URL follows this structure:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 pagerduty://[__`HOST`__[:__`PORT`__]]/__`INTEGRATION_KEY`__[?__`QUERY_PARAMETERS`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 __Components:__
 

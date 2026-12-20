@@ -9,9 +9,9 @@ The service works with the instance at [fluxer.com](https://fluxer.com) and with
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 fluxer://__`HOST`__[:__`PORT`__][/__`BASE_PATH`__]/webhooks/__`WEBHOOK_ID`__/__`TOKEN`__[?title=__`TITLE`__][&username=__`USERNAME`__][&avatar=__`AVATAR_URL`__][&thread_id=__`THREAD_ID`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

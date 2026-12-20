@@ -9,13 +9,13 @@ Each message Shoutrrr sends is one ping.
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 watchgoose://__`CHECK_UUID`__[?state=__`STATE`__][&rid=__`RUN_ID`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
-{{< callout type="info" >}}
+{{< url-format >}}
 watchgoose://__`PING_KEY`__/__`SLUG`__[?state=__`STATE`__][&create=Yes][&rid=__`RUN_ID`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

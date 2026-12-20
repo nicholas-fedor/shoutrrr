@@ -10,15 +10,15 @@ The XMPP service supports two URL schemes for connection security:
 
 - __`xmpp://`__: STARTTLS, default port 5222
 
-{{< callout type="info" >}}
+{{< url-format >}}
 xmpp://__`USER`__:__`PASSWORD`__@__`HOST`__[:__`PORT`__]/?to=__`JID`__[&rooms=__`ROOM_JID`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 - __`xmpps://`__: implicit TLS, default port 5223
 
-{{< callout type="info" >}}
+{{< url-format >}}
 xmpps://__`USER`__:__`PASSWORD`__@__`HOST`__[:__`PORT`__]/?to=__`JID`__[&rooms=__`ROOM_JID`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

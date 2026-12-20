@@ -2,9 +2,9 @@
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 pushbullet://__`API_TOKEN`__[/__`DEVICE`__/#__`CHANNEL`__/__`EMAIL`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

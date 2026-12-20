@@ -5,9 +5,9 @@ Shoutrrr's Zulip service sends notifications to Zulip streams using bot credenti
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 zulip://__`BOT_MAIL`__:__`BOT_KEY`__@__`HOST`__/[?stream=__`STREAM`__][&topic=__`TOPIC`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

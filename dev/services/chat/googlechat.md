@@ -4,15 +4,15 @@
 
 Your Google Chat Incoming Webhook URL will look like this:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 https://chat.googleapis.com/v1/spaces/__`SPACE_ID`__/messages?key=__`KEY`__&token=__`TOKEN`__
-{{< /callout >}}
+{{< /url-format >}}
 
 The shoutrrr service URL should look like this:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 googlechat://chat.googleapis.com/v1/spaces/__`SPACE_ID`__/messages?key=__`KEY`__&token=__`TOKEN`__
-{{< /callout >}}
+{{< /url-format >}}
 
 In other words the incoming webhook URL with `https` replaced by `googlechat`.
 

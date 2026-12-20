@@ -39,15 +39,15 @@ The MQTT service supports two URL schemes for connection security:
 
 - __`mqtt://`__: Standard unencrypted connection (port 1883 by default)
 
-{{< callout type="info" >}}
+{{< url-format >}}
 mqtt://[[__`USERNAME`__][:__`PASSWORD`__]@]__`HOST`__[:__`PORT`__]/__`TOPIC`__
-{{< /callout >}}
+{{< /url-format >}}
 
 - __`mqtts://`__: TLS-encrypted connection (port 8883 by default)
 
-{{< callout type="info" >}}
+{{< url-format >}}
 mqtts://[[__`USERNAME`__][:__`PASSWORD`__]@]__`HOST`__[:__`PORT`__]/__`TOPIC`__
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

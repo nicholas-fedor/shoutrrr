@@ -18,9 +18,9 @@ It supports routing notifications to Discord channels and other configured servi
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 notifiarr://__`API_KEY`__[?name=__`NAME`__][&channel=__`CHANNEL_ID`__][&thumbnail=__`THUMBNAIL_URL`__][&image=__`IMAGE_URL`__][&color=__`COLOR`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 **Parameters:**
 

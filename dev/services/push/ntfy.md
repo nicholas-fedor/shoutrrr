@@ -4,9 +4,9 @@ Upstream docs: <https://docs.ntfy.sh/publish/>
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 ntfy://__`HOST`__/__`TOPIC`__[?priority=__`PRIORITY`__][&tags=__`TAG_1`__,__`TAG_2`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

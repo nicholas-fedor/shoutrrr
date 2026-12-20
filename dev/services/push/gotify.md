@@ -8,9 +8,9 @@ For more information about Gotify, visit the [official Gotify documentation](htt
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 gotify://__`HOST`__[:__`PORT`__][/__`PATH`__]/__`TOKEN`__
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

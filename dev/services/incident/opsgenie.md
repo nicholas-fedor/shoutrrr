@@ -159,9 +159,9 @@ A `priority` in the URL or the send params takes precedence over the level.
 
 You can optionally specify the parameters in the URL:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 opsgenie://api.opsgenie.com/__`API_KEY`__?alias=Life+is+too+short+for+no+alias&description=Every+alert+needs+a+description&actions=An+action&tags=tag1,tag2&entity=An+example+entity&source=The+source&priority=P1&user=Dracula&note=Here+is+a+note
-{{< /callout >}}
+{{< /url-format >}}
 
 Example using the command line:
 

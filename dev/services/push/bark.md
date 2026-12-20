@@ -4,9 +4,9 @@ Upstream docs: <https://github.com/Finb/Bark>
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 bark://:__`DEVICE_KEY`__@__`HOST`__[:__`PORT`__][/__`PATH`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

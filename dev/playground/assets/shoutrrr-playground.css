@@ -306,10 +306,6 @@
   padding: 0.3rem 0.5rem;
 }
 
-.playground-config-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
 .playground-config-table tbody tr:hover {
   background: var(--playground-border);
 }

@@ -8,9 +8,9 @@ An optional `service` query parameter can target notify actions such as companio
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 homeassistant://__`LONG_LIVED_TOKEN`__@__`HOST`__[:__`PORT`__][/__`BASE_PATH`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 

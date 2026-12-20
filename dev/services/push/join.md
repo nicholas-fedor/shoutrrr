@@ -2,9 +2,9 @@
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 join://shoutrrr:__`API_KEY`__@join/?devices=__`DEVICE_ID_1`__[,__`DEVICE_ID_2`__,...][&icon=__`ICON`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 ### URL Fields
 
