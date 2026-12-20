@@ -28,7 +28,7 @@ docs/                                    # Page and frontend, in the Hugo site
 └── static/playground/assets/
     ├── shoutrrr-playground.js          # Frontend: WASM loader, UI logic
     ├── shoutrrr-playground.css         # Styling
-    ├── shoutrrr.wasm                   # Compiled WASM binary (build output)
+    ├── shoutrrr.wasm.gz                # Compressed WASM module (build output)
     └── wasm_exec.js                    # Go WASM runtime (build output)
 ```
 
@@ -70,24 +70,24 @@ docs/                                    # Page and frontend, in the Hugo site
 task wasm
 ```
 
-This compiles the Go source to WASM and copies `wasm_exec.js` from the Go toolchain:
+This runs `scripts/build-playground-wasm.sh`, which the docs workflow runs too. The script does three things:
 
-```bash
-GOOS=js GOARCH=wasm go build \
-    -trimpath \
-    -o docs/static/playground/assets/shoutrrr.wasm \
-    -ldflags="-s -w" \
-    ./tools/playground/
-cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/static/playground/assets/
-```
+1. It compiles the Go source to WASM.
+2. It compresses the module with gzip into `shoutrrr.wasm.gz`.
+3. It copies `wasm_exec.js` from the Go toolchain.
+
+The module is published compressed because Cloudflare Pages serves no file over 25 MiB, and the uncompressed module comes close to that.
+`shoutrrr-playground.js` decompresses the module with the browser's `DecompressionStream` as it downloads, then compiles it.
 
 ### Build Flags
 
-| Flag            | Purpose                                                                    |
-|-----------------|----------------------------------------------------------------------------|
-| `-trimpath`     | Removes file system paths from the binary for security and reproducibility |
-| `-ldflags="-s"` | Strips the symbol table                                                    |
-| `-ldflags="-w"` | Strips DWARF debug info                                                    |
+| Flag                 | Purpose                                                                     |
+|----------------------|-----------------------------------------------------------------------------|
+| `-trimpath`          | Removes file system paths from the binary for security and reproducibility |
+| `-buildvcs=false`    | Leaves out version control information, so unchanged code builds the same   |
+| `-ldflags="-s"`      | Strips the symbol table                                                     |
+| `-ldflags="-w"`      | Strips DWARF debug info                                                     |
+| `gzip -9 --no-name`  | Compresses the module without its file name and time, for the same reason   |
 
 ## Test
 
@@ -109,7 +109,7 @@ The playground is a page of the Hugo docs site:
 
 - `docs/content/playground/index.md` uses the theme's `wide` layout and calls the `playground` shortcode.
 - `docs/layouts/_shortcodes/playground.html` holds the markup and loads the stylesheet and the script.
-  It passes the URLs of the WASM module and of `wasm_exec.js` to the script in `window.ShoutrrrPlaygroundConfig`, so the page works from a version's subpath such as `/dev/`.
+  It passes the URLs of the compressed WASM module and of `wasm_exec.js` to the script in `window.ShoutrrrPlaygroundConfig`, so the page works from a version's subpath such as `/dev/`.
 - The script loads `wasm_exec.js` itself, after the page's `load` event.
   The Go runtime defines a global `process`, which breaks the site's search when it loads earlier.
 - The `Playground` entry of the main menu in `docs/hugo.yaml` links to the page.

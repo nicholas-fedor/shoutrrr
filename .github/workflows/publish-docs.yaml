@@ -23,6 +23,7 @@ on:
     paths: &docs-paths
       - docs/**
       - tools/playground/**
+      - scripts/build-playground-wasm.sh
       - scripts/generate-service-config-docs.sh
       - .github/actions/build-versioned-docs/**
       - .github/actions/publish-versioned-docs/**
@@ -69,12 +70,7 @@ jobs:
         run: bash ./scripts/generate-service-config-docs.sh
 
       - name: Build WASM module
-        env:
-          GOOS: js
-          GOARCH: wasm
-        run: |
-          go build -trimpath -ldflags="-s -w" -o docs/static/playground/assets/shoutrrr.wasm ./tools/playground/
-          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/static/playground/assets/
+        run: bash ./scripts/build-playground-wasm.sh
 
       # The generated files are ignored by git, so the site job receives them
       # as an artifact instead of building them with write access.
@@ -84,7 +80,7 @@ jobs:
           name: docs-generated
           path: |
             docs/content/services/*/*/config.md
-            docs/static/playground/assets/shoutrrr.wasm
+            docs/static/playground/assets/shoutrrr.wasm.gz
             docs/static/playground/assets/wasm_exec.js
           if-no-files-found: error
           retention-days: 1
