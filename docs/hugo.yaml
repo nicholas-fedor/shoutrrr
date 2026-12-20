@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://www.schemastore.org/hugo.json
+
+baseURL: https://shoutrrr.nickfedor.com/
+title: Shoutrrr
+
+# Pages show the date of their last commit.
+enableGitInfo: true
+
+# The site has no tags or categories. Their empty listing pages are not built.
+# https://gohugo.io/configuration/all/#disablekinds
+disableKinds: ["taxonomy", "term"]
+
+# Every page below the home page uses the theme's docs layout, which adds the
+# sidebar, the breadcrumb, and the pager. The home page keeps its own layout.
+# https://gohugo.io/configuration/cascade/
+cascade:
+  - type: docs
+    target:
+      kind: "{page,section}"
+
+# https://gohugo.io/configuration/markup/
+markup:
+  goldmark:
+    extensions:
+      # Service URLs such as slack://TOKEN@CHANNEL are shown as text. Linkify
+      # would turn the web addresses among them into links.
+      linkify: false
+      # Commands and service URLs are copied from the pages. The typographer
+      # would replace their quotes, dashes, and dots.
+      typographer:
+        disable: true
+    renderer:
+      # Hextra's shortcodes emit HTML into the Markdown they wrap, and the
+      # generated service config lists hold line breaks. Goldmark drops that
+      # HTML unless unsafe rendering is on.
+      unsafe: true
+  highlight:
+    # Code blocks carry Chroma's classes, which the theme colors in both modes.
+    noClasses: false
+
+# https://gohugo.io/configuration/menus/
+menus:
+  main:
+    - name: Installation
+      pageRef: /installation
+      weight: 1
+    - name: Usage
+      pageRef: /usage
+      weight: 2
+    - name: Services
+      pageRef: /services
+      weight: 3
+    - name: Guides
+      pageRef: /guides
+      weight: 4
+    - name: Examples
+      pageRef: /examples
+      weight: 5
+    - name: Playground
+      pageRef: /playground
+      weight: 6
+    - name: Used By
+      pageRef: /used-by
+      weight: 7
+    - name: Search
+      weight: 8
+      params:
+        type: search
+    - name: GitHub
+      weight: 9
+      url: "https://github.com/nicholas-fedor/shoutrrr"
+      params:
+        icon: github
+
+# https://gohugo.io/configuration/module/
+module:
+  # The logo files stay in assets/media, where the README and other projects
+  # load them by URL. The second mount publishes them under /images/.
+  mounts:
+    - source: static
+      target: static
+    - source: assets/media
+      target: static/images
+  imports:
+    - path: github.com/imfing/hextra
+      # The theme's static directory holds its own logo and icons, which this
+      # site does not use. Mounting the other directories leaves it out.
+      mounts:
+        - source: layouts
+          target: layouts
+        # The site's link hook replaces the theme's. This mount keeps the
+        # theme's hook callable as a partial, so the site's hook can end with it.
+        - source: layouts/_markup/render-link.html
+          target: layouts/_partials/hextra/render-link.html
+        - source: assets
+          target: assets
+        - source: i18n
+          target: i18n
+        - source: data
+          target: data
+
+# https://gohugo.io/configuration/params/
+params:
+  description: "A notification library for gophers and their furry friends."
+
+  displayUpdatedDate: true
+
+  # https://imfing.github.io/hextra/docs/guide/configuration/#page-edit-link
+  editURL:
+    enable: true
+    base: "https://github.com/nicholas-fedor/shoutrrr/edit/main/docs/content"
+
+  # https://imfing.github.io/hextra/docs/guide/configuration/#external-link-decoration
+  externalLinkDecoration: true
+
+  # https://imfing.github.io/hextra/docs/guide/configuration/#footer
+  footer:
+    displayCopyright: true
+
+  # https://imfing.github.io/hextra/docs/guide/configuration/#logo-and-title
+  navbar:
+    logo:
+      path: images/shoutrrr-180px.png
+      width: 28
+      height: 28
+
+  page:
+    contextMenu:
+      enable: true
+    # A tab chosen on one page stays chosen on the others.
+    tabs:
+      sync: true
+
+  # The version this build is published as, such as dev or v0.27.0. The navbar
+  # shows a version selector only when it is set. The docs workflow sets it
+  # through HUGO_PARAMS_VERSIONING_VERSION. A local build leaves it empty.
+  versioning:
+    version: ""
+
+# https://imfing.github.io/hextra/docs/guide/configuration/#llmstxt-support
+outputs:
+  home:
+    - html
+    - llms
+  section:
+    - html
+    - markdown
+  page:
+    - html
+    - markdown

@@ -4,7 +4,7 @@
 set -e
 
 # Function: generate_docs
-# Purpose: Generates Markdown documentation for a given service and saves it to the docs/services/<category>/<service> directory.
+# Purpose: Generates Markdown documentation for a given service and saves it to the docs/content/services/<category>/<service> directory.
 # Arguments:
 #   $1: The name of the service to generate documentation for.
 #   $2: The category of the service.
@@ -13,8 +13,8 @@ function generate_docs() {
   SERVICE=$1
   # Store the category name from the second argument.
   CATEGORY=$2
-  # Define the output path for the service's documentation file (docs/services/<category>/<service>/config.md).
-  DOCSPATH="$(dirname "$(dirname "$0")")/docs/services/$CATEGORY/$SERVICE"
+  # Define the output path for the service's documentation file (docs/content/services/<category>/<service>/config.md).
+  DOCSPATH="$(dirname "$(dirname "$0")")/docs/content/services/$CATEGORY/$SERVICE"
   # Print a status message indicating which service is being processed, using ANSI color for visibility.
   echo -en "Creating docs for \e[96m$CATEGORY/$SERVICE\e[0m... "
   # Create the service's documentation directory if it doesn't exist, ensuring the output path is ready.

@@ -43,7 +43,7 @@ function Generate-Docs {
         [string]$Category
     )
 
-    $docsPath = Join-Path $repoRoot "docs\services\$Category\$Service"
+    $docsPath = Join-Path $repoRoot "docs\content\services\$Category\$Service"
 
     Write-Host "Creating docs for $Category/$Service... " -ForegroundColor Cyan -NoNewline
 

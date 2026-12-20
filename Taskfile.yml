@@ -7,8 +7,6 @@ silent: true
 vars:
   GOLANGCI_CONFIG: build/golangci-lint/golangci.yaml
   GORELEASER_CONFIG: build/goreleaser/stable.yaml
-  MKDOCS_CONFIG: build/mkdocs/mkdocs.yaml
-  DOCS_VENV: shoutrrr-docs
 
 tasks:
   default:
@@ -179,21 +177,8 @@ tasks:
   wasm:
     desc: "Build the playground WASM module and copy wasm_exec.js next to it"
     cmds:
-      - mkdir -p docs/playground/assets
-      - GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/playground/assets/shoutrrr.wasm ./tools/playground/
-      - cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
-
-  docs:
-    desc: "Set up the docs environment, then build and serve the docs site locally"
-    cmds:
-      - task: docs:setup
-      - task: docs:serve
-
-  docs:setup:
-    desc: "Create the docs virtual environment and install the MkDocs requirements"
-    cmds:
-      - python3 -m venv {{.DOCS_VENV}}
-      - "{{.DOCS_VENV}}/bin/pip install -r build/mkdocs/docs-requirements.txt"
+      - GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/static/playground/assets/shoutrrr.wasm ./tools/playground/
+      - cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/static/playground/assets/
 
   docs:gen:
     desc: "Generate the service config docs, or one service's with: task docs:gen -- <service>"
@@ -201,22 +186,49 @@ tasks:
       - bash ./scripts/generate-service-config-docs.sh {{.CLI_ARGS}}
 
   docs:build:
-    desc: "Build the docs site into ./site"
+    desc: "Build the docs site into docs/public"
     deps: [docs:gen, wasm]
     preconditions:
-      - sh: test -x "{{.DOCS_VENV}}/bin/mkdocs"
-        msg: "the docs environment is missing. run task docs:setup first"
+      - &hugo
+        sh: command -v hugo
+        msg: "Hugo is required. See https://gohugo.io/installation/"
     cmds:
-      - "{{.DOCS_VENV}}/bin/mkdocs build --config-file {{.MKDOCS_CONFIG}}"
+      - hugo --source docs --gc --minify
 
   docs:serve:
     desc: "Serve the docs site locally with live reload"
+    aliases: [docs]
     deps: [docs:gen, wasm]
     preconditions:
-      - sh: test -x "{{.DOCS_VENV}}/bin/mkdocs"
-        msg: "the docs environment is missing. run task docs:setup first"
+      - *hugo
     cmds:
-      - "{{.DOCS_VENV}}/bin/mkdocs serve --config-file {{.MKDOCS_CONFIG}} --livereload"
+      - hugo server --source docs
+
+  # The published site comes from the cf-pages branch, so the preview's
+  # version selector lists every published version.
+  docs:preview:build:
+    desc: "Assemble the published site with this checkout as dev into docs/public"
+    deps: [docs:gen, wasm]
+    preconditions:
+      - *hugo
+    cmds:
+      - git fetch --quiet origin cf-pages
+      - rm -rf docs/public
+      - mkdir docs/public
+      - git archive FETCH_HEAD | tar -C docs/public -xf -
+      - cp -R docs/root/. docs/public/
+      - rm -rf docs/public/dev
+      - >-
+        HUGO_PARAMS_VERSIONING_VERSION=dev hugo --source docs --gc --minify
+        --baseURL http://localhost:1314/dev/ --destination public/dev
+
+  docs:preview:serve:
+    desc: "Serve the assembled preview on http://localhost:1314/"
+    preconditions:
+      - sh: test -f docs/public/versions.json
+        msg: "Run task docs:preview:build first"
+    cmds:
+      - python3 -m http.server 1314 --bind 127.0.0.1 --directory docs/public
 
   release:
     desc: "Publish a release from the current tag with GoReleaser"
@@ -254,7 +266,7 @@ tasks:
           enum: [major, minor, patch]
     vars:
       RELEASE_TAG: '^v[0-9]+\.[0-9]+\.[0-9]+$'
-      DEPRECATIONS_PAGE: docs/usage/deprecations/index.md
+      DEPRECATIONS_PAGE: docs/content/usage/deprecations/index.md
       LATEST:
         sh: |
           git fetch --quiet --tags origin main
@@ -296,4 +308,4 @@ tasks:
   clean:
     desc: "Remove build artifacts"
     cmds:
-      - rm -rf bin/ dist/ site/
+      - rm -rf bin/ dist/ docs/public/ docs/resources/_gen/

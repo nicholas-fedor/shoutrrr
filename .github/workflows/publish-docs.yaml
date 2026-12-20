@@ -1,39 +1,48 @@
 name: Publish Documentation
 
+# Pull requests build the site as a check. A push to main publishes it to the
+# cf-pages branch as dev. The stable release calls this workflow with its tag,
+# which publishes the tag's checkout as that version. The cf-pages branch holds
+# the published multi-version site, and Cloudflare Pages deploys each push to it.
+
 on:
   workflow_call:
     inputs:
       version:
-        description: "Version to deploy (e.g., v0.16.0). Leave empty for dev."
+        description: "Version to publish, such as v0.16.0. Empty publishes dev."
         required: false
         type: string
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to deploy (e.g., v0.16.0). Leave empty for dev."
+        description: "Version to publish, such as v0.16.0. Empty publishes dev."
         required: false
         type: string
   push:
     branches: [main]
-    paths:
+    paths: &docs-paths
       - docs/**
       - tools/playground/**
-      - build/mkdocs/**
-  release:
-    types: [published]
+      - scripts/generate-service-config-docs.sh
+      - .github/actions/build-versioned-docs/**
+      - .github/actions/publish-versioned-docs/**
+      - .github/workflows/publish-docs.yaml
+  pull_request:
+    paths: *docs-paths
 
 permissions:
   contents: read # Set default read-only permissions
 
-# Deployments push to the gh-pages branch, so they run one at a time and are
-# never cancelled midway. The fixed group name also covers runs started by the
-# release workflow, where github.workflow names the caller.
+# Pull request runs share a group per pull request, so a new push cancels the
+# outdated run. Publishes push to the cf-pages branch, so they run one at a
+# time and are never cancelled midway. Their fixed group name also covers runs
+# started by the release workflow, where github.workflow names the caller.
 concurrency:
-  group: publish-docs
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'publish-docs' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  generate:
     name: Generate Documentation Assets
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -56,50 +65,48 @@ jobs:
           cache: false
           go-version-file: go.mod
 
-      - name: Set executable permissions for script
-        run: chmod +x ./scripts/generate-service-config-docs.sh
-
       - name: Generate Service Config Docs
-        run: |
-          go mod download
-          go clean -cache  # Clear build cache
-          ./scripts/generate-service-config-docs.sh
+        run: bash ./scripts/generate-service-config-docs.sh
 
       - name: Build WASM module
         env:
           GOOS: js
           GOARCH: wasm
         run: |
-          mkdir -p docs/playground/assets
-          go build -trimpath -ldflags="-s -w" -o docs/playground/assets/shoutrrr.wasm ./tools/playground/
-          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
+          go build -trimpath -ldflags="-s -w" -o docs/static/playground/assets/shoutrrr.wasm ./tools/playground/
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/static/playground/assets/
 
-      # The generated files are ignored by git, so the deploy job receives them
+      # The generated files are ignored by git, so the site job receives them
       # as an artifact instead of building them with write access.
       - name: Upload Generated Assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-generated
           path: |
-            docs/services/*/*/config.md
-            docs/playground/assets/
+            docs/content/services/*/*/config.md
+            docs/static/playground/assets/shoutrrr.wasm
+            docs/static/playground/assets/wasm_exec.js
           if-no-files-found: error
           retention-days: 1
 
-  deploy:
-    name: Build & Deploy Documentation
-    needs: build
+  site:
+    name: Build & Publish Site
+    needs: generate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write # For pushing the gh-pages branch
+      contents: write # Pushes the built site to cf-pages.
       actions: read
+    env:
+      VERSION: ${{ inputs.version || 'dev' }}
     steps:
       - name: Harden the Runner (Step Security)
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
+      # The full history fetches the cf-pages branch, which the build reads.
+      # The checkout keeps no credentials, so only the publish step can push.
       - name: Checkout Repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,66 +119,53 @@ jobs:
           name: docs-generated
           path: docs
 
-      # The job holds a write token, so it restores no caches that another
-      # workflow run could have written.
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # Hugo fetches the Hextra theme as a Hugo module, which needs Go. The job
+      # holds a write token, so it restores no caches that another workflow run
+      # could have written.
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          python-version: "3.15.3"
+          cache: false
+          go-version-file: docs/go.mod
 
-      # Every package, including transitive dependencies, is pinned to a version
-      # and its published hashes.
-      - name: Install mkdocs
-        run: |
-          pip install --require-hashes -r build/mkdocs/docs-requirements.txt
+      - name: Setup Hugo
+        uses: peaceiris/actions-hugo@d1c81a15d4e6dca7086a17b9c2565cb70fd576bf # v3.3.0
+        with:
+          hugo-version: "0.172.4"
+          extended: true
 
-      - name: Configure Git Identity
-        run: |
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+      - name: Build Site
+        id: build
+        uses: ./.github/actions/build-versioned-docs # zizmor: ignore[self-repository]
+        with:
+          version: ${{ env.VERSION }}
+          base-url: https://shoutrrr.nickfedor.com
+          source: docs
+          root: root
 
-      - name: Determine Mike Version and Aliases
-        id: mike
+      # Hugo adds the newest theme to docs/go.mod when the requirement is
+      # missing, so a changed file means the build did not use the pinned theme.
+      - name: Check Theme Version
+        run: git diff --exit-code -- docs/go.mod docs/go.sum
+
+      # Cloudflare Pages rejects a deployment that holds a file over 25 MiB,
+      # and that failure shows up only in Cloudflare. The playground's WASM
+      # module is the site's largest file.
+      - name: Check File Sizes
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          TAG_NAME: ${{ github.event.release.tag_name }}
-          INPUT_VERSION: ${{ inputs.version }}
+          SITE: ${{ steps.build.outputs.path }}
         run: |
-          if [[ "${EVENT_NAME}" == "release" ]]; then
-            echo "version=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-            echo "aliases=latest" >> "$GITHUB_OUTPUT"
-          elif [[ -n "${INPUT_VERSION}" ]]; then
-            echo "version=${INPUT_VERSION}" >> "$GITHUB_OUTPUT"
-            echo "aliases=latest" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=dev" >> "$GITHUB_OUTPUT"
+          large="$(find "$SITE" -type f -size +26214400c)"
+          if [ -n "$large" ]; then
+            echo "::error::Files over Cloudflare Pages' 25 MiB limit:"
+            echo "$large"
+            exit 1
           fi
 
-      # mike builds the site and commits it to the local gh-pages branch, which it
-      # first updates from origin. It runs without a token, so neither mike nor the
-      # mkdocs plugins can push.
-      - name: Build Documentation
-        env:
-          ALIASES: ${{ steps.mike.outputs.aliases }}
-          VERSION: ${{ steps.mike.outputs.version }}
-        run: |
-          if [ -n "${ALIASES}" ]; then
-            mike deploy \
-              --config-file build/mkdocs/mkdocs.yaml \
-              --update-aliases "${VERSION}" "${ALIASES}"
-          else
-            mike deploy \
-              --config-file build/mkdocs/mkdocs.yaml \
-              "${VERSION}"
-          fi
-
-      # The token is passed to this one git command and is never written to
-      # .git/config, so no earlier step could read it.
-      - name: Push Documentation
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          auth="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)"
-          echo "::add-mask::${auth}"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
-            push origin gh-pages
+      # A pull request's ref is neither, so its build is never published.
+      - name: Publish Site
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        uses: ./.github/actions/publish-versioned-docs # zizmor: ignore[self-repository]
+        with:
+          path: ${{ steps.build.outputs.path }}
+          version: ${{ env.VERSION }}

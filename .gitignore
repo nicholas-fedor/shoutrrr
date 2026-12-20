@@ -16,18 +16,22 @@ coverage.txt
 
 # Build artifacts
 dist
-site/
 
 # IDE and editor files
 .vscode/settings.json
 .idea
 
+# Hugo's build output for the documentation site
+docs/public/
+docs/resources/
+docs/.hugo_build.lock
+
 # Generated documentation
-docs/services/*/*/config.md
+docs/content/services/*/*/config.md
 
 # Generated WASM artifacts
-docs/playground/assets/*.wasm
-docs/playground/assets/wasm_exec.js
+docs/static/playground/assets/*.wasm
+docs/static/playground/assets/wasm_exec.js
 
 # Environment variables
 .env
