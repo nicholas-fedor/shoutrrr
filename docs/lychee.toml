@@ -1,0 +1,15 @@
+# Settings for checking the links of the built docs site with lychee
+# (https://lychee.cli.rs). The docs workflow and `task docs:check` pass the
+# site's directory as --root-dir, which resolves links that start with a slash.
+
+# Only links to the site's own files are checked, so the check makes no network
+# requests and does not fail when another site is down.
+scheme = ["file"]
+
+# A link to a heading must name an anchor that exists on its page.
+include_fragments = "anchor-only"
+
+# A link to a directory needs the page Hugo writes there.
+index_files = ["index.html"]
+
+no_progress = true

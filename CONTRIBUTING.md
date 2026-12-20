@@ -63,6 +63,12 @@ git clone https://github.com/nicholas-fedor/shoutrrr.git
 
   Installation Documentation: <https://gohugo.io/installation/>
 
+- [lychee](https://lychee.cli.rs/)
+
+  `task docs:check` uses lychee to check the links of the built docs site.
+
+  Installation Documentation: <https://lychee.cli.rs/guides/getting-started/>
+
 ## Building and Testing
 
 Shoutrrr is a Go library and its development tasks are defined in `Taskfile.yml`.
@@ -103,6 +109,7 @@ This generates the service config docs and the Playground WASM module, and serve
 
 To see this checkout beside every published version, run `task docs:preview:build` and then `task docs:preview:serve`.
 The first copies the published site from the `cf-pages` branch and builds this checkout over its `dev` version.
+`task docs:check` builds that preview and checks the links of its `dev` version and root pages, as the docs workflow does before it publishes.
 
 ### Writing Pages
 
@@ -112,7 +119,7 @@ The first copies the published site from the `cf-pages` branch and builds this c
   Service pages and CLI command pages set no weight, so they sort by title.
 - Link to another page with a relative URL, such as `../../guides/proxy/#redirects`.
   The build fails when a relative link names a page or a heading that does not exist.
-  Links inside the theme's `tabs` and `cards` shortcodes are not checked.
+  Links inside the theme's `tabs` and `cards` shortcodes, on the home page, and in raw HTML are checked only in the built site, by `task docs:check` and the docs workflow.
 - A service page includes its generated config reference with the `service-config` shortcode.
 - Write a note as a GitHub-style alert, such as `> [!NOTE]` or `> [!WARNING]`.
 - Show a service's URL format with the `url-format` shortcode, which draws it in a bordered box.

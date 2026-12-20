@@ -221,6 +221,17 @@ tasks:
         HUGO_PARAMS_VERSIONING_VERSION=dev hugo --source docs --gc --minify
         --baseURL http://localhost:1314/dev/ --destination public/dev
 
+  docs:check:
+    desc: "Check the links of the assembled preview, as the docs workflow does"
+    deps: [docs:preview:build]
+    preconditions:
+      - sh: command -v lychee
+        msg: "lychee is required. See https://lychee.cli.rs/guides/getting-started/"
+    cmds:
+      - >-
+        lychee --config docs/lychee.toml --root-dir "{{.ROOT_DIR}}/docs/public"
+        'docs/public/dev/**/*.html' 'docs/public/*.html'
+
   docs:preview:serve:
     desc: "Serve the assembled preview on http://localhost:1314/"
     preconditions:
