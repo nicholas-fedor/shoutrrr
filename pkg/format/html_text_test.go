@@ -113,6 +113,9 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"link whose target escapes a delimiter its text holds", `<a href="https://example.com/a%3Fb">https://example.com/a?b</a>`, "https://example.com/a?b (https://example.com/a%3Fb)"},
 		{"link whose target escapes a percent sign", `<a href="https://example.com/%2541">https://example.com/%41</a>`, "https://example.com/%41 (https://example.com/%2541)"},
 		{"link whose text keeps an escaped delimiter", `<a href="https://example.com/a%3Fb/">https://example.com/a%3Fb</a>`, "https://example.com/a%3Fb"},
+		{"link whose text keeps the escapes of its target", `<a href="https://example.com/caf%C3%A9/">https://example.com/caf%C3%A9</a>`, "https://example.com/caf%C3%A9"},
+		{"mail link whose text keeps the escapes of its address", `<a href="mailto:caf%C3%A9@example.com">caf%C3%A9@example.com</a>`, "caf%C3%A9@example.com"},
+		{"link whose target escapes a backslash its text holds", `<a href="https://example.com/a%5Cb">https://example.com/a\b</a>`, `https://example.com/a\b (https://example.com/a%5Cb)`},
 		{"link whose text is another path", `<a href="https://example.com/a/">https://example.com/b</a>`, "https://example.com/b (https://example.com/a/)"},
 		{"link target with a tab and line breaks", "<blockquote><a href=\"https://example.com/a\r\n\tb\">go</a></blockquote>", "> go (https://example.com/ab)"},
 
