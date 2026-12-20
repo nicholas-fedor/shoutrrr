@@ -136,12 +136,12 @@ tasks:
   test:wasm:
     desc: "Compile the playground tests for js/wasm"
     cmds:
-      - GOOS=js GOARCH=wasm go test -c -o /dev/null ./docs/playground/wasm/
+      - GOOS=js GOARCH=wasm go test -c -o /dev/null ./tools/playground/
 
   test:playground:
     desc: "Run the native playground tests with coverage"
     cmds:
-      - go test -count=1 -coverprofile=coverage-playground.out -covermode=atomic ./docs/playground/wasm/
+      - go test -count=1 -coverprofile=coverage-playground.out -covermode=atomic ./tools/playground/
 
   bench:
     desc: "Run the benchmarks with allocation counts"
@@ -180,7 +180,7 @@ tasks:
     desc: "Build the playground WASM module and copy wasm_exec.js next to it"
     cmds:
       - mkdir -p docs/playground/assets
-      - GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/playground/assets/shoutrrr.wasm ./docs/playground/wasm/
+      - GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/playground/assets/shoutrrr.wasm ./tools/playground/
       - cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
 
   docs:

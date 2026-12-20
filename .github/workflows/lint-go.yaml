@@ -13,7 +13,7 @@ on:
       - go.mod
       - go.sum
       - shoutrrr.go
-      - docs/playground/wasm/**
+      - tools/playground/**
       - build/golangci-lint/**
       - .github/workflows/lint-go.yaml
 
@@ -71,5 +71,5 @@ jobs:
           GOOS: js
           GOARCH: wasm
         with:
-          args: --timeout=5m --config=build/golangci-lint/golangci.yaml --fix=false ./docs/playground/wasm/...
+          args: --timeout=5m --config=build/golangci-lint/golangci.yaml --fix=false ./tools/playground/...
           only-new-issues: true

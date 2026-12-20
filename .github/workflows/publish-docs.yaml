@@ -17,6 +17,7 @@ on:
     branches: [main]
     paths:
       - docs/**
+      - tools/playground/**
       - build/mkdocs/**
   release:
     types: [published]
@@ -70,7 +71,7 @@ jobs:
           GOARCH: wasm
         run: |
           mkdir -p docs/playground/assets
-          go build -trimpath -ldflags="-s -w" -o docs/playground/assets/shoutrrr.wasm ./docs/playground/wasm/
+          go build -trimpath -ldflags="-s -w" -o docs/playground/assets/shoutrrr.wasm ./tools/playground/
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
 
       # The generated files are ignored by git, so the deploy job receives them
