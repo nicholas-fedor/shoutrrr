@@ -5,29 +5,30 @@ A browser-based interactive tool for configuring, generating, and testing Shoutr
 ## Architecture
 
 ```bash
-docs/playground/
+tools/playground/         # Go source of the WASM module
+├── doc.go                # Package documentation
+├── types.go              # JSON-serializable type definitions
+├── schema.go             # Service listing and config schema generation
+├── parser.go             # URL parsing and validation
+├── generator.go          # URL generation from config values
+├── helpers.go            # Utility functions
+├── main.go               # WASM entry point, JS function registration
+├── fetch.go              # Send implementation using Shoutrrr
+├── helpers_test.go       # Helper function tests
+├── schema_test.go        # Schema generation tests
+├── parser_test.go        # URL parsing tests
+├── generator_test.go     # URL generation tests
+├── main_test.go          # JS binding tests (WASM-only)
+├── fetch_test.go         # Send function tests (WASM-only)
+└── wasm_integration_test.go # Integration-style tests
+
+docs/playground/          # Page and frontend
 ├── index.md              # MkDocs page content
-├── assets/
-│   ├── shoutrrr-playground.js   # Frontend: WASM loader, UI logic
-│   ├── shoutrrr-playground.css  # Styling
-│   ├── shoutrrr.wasm            # Compiled WASM binary (build output)
-│   └── wasm_exec.js             # Go WASM runtime (build output)
-└── wasm/
-    ├── doc.go            # Package documentation
-    ├── types.go          # JSON-serializable type definitions
-    ├── schema.go         # Service listing and config schema generation
-    ├── parser.go         # URL parsing and validation
-    ├── generator.go      # URL generation from config values
-    ├── helpers.go        # Utility functions
-    ├── main.go           # WASM entry point, JS function registration
-    ├── fetch.go          # Send implementation using Shoutrrr
-    ├── helpers_test.go        # Helper function tests
-    ├── schema_test.go         # Schema generation tests
-    ├── parser_test.go         # URL parsing tests
-    ├── generator_test.go      # URL generation tests
-    ├── main_test.go           # JS binding tests (WASM-only)
-    ├── fetch_test.go          # Send function tests (WASM-only)
-    └── wasm_integration_test.go # Integration-style tests
+└── assets/
+    ├── shoutrrr-playground.js   # Frontend: WASM loader, UI logic
+    ├── shoutrrr-playground.css  # Styling
+    ├── shoutrrr.wasm            # Compiled WASM binary (build output)
+    └── wasm_exec.js             # Go WASM runtime (build output)
 ```
 
 ## How It Works
@@ -75,7 +76,7 @@ GOOS=js GOARCH=wasm go build \
     -trimpath \
     -o docs/playground/assets/shoutrrr.wasm \
     -ldflags="-s -w" \
-    ./docs/playground/wasm/
+    ./tools/playground/
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
 ```
 
@@ -90,7 +91,7 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" docs/playground/assets/
 ## Test
 
 ```bash
-go test ./docs/playground/wasm/
+go test ./tools/playground/
 ```
 
 Tests use Testify and cover all pure logic functions. WASM-only tests (`main_test.go`, `fetch_test.go`) are skipped in non-WASM builds.
@@ -98,7 +99,7 @@ Tests use Testify and cover all pure logic functions. WASM-only tests (`main_tes
 ## Lint
 
 ```bash
-golangci-lint run --config build/golangci-lint/golangci.yaml ./docs/playground/wasm/
+golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
 ```
 
 ## MkDocs Integration
@@ -106,7 +107,6 @@ golangci-lint run --config build/golangci-lint/golangci.yaml ./docs/playground/w
 The playground is served as a MkDocs page with:
 
 - Navigation entry: `Playground: playground/index.md` in `build/mkdocs/mkdocs.yaml`
-- WASM source excluded from docs processing: `exclude_docs: playground/wasm/`
 - Conditional asset loading in `docs/overrides/main.html`
 
 ## Adding Service Support

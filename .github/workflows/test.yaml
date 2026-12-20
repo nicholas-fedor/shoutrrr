@@ -9,7 +9,7 @@ on:
       - pkg/**
       - internal/**
       - testing/**
-      - docs/playground/wasm/**
+      - tools/playground/**
       - shoutrrr.go
       - go.mod
       - go.sum
@@ -77,7 +77,7 @@ jobs:
         env:
           GOOS: js
           GOARCH: wasm
-        run: go test -v -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./docs/playground/wasm/
+        run: go test -v -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tools/playground/
 
       - name: Upload Coverage Report to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

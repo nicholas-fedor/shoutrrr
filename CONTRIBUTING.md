@@ -140,7 +140,7 @@ task wasm
 To run tests:
 
 ```bash
-go test ./docs/playground/wasm/
+go test ./tools/playground/
 ```
 
 Note: Some test files (e.g., `main_test.go`, `fetch_test.go`) are build-tagged with
@@ -152,7 +152,7 @@ with `-tags=js,wasm`.
 To lint:
 
 ```bash
-golangci-lint run --config build/golangci-lint/golangci.yaml ./docs/playground/wasm/
+golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
 ```
 
 The WASM module uses Shoutrrr's public API (`router.ListServices()`, `router.NewService()`, `format.GetServiceConfig()`, `format.GetConfigFormat()`) to ensure automatic parity with the library — no hardcoded service names or field definitions.
