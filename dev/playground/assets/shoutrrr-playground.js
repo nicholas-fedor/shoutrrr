@@ -261,6 +261,37 @@
   }
 
   /**
+   * Loads Go's wasm_exec.js runtime, which defines the Go class.
+   *
+   * The runtime also defines a global `process`. The site's search bundle
+   * registers itself on `process` instead of `window` when it finds one,
+   * which breaks search. The runtime therefore loads only after the page's
+   * own scripts have run, once the window's load event has fired.
+   *
+   * @param {string} url - URL of wasm_exec.js
+   * @returns {Promise<void>}
+   */
+  function loadGoRuntime(url) {
+    return new Promise(function (resolve, reject) {
+      var load = function () {
+        var runtime = document.createElement("script");
+        runtime.src = url;
+        runtime.onload = resolve;
+        runtime.onerror = function () {
+          reject(new Error("could not load " + url));
+        };
+        document.head.appendChild(runtime);
+      };
+
+      if (document.readyState === "complete") {
+        load();
+      } else {
+        window.addEventListener("load", load, { once: true });
+      }
+    });
+  }
+
+  /**
    * Loads the WASM module and initializes the playground.
    *
    * Persistently overrides window.fetch with wasmFetch for the page lifetime.
@@ -276,9 +307,17 @@
    */
   async function loadWasm(config) {
     try {
+      // The module's download starts at once and runs while the Go runtime
+      // waits for the page. A failed download is reported where the module
+      // is awaited, so the handler here only keeps it from being unhandled.
+      var compiled = WebAssembly.compileStreaming(fetch(config.wasmPath));
+      compiled.catch(function () {});
+
+      await loadGoRuntime(config.wasmExecPath);
+
       var go = new Go();
-      var result = await WebAssembly.instantiateStreaming(
-        fetch(config.wasmPath),
+      var instance = await WebAssembly.instantiate(
+        await compiled,
         go.importObject,
       );
 
@@ -293,7 +332,7 @@
       // go.run returns a promise that may not resolve for long-running
       // interactive WASM modules. Attach handlers to catch initialization
       // errors and restore the original fetch when the WASM exits.
-      go.run(result.instance).then(
+      go.run(instance).then(
         function () {
           window.fetch = originalFetch;
         },
@@ -996,6 +1035,7 @@
   /**
    * @typedef {Object} PlaygroundOptions
    * @property {string} [wasmPath] - Path to the WASM binary
+   * @property {string} [wasmExecPath] - Path to Go's wasm_exec.js runtime
    * @property {string} [containerId] - Container element ID
    * @property {string} [defaultMessage] - Default test message
    * @property {boolean} [autoInit] - Set to false to skip auto-init
@@ -1012,6 +1052,7 @@
     var config = Object.assign(
       {
         wasmPath: "assets/shoutrrr.wasm",
+        wasmExecPath: "assets/wasm_exec.js",
         containerId: "playground-app",
         defaultMessage: "Hello World",
         autoInit: true,

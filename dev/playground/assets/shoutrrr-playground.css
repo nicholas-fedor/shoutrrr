@@ -1,35 +1,41 @@
 /* Shoutrrr Playground - Styles
  *
- * Custom properties can be overridden for theming:
- *   :root {
- *     --playground-primary: #0ea5e9;
- *     --playground-bg: #1e293b;
- *   }
+ * The custom properties below hold the palette, with a second set for the
+ * site's dark mode. The primary colors take their hue and saturation from the
+ * site theme's --primary-hue and --primary-saturation.
  */
 
 :root {
-  --playground-font: var(--md-text-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-  --playground-code-font: var(--md-code-font-family, monospace);
-  --playground-bg: var(--md-code-bg-color);
-  --playground-bg-input: var(--md-default-bg-color);
-  --playground-border: var(--md-default-fg-color--lightest);
-  --playground-text: var(--md-default-fg-color);
-  --playground-text-light: var(--md-default-fg-color--light);
-  --playground-primary: var(--md-primary-fg-color);
-  --playground-primary-dark: var(--md-primary-fg-color--dark);
+  --playground-code-font: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --playground-bg: hsl(200 20% 97%);
+  --playground-bg-input: #ffffff;
+  --playground-border: hsl(200 15% 85%);
+  --playground-text: hsl(200 20% 12%);
+  --playground-text-light: hsl(200 10% 38%);
+  --playground-primary: hsl(var(--primary-hue) var(--primary-saturation) 35%);
+  --playground-primary-dark: hsl(var(--primary-hue) 76% 28%);
   --playground-error: #d32f2f;
   --playground-success: #2e7d32;
   --playground-radius: 6px;
   --playground-radius-lg: 8px;
 }
 
+/* The site's dark mode. */
+.dark {
+  --playground-bg: hsl(200 14% 13%);
+  --playground-bg-input: hsl(200 14% 9%);
+  --playground-border: hsl(200 12% 26%);
+  --playground-text: hsl(193 30% 94%);
+  --playground-text-light: hsl(193 12% 68%);
+  --playground-primary: hsl(var(--primary-hue) var(--primary-saturation) 38%);
+  --playground-primary-dark: hsl(var(--primary-hue) var(--primary-saturation) 45%);
+  --playground-error: #ff8a80;
+  --playground-success: #81c784;
+}
+
 .playground-header {
   text-align: center;
   margin-bottom: 2rem;
-}
-
-.playground-header h1 {
-  margin-bottom: 0.5rem;
 }
 
 .playground-header p {
@@ -42,7 +48,6 @@
   max-width: 1200px;
   margin: 0 auto 2rem;
   padding: 0 1rem;
-  font-family: var(--playground-font);
 }
 
 #playground-loading {
@@ -134,7 +139,7 @@
   fill: currentcolor;
 }
 
-#playground-app .md-typeset h3 {
+#playground-app h3 {
   font-weight: 600;
 }
 
@@ -270,6 +275,9 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.9rem;
+  /* The site styles content tables as scrolling blocks. This one fills its section. */
+  display: table;
+  margin: 0;
 }
 
 .playground-config-table thead {
