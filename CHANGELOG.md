@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Move the wasm source to tools/playground by @nicholas-fedor in [#2586](https://github.com/nicholas-fedor/shoutrrr/pull/2586)
 
+### Documentation
+
+- Migrate the documentation site from mkdocs to hugo by @nicholas-fedor in [#2588](https://github.com/nicholas-fedor/shoutrrr/pull/2588)
+
 ### Tests
 
 - Keep default-client tests clear of other tests' server closes by @nicholas-fedor in [#2570](https://github.com/nicholas-fedor/shoutrrr/pull/2570)
