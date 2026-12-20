@@ -14,10 +14,11 @@ const (
 	benchSearchDistance = 100
 )
 
-// benchMessages lists messages by name. One fits in a single chunk, one needs
-// several, and one holds multibyte runes.
+// benchMessages lists messages by name. Two fit in a single chunk. The others
+// need several, one of them with multibyte runes.
 var benchMessages = []struct{ name, text string }{
 	{name: "short", text: "Backup finished on host-01 in 42 seconds."},
+	{name: "long single chunk", text: strings.Repeat("lorem ipsum dolor sit amet ", 70)},
 	{name: "multiple", text: strings.Repeat("lorem ipsum dolor sit amet ", 200)},
 	{name: "multibyte", text: strings.Repeat("世界 こんにちは 안녕 ", 400)},
 }

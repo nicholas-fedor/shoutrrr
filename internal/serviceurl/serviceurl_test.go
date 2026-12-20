@@ -9,9 +9,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// hostSink keeps the result of a measured call, so the compiler cannot
-// drop the call.
-var hostSink string
+// Sinks keep the results of measured calls, so the compiler cannot drop the
+// calls.
+var (
+	// hostSink keeps a URL host.
+	hostSink string
+	// pathSink keeps the decoded path of a joined path.
+	pathSink string
+	// rawPathSink keeps the escaped path of a joined path.
+	rawPathSink string
+)
 
 // TestUserinfo verifies that Userinfo keeps a user and a password, writes no
 // password when it is empty, and gives no user info for an empty user and
@@ -400,23 +407,62 @@ func TestSplitEscapedPath(t *testing.T) {
 // TestJoinEscapedPath verifies that values are written as path segments, with
 // a slash and other reserved characters escaped only in the raw path, and that
 // a URL with both reads each value back whole.
-func TestJoinEscapedPath(t *testing.T) {
-	t.Parallel()
+//
+// A path that needs no escape must allocate only its one string and leaves the
+// raw path empty. A path that does also allocates the escaped path and each
+// escaped value.
+func TestJoinEscapedPath(t *testing.T) { //nolint:paralleltest // AllocsPerRun cannot run in a parallel test.
+	// tests lists values with the decoded and escaped paths each writes and
+	// the allocations it may make.
+	tests := []struct {
+		name    string
+		values  []string
+		path    string
+		rawPath string
+		allocs  float64
+	}{
+		{
+			name:    "values that need no escape",
+			values:  []string{"api", "webhooks", "123", "token"},
+			path:    "/api/webhooks/123/token",
+			rawPath: "",
+			allocs:  1,
+		},
+		{
+			name:    "escapes after values that need none",
+			values:  []string{"+15551234567", "group.ab/+cd==", "#tag", "a b?c"},
+			path:    "/+15551234567/group.ab/+cd==/#tag/a b?c",
+			rawPath: "/+15551234567/group.ab%2F+cd==/%23tag/a%20b%3Fc",
+			allocs:  5,
+		},
+		{
+			name:    "escape in the first value",
+			values:  []string{"a/b", "c"},
+			path:    "/a/b/c",
+			rawPath: "/a%2Fb/c",
+			allocs:  3,
+		},
+	}
 
-	values := []string{"+15551234567", "group.ab/+cd==", "#tag", "a b?c"}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, rawPath := JoinEscapedPath(tt.values)
 
-	path, rawPath := JoinEscapedPath(values)
+			assert.Equal(t, tt.path, path)
+			assert.Equal(t, tt.rawPath, rawPath)
 
-	assert.Equal(t, "/+15551234567/group.ab/+cd==/#tag/a b?c", path)
-	assert.Equal(t, "/+15551234567/group.ab%2F+cd==/%23tag/a%20b%3Fc", rawPath)
+			parsed, err := url.Parse((&url.URL{Scheme: "x", Host: "h", Path: path, RawPath: rawPath}).String())
+			require.NoError(t, err)
+			assert.Equal(t, append([]string{""}, tt.values...), SplitEscapedPath(parsed.EscapedPath()))
 
-	parsed, err := url.Parse((&url.URL{Scheme: "x", Host: "h", Path: path, RawPath: rawPath}).String())
-	require.NoError(t, err)
-	assert.Equal(t, append([]string{""}, values...), SplitEscapedPath(parsed.EscapedPath()))
+			allocs := testing.AllocsPerRun(100, func() { pathSink, rawPathSink = JoinEscapedPath(tt.values) })
+			assert.InDelta(t, tt.allocs, allocs, 0)
+		})
+	}
 
-	path, rawPath = JoinEscapedPath(nil)
+	path, rawPath := JoinEscapedPath(nil)
 	assert.Equal(t, "/", path)
-	assert.Equal(t, "/", rawPath)
+	assert.Empty(t, rawPath)
 }
 
 // TestValidatePathSegments verifies that a path is accepted unless one of its

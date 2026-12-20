@@ -184,6 +184,13 @@ func Partition(input string, chunkSize, distance int) []types.MessageItem {
 	}
 
 	input = replaceInvalidBytes(input)
+
+	// Each rune takes at least one byte, so a text with no more bytes than a
+	// chunk has runes is one chunk, without a rune count.
+	if len(input) <= chunkSize {
+		return appendText(make([]types.MessageItem, 0, 1), input)
+	}
+
 	runeCount := countRunes(input)
 	// A search longer than the chunk would read before the chunk's start.
 	distance = max(min(distance, chunkSize), 0)

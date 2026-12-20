@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 )
@@ -81,7 +82,8 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 // early leaves the transport to read the rest in the background. A body of
 // unknown or larger length is closed without reading on, so a server that
 // streams or stalls cannot hold up the send, and the transport reads what it
-// can in the background.
+// can in the background. [http.NoBody], which net/http gives a reply without
+// a body, is returned as it is.
 //
 // Parameters:
 //   - body: the response body.
@@ -90,6 +92,12 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 // Returns:
 //   - io.ReadCloser: the limited body.
 func Limit(body io.ReadCloser, length int64) io.ReadCloser {
+	// The body is compared, not the declared length, because a client other
+	// than net/http can declare a length of 0 for a body that holds bytes.
+	if body == http.NoBody {
+		return body
+	}
+
 	left := int64(MaxSize) + 1
 	drain := length >= 0 && length <= MaxSize
 
