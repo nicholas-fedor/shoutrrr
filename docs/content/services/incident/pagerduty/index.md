@@ -16,9 +16,9 @@ The service supports rich incident context including custom details, links to re
 
 The PagerDuty service URL follows this structure:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 pagerduty://[__`HOST`__[:__`PORT`__]]/__`INTEGRATION_KEY`__[?__`QUERY_PARAMETERS`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 __Components:__
 

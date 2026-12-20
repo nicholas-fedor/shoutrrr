@@ -4,9 +4,9 @@ title: "IFTTT"
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 ifttt://__`KEY`__/?events=__`EVENT_1`__[,__`EVENT_2`__,...][&value1=__`VALUE_1`__][&value2=__`VALUE_2`__][&value3=__`VALUE_3`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 

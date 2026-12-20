@@ -6,9 +6,9 @@
   page, and its anchor to a heading of the page it names. A link to anything
   else fails the build.
 
-  Hextra's callout, tabs, and card shortcodes render their Markdown without a
-  page, so a link inside them arrives here as a link on the home page. Such a
-  link cannot be checked, and the home page's own links are skipped with it.
+  Hextra's tabs and card shortcodes render their Markdown without a page, so a
+  link inside them arrives here as a link on the home page. Such a link cannot
+  be checked, and the home page's own links are skipped with it.
 */ -}}
 {{- $dest := .Destination -}}
 {{- with try (urls.Parse $dest) -}}

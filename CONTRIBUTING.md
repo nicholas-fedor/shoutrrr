@@ -112,10 +112,10 @@ The first copies the published site from the `cf-pages` branch and builds this c
   Service pages and CLI command pages set no weight, so they sort by title.
 - Link to another page with a relative URL, such as `../../guides/proxy/#redirects`.
   The build fails when a relative link names a page or a heading that does not exist.
-  Links inside the theme's `callout`, `tabs`, and `cards` shortcodes are not checked.
+  Links inside the theme's `tabs` and `cards` shortcodes are not checked.
 - A service page includes its generated config reference with the `service-config` shortcode.
 - Write a note as a GitHub-style alert, such as `> [!NOTE]` or `> [!WARNING]`.
-  The `callout` shortcode is only for a service's URL format box, which has no title.
+- Show a service's URL format with the `url-format` shortcode, which draws it in a bordered box.
 
 ### Placeholders
 

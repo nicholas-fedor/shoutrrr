@@ -13,13 +13,13 @@ The service works with [Healthchecks.io](https://healthchecks.io) and with a [se
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 healthchecks://__`HOST`__[:__`PORT`__][/__`BASE_PATH`__]/__`CHECK_UUID`__[?state=__`STATE`__][&rid=__`RUN_ID`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
-{{< callout type="info" >}}
+{{< url-format >}}
 healthchecks://__`HOST`__[:__`PORT`__][/__`BASE_PATH`__]/__`PING_KEY`__/__`SLUG`__[?state=__`STATE`__][&create=Yes][&rid=__`RUN_ID`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 

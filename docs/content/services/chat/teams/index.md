@@ -12,9 +12,9 @@ title: "Teams"
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 teams://?host=__`WORKFLOW_URL`__[&color=__`COLOR`__][&title=__`TITLE`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 Where:
 

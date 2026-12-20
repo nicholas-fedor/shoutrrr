@@ -4,9 +4,9 @@ title: "Telegram"
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 telegram://__`TOKEN`__@telegram?chats=__`CHAT_1`__[,__`CHAT_2`__,...]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 
@@ -71,9 +71,9 @@ Telegram counts a message written for a parse mode after parsing its markup, so 
 
 You can optionally specify the __`notification`__, __`parseMode`__ and __`preview`__ parameters in the URL:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 telegram://__`TOKEN`__@telegram/?chats=__`CHAT`__&notification=no&preview=false&parseMode=html
-{{< /callout >}}
+{{< /url-format >}}
 
 See [the telegram documentation](https://core.telegram.org/bots/api#sendmessage) for more information.
 

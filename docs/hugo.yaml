@@ -17,6 +17,12 @@ cascade:
   - type: docs
     target:
       kind: "{page,section}"
+  # Every section's pages show in the sidebar without opening the section.
+  - params:
+      sidebar:
+        open: true
+    target:
+      kind: section
 
 # https://gohugo.io/configuration/markup/
 markup:

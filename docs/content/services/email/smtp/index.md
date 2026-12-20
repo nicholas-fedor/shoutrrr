@@ -8,9 +8,9 @@ It talks to any RFC 5321 server (Gmail, Microsoft 365, self-hosted Postfix, and 
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 smtp://[__`USERNAME`__[:__`PASSWORD`__]@]__`HOST`__[:__`PORT`__]/?fromaddress=__`FROM_ADDRESS`__&toaddresses=__`TO_ADDRESS_1`__[,__`TO_ADDRESS_2`__,...][&subject=__`SUBJECT`__][&auth=__`AUTH`__][&encryption=__`ENCRYPTION`__][&useStartTLS={yes|no}][&useHTML={yes|no}][&clientHost=__`CLIENT_HOST`__][&requirestarttls={yes|no}][&skiptlsverify={yes|no}][&timeout=__`DURATION`__][&clientid=__`CLIENT_ID`__][&clientsecret=__`CLIENT_SECRET`__][&refreshtoken=__`REFRESH_TOKEN`__][&scopes=__`SCOPES`__][&tokenurl=__`TOKEN_URL`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 
