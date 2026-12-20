@@ -16,9 +16,9 @@ Matrix is an open protocol for real-time communication. It is designed to allow 
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 matrix://[__`USER`__]:__`PASSWORD`__@__`HOST`__[:__`PORT`__]/[?rooms=__`ROOM_1`__[,__`ROOM_2`__]][&format=__`FORMAT`__][&disabletls=yes][&skiptlsverify=yes]
-{{< /callout >}}
+{{< /url-format >}}
 
 If the port is omitted, the default port 443 (HTTPS) is used.
 

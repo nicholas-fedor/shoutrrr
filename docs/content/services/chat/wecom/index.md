@@ -6,9 +6,9 @@ Send notifications to WeChat Work (Enterprise WeChat) using webhook bots.
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 wecom://__`KEY`__
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 

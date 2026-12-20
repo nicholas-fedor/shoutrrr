@@ -4,9 +4,9 @@ title: "Mattermost"
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 mattermost://[__`USERNAME`__@]__`HOST`__/__`TOKEN`__[/__`CHANNEL`__][?icon=__`ICON`__][&disabletls=yes][&skiptlsverify=yes]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 

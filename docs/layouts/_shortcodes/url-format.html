@@ -1,0 +1,8 @@
+{{- /*
+  Shows a URL format, such as a service URL with its placeholders, in a
+  bordered box. The text is rendered with the page, so a link in it is checked
+  like any other link of the page.
+
+  @example {{< url-format >}}discord://__`TOKEN`__@__`WEBHOOK_ID`__{{< /url-format >}}
+*/ -}}
+<div class="url-format">{{ .Inner | strings.TrimSpace | .Page.RenderString }}</div>

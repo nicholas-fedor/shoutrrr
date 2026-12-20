@@ -4,9 +4,9 @@ title: "Rocket.Chat"
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 rocketchat://[__`USERNAME`__@]__`HOST`__/__`INTEGRATION_ID`__/__`TOKEN`__[/__`CHANNEL`__&#124;@__`USER`__][?disabletls=yes][&skiptlsverify=yes]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 

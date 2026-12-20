@@ -6,9 +6,9 @@ Send notifications to Lark using a custom bot webhook.
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 lark://__`HOST`__/__`TOKEN`__[?secret=__`SECRET`__][&title=__`TITLE`__][&link=__`LINK`__]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 

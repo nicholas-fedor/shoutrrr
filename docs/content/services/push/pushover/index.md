@@ -4,9 +4,9 @@ title: "Pushover"
 
 ## URL Format
 
-{{< callout type="info" >}}
+{{< url-format >}}
 pushover://shoutrrr:__`API_TOKEN`__@__`USER_KEY`__/[?devices=__`DEVICE_1`__[,__`DEVICE_2`__,...]]
-{{< /callout >}}
+{{< /url-format >}}
 
 {{% service-config %}}
 
@@ -28,9 +28,9 @@ The __`API_TOKEN`__ is displayed at the top of the application page.
 
 You can optionally specify the __`title`__ and __`priority`__ parameters in the URL:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 pushover://shoutrrr:__`API_TOKEN`__@__`USER_KEY`__/?devices=__`DEVICE`__&title=Custom+Title&priority=1
-{{< /callout >}}
+{{< /url-format >}}
 
 The priority is a number from -2 (lowest) to 2 (emergency), and other values are rejected.
 
@@ -83,9 +83,9 @@ openssl rand -hex 32
 
 Then include it in the service URL:
 
-{{< callout type="info" >}}
+{{< url-format >}}
 pushover://shoutrrr:__`API_TOKEN`__@__`USER_KEY`__/?encryptionkey=__`ENCRYPTION_KEY`__
-{{< /callout >}}
+{{< /url-format >}}
 
 Replace `ENCRYPTION_KEY` with the 64 hexadecimal characters that the command prints.
 

@@ -4,19 +4,105 @@
  */
 
 /*
- * Hextra derives its primary shades from these three values. They are the
- * cyan of the Shoutrrr logo.
+ * Hextra derives its primary shades from the three --primary values. They are
+ * the cyan of the Shoutrrr logo, set so that links take the darker cyan the
+ * MkDocs site used. The header bar takes the logo's own cyan, and an amber
+ * accent marks a link under the pointer.
  */
 :root {
   --primary-hue: 193deg;
   --primary-saturation: 100%;
-  --primary-lightness: 38%;
+  --primary-lightness: 37%;
+  --shoutrrr-header: hsl(193 100% 44%);
+  --shoutrrr-accent: hsl(39 84% 44%);
 }
 
 .dark {
-  --primary-hue: 193deg;
-  --primary-saturation: 100%;
   --primary-lightness: 50%;
+  --shoutrrr-header: hsl(193 100% 24%);
+  --shoutrrr-accent: hsl(39 84% 58%);
+}
+
+/*
+ * The header bar, in the logo's cyan with white text. The theme sets its dark
+ * header background as important, so this one is too.
+ */
+.hextra-nav-container .hextra-nav-container-blur {
+  background-color: var(--shoutrrr-header) !important;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+}
+
+.hextra-nav-container nav {
+  color: #fff;
+}
+
+.hextra-nav-container nav > a,
+.hextra-nav-container nav > div:first-child > a,
+.hextra-nav-container .version-selector > button {
+  color: rgb(255 255 255 / 0.85);
+}
+
+.hextra-nav-container nav > a:hover,
+.hextra-nav-container nav > a.hx\:font-medium,
+.hextra-nav-container nav > div:first-child > a,
+.hextra-nav-container .version-selector > button:hover {
+  color: #fff;
+}
+
+.hextra-nav-container .version-selector > button:hover {
+  background-color: rgb(255 255 255 / 0.15);
+}
+
+.hextra-nav-container .hextra-search-trigger {
+  border-color: transparent;
+  background-color: rgb(255 255 255 / 0.15);
+  color: rgb(255 255 255 / 0.9);
+}
+
+.hextra-nav-container .hextra-search-trigger:hover {
+  background-color: rgb(255 255 255 / 0.25);
+}
+
+.hextra-nav-container .hextra-search-trigger-kbd {
+  border-color: rgb(255 255 255 / 0.3);
+  background-color: transparent;
+  color: rgb(255 255 255 / 0.8);
+}
+
+/* Page and section titles in the lighter weights of the MkDocs site. */
+.content h1,
+.content h2 {
+  font-weight: 400;
+}
+
+/* A sidebar entry that holds pages, such as a service category, in bold. */
+.hextra-sidebar-item:has(> .hextra-sidebar-collapsible-button) > a {
+  color: var(--hx-color-gray-900);
+  font-weight: 600;
+}
+
+.dark .hextra-sidebar-item:has(> .hextra-sidebar-collapsible-button) > a {
+  color: var(--hx-color-gray-100);
+}
+
+.content a:hover {
+  color: var(--shoutrrr-accent);
+}
+
+/* A service's URL format, which the url-format shortcode draws. */
+.content .url-format {
+  margin-block: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--hx-color-primary-500);
+  border-radius: 0.25rem;
+  background-color: #fff;
+  box-shadow: 0 0.2rem 0.5rem rgb(0 0 0 / 0.05);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.dark .content .url-format {
+  background-color: var(--hx-color-neutral-900);
 }
 
 /*
@@ -58,21 +144,32 @@
   margin-bottom: 1rem;
 }
 
-/* Screenshots in a figure, such as the steps of the Slack guide. */
+/*
+ * Screenshots. A figure gets a backing in the code block color, and its image
+ * a frame and a shadow. An image in a list item, such as a step of a setup
+ * guide, sits on its own line.
+ */
 .content figure {
   margin: 0.75rem 0;
+  background-color: var(--hx-color-gray-100);
+}
+
+.dark .content figure {
+  background-color: var(--hx-color-neutral-800);
 }
 
 .content figure img {
   display: block;
   max-width: 100%;
   height: auto;
-  border: 1px solid var(--hx-color-gray-200, #e5e7eb);
-  border-radius: 0.375rem;
+  padding: 3px;
+  background-color: inherit;
+  box-shadow: 2px 2px 4px rgb(0 0 0 / 0.5);
 }
 
-.dark .content figure img {
-  border-color: var(--hx-color-neutral-700, #404040);
+.content li img {
+  display: inline-block;
+  margin-block: 0.625rem;
 }
 
 /* The version selector's alias badges, such as "latest", beside a version's title. */
