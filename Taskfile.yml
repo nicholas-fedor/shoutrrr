@@ -7,6 +7,7 @@ silent: true
 vars:
   GOLANGCI_CONFIG: build/golangci-lint/golangci.yaml
   GORELEASER_CONFIG: build/goreleaser/stable.yaml
+  PREVIEW_ORIGIN: http://localhost:1314
 
 tasks:
   default:
@@ -219,7 +220,7 @@ tasks:
       - rm -rf docs/public/dev
       - >-
         HUGO_PARAMS_VERSIONING_VERSION=dev hugo --source docs --gc --minify
-        --baseURL http://localhost:1314/dev/ --destination public/dev
+        --baseURL {{.PREVIEW_ORIGIN}}/dev/ --destination public/dev
 
   docs:check:
     desc: "Check the links of the assembled preview, as the docs workflow does"
@@ -230,6 +231,7 @@ tasks:
     cmds:
       - >-
         lychee --config docs/lychee.toml --root-dir "{{.ROOT_DIR}}/docs/public"
+        --remap '^{{.PREVIEW_ORIGIN}}/ file://{{.ROOT_DIR}}/docs/public/'
         'docs/public/dev/**/*.html' 'docs/public/*.html'
 
   docs:preview:serve:

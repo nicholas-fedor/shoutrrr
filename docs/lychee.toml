@@ -1,6 +1,8 @@
 # Settings for checking the links of the built docs site with lychee
 # (https://lychee.cli.rs). The docs workflow and `task docs:check` pass the
 # site's directory as --root-dir, which resolves links that start with a slash.
+# They also pass a --remap from the site's origin to that directory, so a link
+# written with the full address of a page on the site is checked as a file too.
 
 # Only links to the site's own files are checked, so the check makes no network
 # requests and does not fail when another site is down.
