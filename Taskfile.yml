@@ -7,6 +7,7 @@ silent: true
 vars:
   GOLANGCI_CONFIG: build/golangci-lint/golangci.yaml
   GORELEASER_CONFIG: build/goreleaser/stable.yaml
+  PREVIEW_ORIGIN: http://localhost:1314
 
 tasks:
   default:
@@ -219,7 +220,26 @@ tasks:
       - rm -rf docs/public/dev
       - >-
         HUGO_PARAMS_VERSIONING_VERSION=dev hugo --source docs --gc --minify
-        --baseURL http://localhost:1314/dev/ --destination public/dev
+        --baseURL {{.PREVIEW_ORIGIN}}/dev/ --destination public/dev
+
+  docs:check:
+    desc: "Check the links of the assembled preview, as the docs workflow does"
+    deps: [docs:preview:build]
+    vars:
+      # The preview's directory as a file URL. Lychee splits a remap at
+      # whitespace and reads a $ in it as a regex capture group. A # or ? would
+      # end the URL's path. Percent-encoding these characters keeps a checkout
+      # path that holds them intact.
+      PUBLIC_URL: 'file://{{.ROOT_DIR | replace "%" "%25" | replace " " "%20" | replace "#" "%23" | replace "?" "%3F" | replace "$" "%24"}}/docs/public'
+    preconditions:
+      - sh: command -v lychee
+        msg: "lychee is required. See https://lychee.cli.rs/guides/getting-started/"
+    cmds:
+      - >-
+        lychee --config docs/lychee.toml
+        --root-dir {{shellQuote (print .ROOT_DIR "/docs/public")}}
+        --remap {{shellQuote (print "^" .PREVIEW_ORIGIN "/ " .PUBLIC_URL "/")}}
+        'docs/public/dev/**/*.html' 'docs/public/*.html'
 
   docs:preview:serve:
     desc: "Serve the assembled preview on http://localhost:1314/"

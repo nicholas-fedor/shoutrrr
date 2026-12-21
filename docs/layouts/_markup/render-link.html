@@ -8,7 +8,8 @@
 
   Hextra's tabs and card shortcodes render their Markdown without a page, so a
   link inside them arrives here as a link on the home page. Such a link cannot
-  be checked, and the home page's own links are skipped with it.
+  be checked here. The home page's own links are skipped with it. The link
+  check of the built site, which the docs workflow runs, covers both.
 */ -}}
 {{- $dest := .Destination -}}
 {{- with try (urls.Parse $dest) -}}

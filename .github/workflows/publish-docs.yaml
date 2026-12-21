@@ -95,6 +95,7 @@ jobs:
       actions: read
     env:
       VERSION: ${{ inputs.version || 'dev' }}
+      SITE_ORIGIN: https://shoutrrr.nickfedor.com
     steps:
       - name: Harden the Runner (Step Security)
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -135,7 +136,7 @@ jobs:
         uses: ./.github/actions/build-versioned-docs # zizmor: ignore[self-repository]
         with:
           version: ${{ env.VERSION }}
-          base-url: https://shoutrrr.nickfedor.com
+          base-url: ${{ env.SITE_ORIGIN }}
           source: docs
           root: root
 
@@ -157,6 +158,23 @@ jobs:
             echo "$large"
             exit 1
           fi
+
+      # Hugo checks the links in a page's Markdown, but not those in raw HTML,
+      # the home page, or the theme's tabs and cards shortcodes. The built HTML
+      # holds them all. Links on the site's own origin, such as each page's
+      # canonical link, are mapped to the built files and checked with the rest.
+      # The check reads only files, so it gets no token. The action runs its
+      # arguments through eval, so the paths come from env.
+      - name: Check Links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        env:
+          SITE: ${{ steps.build.outputs.path }}
+        with:
+          args: >-
+            --config docs/lychee.toml --root-dir "$SITE"
+            --remap "^$SITE_ORIGIN/ file://$SITE/"
+            "$SITE/$VERSION/**/*.html" "$SITE/*.html"
+          token: ""
 
       # A pull request's ref is neither, so its build is never published.
       - name: Publish Site
