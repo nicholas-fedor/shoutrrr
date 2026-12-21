@@ -227,16 +227,18 @@ tasks:
     deps: [docs:preview:build]
     vars:
       # The preview's directory as a file URL. Lychee splits a remap at
-      # whitespace. A # or ? would end the URL's path. Percent-encoding these
-      # characters keeps a checkout path that holds them intact.
-      PUBLIC_URL: 'file://{{.ROOT_DIR | replace "%" "%25" | replace " " "%20" | replace "#" "%23" | replace "?" "%3F"}}/docs/public'
+      # whitespace and reads a $ in it as a regex capture group. A # or ? would
+      # end the URL's path. Percent-encoding these characters keeps a checkout
+      # path that holds them intact.
+      PUBLIC_URL: 'file://{{.ROOT_DIR | replace "%" "%25" | replace " " "%20" | replace "#" "%23" | replace "?" "%3F" | replace "$" "%24"}}/docs/public'
     preconditions:
       - sh: command -v lychee
         msg: "lychee is required. See https://lychee.cli.rs/guides/getting-started/"
     cmds:
       - >-
-        lychee --config docs/lychee.toml --root-dir "{{.ROOT_DIR}}/docs/public"
-        --remap '^{{.PREVIEW_ORIGIN}}/ {{.PUBLIC_URL}}/'
+        lychee --config docs/lychee.toml
+        --root-dir {{shellQuote (print .ROOT_DIR "/docs/public")}}
+        --remap {{shellQuote (print "^" .PREVIEW_ORIGIN "/ " .PUBLIC_URL "/")}}
         'docs/public/dev/**/*.html' 'docs/public/*.html'
 
   docs:preview:serve:
