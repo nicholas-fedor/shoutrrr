@@ -25,8 +25,7 @@ description: A notification library for gophers and their furry friends.
   {{< card link="installation/" title="Installation" icon="download" subtitle="Source, binaries, container images, and the GitHub Action" >}}
   {{< card link="usage/" title="Usage" icon="terminal" subtitle="The CLI, Docker, the GitHub Action, and the Go package" >}}
   {{< card link="services/" title="Services" icon="bell" subtitle="Every notification service and its URL format" >}}
-  {{< card link="guides/" title="Guides" icon="book-open" subtitle="Setting up Slack, Microsoft 365 email, and proxies" >}}
-  {{< card link="examples/" title="Examples" icon="sparkles" subtitle="Shoutrrr with other tools" >}}
+  {{< card link="guides/" title="Guides" icon="book-open" subtitle="Setting up Slack, Microsoft 365 email, proxies, and Home Assistant" >}}
   {{< card link="playground/" title="Playground" icon="play" subtitle="Build and test service URLs in the browser" >}}
 {{< /cards >}}
 

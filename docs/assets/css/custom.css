@@ -46,7 +46,8 @@
   text-underline-offset: 0.25em;
 }
 
-.hextra-nav-container .version-selector > button:hover {
+.hextra-nav-container .version-selector > button:hover,
+.hextra-nav-container .hextra-theme-toggle:hover {
   background-color: rgb(0 0 0 / 0.15);
 }
 
@@ -167,6 +168,46 @@
 .content li img {
   display: inline-block;
   margin-block: 0.625rem;
+}
+
+/*
+ * The site's footer row, from layouts/_partials/custom/footer.html. The
+ * copyright sits on the left and the project links on the right. On a narrow
+ * screen the two stack and center.
+ */
+.shoutrrr-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  padding-block: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.shoutrrr-footer p {
+  margin: 0;
+}
+
+.shoutrrr-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.shoutrrr-footer a:hover {
+  color: var(--shoutrrr-accent);
+}
+
+@media (max-width: 640px) {
+  .shoutrrr-footer {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .shoutrrr-footer nav {
+    justify-content: center;
+  }
 }
 
 /* The version selector's alias badges, such as "latest", beside a version's title. */

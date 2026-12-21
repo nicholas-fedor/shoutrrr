@@ -1,6 +1,10 @@
 ---
 title: "Home Assistant"
-weight: 1
+weight: 4
+# Older links to /examples/ lead to this page.
+aliases:
+  - /examples/
+  - /examples/home-assistant/
 ---
 
 ## Overview

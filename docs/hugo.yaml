@@ -59,22 +59,24 @@ menus:
     - name: Guides
       pageRef: /guides
       weight: 4
-    - name: Examples
-      pageRef: /examples
-      weight: 5
     - name: Playground
       pageRef: /playground
-      weight: 6
+      weight: 5
     - name: Used By
       pageRef: /used-by
-      weight: 7
+      weight: 6
     - name: Search
-      weight: 8
+      weight: 7
       params:
         type: search
+    # The light and dark theme toggle, shown in the header on every screen size.
+    - name: Theme
+      weight: 8
+      params:
+        type: theme-toggle
     - name: GitHub
       weight: 9
-      url: "https://github.com/nicholas-fedor/shoutrrr"
+      url: &repository "https://github.com/nicholas-fedor/shoutrrr"
       params:
         icon: github
 
@@ -119,9 +121,16 @@ params:
   # https://imfing.github.io/hextra/docs/guide/configuration/#external-link-decoration
   externalLinkDecoration: true
 
+  # The project's repository, which the footer links to. It is the GitHub
+  # entry of the main menu.
+  repository: *repository
+
+  # The site's own footer row (layouts/_partials/custom/footer.html) shows the
+  # copyright. The theme's copyright block and credit are off.
   # https://imfing.github.io/hextra/docs/guide/configuration/#footer
   footer:
-    displayCopyright: true
+    displayCopyright: false
+    displayPoweredBy: false
 
   # https://imfing.github.io/hextra/docs/guide/configuration/#logo-and-title
   navbar:
@@ -129,6 +138,11 @@ params:
       path: images/shoutrrr-180px.png
       width: 28
       height: 28
+
+  # The theme toggle sits in the header. This removes the copies at the bottom
+  # of the sidebar and in the footer.
+  theme:
+    displayToggle: false
 
   page:
     contextMenu:
