@@ -140,64 +140,11 @@ func TestConvertFormatTextToHTML(t *testing.T) {
 	}
 }
 
-// TestConvertFormatHTMLToMarkdown verifies that basic HTML tags convert to
-// their markdown forms.
-func TestConvertFormatHTMLToMarkdown(t *testing.T) {
-	t.Parallel()
-
-	// tests lists the inputs and the output each should convert to.
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{"strong", "<strong>bold</strong>", "**bold**"},
-		{"b tag", "<b>bold</b>", "**bold**"},
-		{"em tag", "<em>italic</em>", "_italic_"},
-		{"i tag", "<i>italic</i>", "_italic_"},
-		{"h1 and h2", "<h1>A</h1><h2>B</h2>", "# A\n## B"},
-		{"h3 through h6", "<h3>A</h3><h4>B</h4><h5>C</h5><h6>D</h6>", "### A\n#### B\n##### C\n###### D"},
-		{"paragraphs", "<p>A</p><p>B</p>", "A\n\nB"},
-		{"line break", "<br>", ""},
-		{"self-closing br", "<br/>", ""},
-		{"nested emphasis", "<p><strong>bold</strong> and <em>italic</em></p>", "**bold** and _italic_"},
-		{"empty strong", "<strong></strong>", "****"},
-		{"empty em", "<em></em>", "__"},
-		{"unknown tags ignored", "<div>text</div>", "text"},
-		{"self-closing img", "<img src=\"test.png\" alt=\"alt text\"/>", ""},
-		{"unicode content", "<p>你好</p>", "你好"},
-		{"empty string", "", ""},
-		{"mixed headings and paragraphs", "<h1>Title</h1><p>Body</p>", "# Title\nBody"},
-		{"multiple list items", "<ul><li>A</li><li>B</li></ul>", "AB"},
-		{"horizontal rule", "<hr>", ""},
-		{"comment", "<!-- comment -->", ""},
-		{"heading with nested bold", "<h1><strong>Title</strong></h1>", "# **Title**"},
-		{"paragraph with nested italic", "<p>text <em>italic</em> text</p>", "text _italic_ text"},
-		{"anchor link", `<a href="http://example.com">link</a>`, "[link](http://example.com)"},
-		{"anchor single quotes", `<a href='http://example.com'>link</a>`, "[link](http://example.com)"},
-		{"html entities decoded", "&lt;script&gt;", "<script>"},
-		{"anchor with nested bold", `<a href="http://example.com"><strong>bold</strong> link</a>`, "[**bold** link](http://example.com)"},
-		{"anchor without href", "<a>link</a>", "[link]"},
-		{"anchor preserves href case", `<a href="http://example.com/Path?Token=Abc">link</a>`, "[link](http://example.com/Path?Token=Abc)"},
-		{"mixed entities and tags", "<p>a&amp;b</p>", "a&b"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := ConvertFormat(tt.input, "html", "markdown")
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, got)
-		})
-	}
-}
-
-// TestConvertFormatRoundTrip verifies the markdown that a conversion to HTML
+// TestConvertFormatRoundTrip verifies the Markdown that a conversion to HTML
 // and back produces.
 //
-// Italic text comes back with underscores, and escaped delimiters come back as
-// literal characters.
+// Escaped characters stay escaped, so the Markdown reads as it did. Emphasis
+// comes back marked with asterisks.
 func TestConvertFormatRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -207,13 +154,15 @@ func TestConvertFormatRoundTrip(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"escaped asterisk", "\\*x\\*", "*x*"},
-		{"simple italic star", "*x*", "_x_"},
-		{"escaped underscore", "\\_x\\_", "_x_"},
-		{"simple italic underscore", "_x_", "_x_"},
-		{"bold roundtrip", "**bold**", "**bold**"},
-		{"nested emphasis", "***bold and italic***", "_**bold and italic**_"},
-		{"escaped in heading", "# \\*Title\\*", "# *Title*"},
+		{"escaped asterisks", "\\*x\\*", "\\*x\\*"},
+		{"emphasis with asterisks", "*x*", "*x*"},
+		{"escaped underscores", "\\_x\\_", "\\_x\\_"},
+		{"emphasis with underscores", "_x_", "*x*"},
+		{"strong", "**bold**", "**bold**"},
+		{"strong emphasis", "***bold and italic***", "***bold and italic***"},
+		{"escaped text in a heading", "# \\*Title\\*", "# \\*Title\\*"},
+		{"list and link", "- [a](https://example.com)\n- `b`", "- [a](https://example.com)\n- `b`"},
+		{"quote with a code block", "> ```\n> x\n> ```", "> ```\n> x\n> ```"},
 	}
 
 	for _, tt := range tests {

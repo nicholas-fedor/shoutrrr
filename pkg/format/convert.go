@@ -4,18 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"regexp"
 	"strings"
 )
 
-// The pattern for the HTML to Markdown conversion, and the conversion error.
-var (
-	// htmlTagRegex matches an HTML tag.
-	htmlTagRegex = regexp.MustCompile(`<[^>]+>`)
-	// ErrUnsupportedFormat indicates a conversion between formats that
-	// [ConvertFormat] does not support.
-	ErrUnsupportedFormat = errors.New("unsupported format conversion")
-)
+// ErrUnsupportedFormat indicates a conversion between formats that
+// [ConvertFormat] does not support.
+var ErrUnsupportedFormat = errors.New("unsupported format conversion")
 
 // ConvertFormat converts a message body from one format to another.
 //
@@ -26,7 +20,7 @@ var (
 //   - text → markdown: escapes special characters for safe markdown inclusion
 //   - text → html: escapes HTML entities
 //   - markdown → html: renders the Markdown to HTML
-//   - html → markdown: converts basic HTML to markdown
+//   - html → markdown: converts the HTML to CommonMark, with its text escaped
 //   - any → same format: returns body unchanged
 //
 // Markdown renders to HTML as CommonMark specifies, except in three ways. A
@@ -44,6 +38,18 @@ var (
 // quote start with "> ". The text of a pre element keeps its layout. Content
 // that never displays is left out, such as scripts, styles, templates, the
 // title, and comments.
+//
+// HTML converts to Markdown by the same layout rules, written in CommonMark.
+// Strong and emphasized text keep their marks. Code keeps its backticks. A pre
+// element becomes a fenced code block. A heading starts with a number sign for
+// each level. Code and pre elements keep only the text of the elements inside
+// them. A link becomes a Markdown link. An image becomes an image link.
+// One whose target a link may not use, such as a script, keeps only its text.
+// A link ends with its line. The later lines of a list item are indented to
+// stay inside it. Text is escaped where Markdown would read it as syntax.
+// CommonMark reads no mark that stands between a letter and punctuation. Such
+// a mark shows as written. Table cells are separated by tabs, because
+// CommonMark has no tables.
 //
 // Parameters:
 //   - body: the message body to convert.
@@ -84,89 +90,6 @@ func ConvertFormat(body, from, targetFormat string) (string, error) {
 	}
 
 	return "", fmt.Errorf("%w: %s → %s", ErrUnsupportedFormat, from, targetFormat)
-}
-
-// htmlToMarkdown converts basic HTML to markdown.
-//
-// Parameters:
-//   - body: the HTML text.
-//
-// Returns:
-//   - string: the markdown text.
-func htmlToMarkdown(body string) string {
-	var lastHref string
-
-	text := htmlTagRegex.ReplaceAllStringFunc(body, func(tag string) string {
-		lower := strings.ToLower(tag)
-		switch {
-		case strings.HasPrefix(lower, "<br"):
-			return "\n"
-		case lower == "</strong>", lower == "</b>":
-			return "**"
-		case lower == "</em>", lower == "</i>":
-			return "_"
-		case strings.HasPrefix(lower, "<h1"):
-			return "# "
-		case strings.HasPrefix(lower, "<h2"):
-			return "## "
-		case strings.HasPrefix(lower, "<h3"):
-			return "### "
-		case strings.HasPrefix(lower, "<h4"):
-			return "#### "
-		case strings.HasPrefix(lower, "<h5"):
-			return "##### "
-		case strings.HasPrefix(lower, "<h6"):
-			return "###### "
-		case strings.HasPrefix(lower, "<a") && (len(lower) > 2 && (lower[2] == ' ' || lower[2] == '>')):
-			if idx := strings.Index(lower, `href="`); idx != -1 {
-				start := idx + len(`href="`)
-
-				end := strings.Index(lower[start:], `"`)
-				if end != -1 {
-					lastHref = tag[start : start+end]
-				}
-			} else if idx := strings.Index(lower, `href='`); idx != -1 {
-				start := idx + len(`href='`)
-
-				end := strings.Index(lower[start:], `'`)
-				if end != -1 {
-					lastHref = tag[start : start+end]
-				}
-			}
-
-			return "["
-		case lower == "</a>":
-			href := lastHref
-			lastHref = ""
-
-			if href != "" {
-				return "](" + href + ")"
-			}
-
-			return "]"
-		case strings.HasPrefix(lower, "<strong") && (len(lower) > 7 && (lower[7] == '>' || lower[7] == ' ')),
-			strings.HasPrefix(lower, "<b") && (len(lower) > 2 && (lower[2] == '>' || lower[2] == ' ')):
-			return "**"
-		case strings.HasPrefix(lower, "<em") && (len(lower) > 3 && (lower[3] == '>' || lower[3] == ' ')),
-			strings.HasPrefix(lower, "<i") && (len(lower) > 2 && (lower[2] == '>' || lower[2] == ' ')):
-			return "_"
-		case lower == "</p>":
-			return "\n\n"
-		case strings.HasPrefix(lower, "</h1"), strings.HasPrefix(lower, "</h2"),
-			strings.HasPrefix(lower, "</h3"), strings.HasPrefix(lower, "</h4"),
-			strings.HasPrefix(lower, "</h5"), strings.HasPrefix(lower, "</h6"):
-			return "\n"
-		case strings.HasPrefix(lower, "</"), strings.HasPrefix(lower, "<!"):
-			return ""
-		default:
-			return ""
-		}
-	})
-
-	text = strings.TrimSpace(text)
-	text = html.UnescapeString(text)
-
-	return text
 }
 
 // textToMarkdown escapes special characters in the body for safe markdown inclusion.

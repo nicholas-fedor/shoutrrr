@@ -13,12 +13,12 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// markdownBody is a named Markdown message for the benchmarks.
-type markdownBody struct {
+// benchBody is a named message for the conversion benchmarks.
+type benchBody struct {
 	// name names the case.
 	name string
-	// markdown is the message.
-	markdown string
+	// body is the message.
+	body string
 }
 
 // benchConfigURL is an ntfy URL that sets keys of each kind the formatter
@@ -31,15 +31,35 @@ const benchConfigURL = "ntfy://user:pass@ntfy.example.com/alerts?title=Backup&pr
 	"&tags=warning,skull&markdown=yes&cache=no&click=https://example.com" +
 	"&actions=view,Open,https://example.com;http,Ping,https://example.com/ping"
 
+// htmlBodies lists the HTML messages the HTML benchmarks convert. The cases
+// are a message without tags, a short notification, and a longer body of the
+// kind a feed summary holds, with a heading, paragraphs, a list, a table, and
+// code.
+var htmlBodies = []benchBody{
+	{name: "text", body: "Updated nginx to 1.27 &amp; restarted it."},
+	{name: "notification", body: `<p>Updated <b>nginx</b> to <a href="https://example.com/r/1.27">1.27</a>.</p>`},
+	{
+		name: "report",
+		body: strings.Repeat(
+			`<h2>Backup &amp; restore</h2>`+
+				`<p>The nightly run <b>finished</b> with <a href="https://example.com/runs/42">2 warnings</a>.</p>`+
+				`<ul><li>db-primary: 14 GB</li><li>db-replica: skipped</li></ul>`+
+				`<table><tr><th>Host</th><th>Time</th></tr><tr><td>db-primary</td><td>12 m</td></tr></table>`+
+				"<pre><code>restic snapshots\n  --latest 1\n</code></pre>",
+			8,
+		),
+	},
+}
+
 // markdownBodies lists the Markdown messages the Markdown benchmarks convert. The
 // cases are a message without formatting, a short notification, and a longer
 // body with headings, paragraphs, a list, and code.
-var markdownBodies = []markdownBody{
-	{name: "text", markdown: "Updated nginx to 1.27 and restarted it."},
-	{name: "notification", markdown: "Updated **nginx** to [1.27](https://example.com/r/1.27)."},
+var markdownBodies = []benchBody{
+	{name: "text", body: "Updated nginx to 1.27 and restarted it."},
+	{name: "notification", body: "Updated **nginx** to [1.27](https://example.com/r/1.27)."},
 	{
 		name: "report",
-		markdown: strings.Repeat(
+		body: strings.Repeat(
 			"## Backup & restore\n\n"+
 				"The nightly run **finished** with [2 warnings](https://example.com/runs/42).\n\n"+
 				"- db-primary: 14 GB\n- db-replica: skipped\n\n"+
@@ -403,36 +423,33 @@ func BenchmarkCheckEnumValue(b *testing.B) {
 // BenchmarkHTMLToText measures converting HTML to plain text.
 //
 // A service that sends HTML converts each message once, for the plain text
-// that goes with it. The cases are a message without tags, a short
-// notification, and a longer body of the kind a feed summary holds.
+// that goes with it. The cases are the messages in htmlBodies.
 func BenchmarkHTMLToText(b *testing.B) {
-	// report is a body with a heading, paragraphs, a list, a table, and code.
-	report := strings.Repeat(
-		`<h2>Backup &amp; restore</h2>`+
-			`<p>The nightly run <b>finished</b> with <a href="https://example.com/runs/42">2 warnings</a>.</p>`+
-			`<ul><li>db-primary: 14 GB</li><li>db-replica: skipped</li></ul>`+
-			`<table><tr><th>Host</th><th>Time</th></tr><tr><td>db-primary</td><td>12 m</td></tr></table>`+
-			"<pre><code>restic snapshots\n  --latest 1\n</code></pre>",
-		8,
-	)
-
-	// bodies lists the HTML of each case.
-	bodies := []struct {
-		name string
-		html string
-	}{
-		{name: "text", html: "Updated nginx to 1.27 &amp; restarted it."},
-		{name: "notification", html: `<p>Updated <b>nginx</b> to <a href="https://example.com/r/1.27">1.27</a>.</p>`},
-		{name: "report", html: report},
-	}
-
-	for _, body := range bodies {
+	for _, body := range htmlBodies {
 		b.Run(body.name, func(b *testing.B) {
 			b.ReportAllocs()
-			b.SetBytes(int64(len(body.html)))
+			b.SetBytes(int64(len(body.body)))
 
 			for b.Loop() {
-				_, _ = format.ConvertFormat(body.html, "html", "text")
+				_, _ = format.ConvertFormat(body.body, "html", "text")
+			}
+		})
+	}
+}
+
+// BenchmarkHTMLToMarkdown measures converting HTML to Markdown.
+//
+// A program that relays HTML to a service that takes Markdown converts each
+// message once. The cases are the messages in htmlBodies, which
+// [BenchmarkHTMLToText] converts too.
+func BenchmarkHTMLToMarkdown(b *testing.B) {
+	for _, body := range htmlBodies {
+		b.Run(body.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(body.body)))
+
+			for b.Loop() {
+				_, _ = format.ConvertFormat(body.body, "html", "markdown")
 			}
 		})
 	}
@@ -445,15 +462,15 @@ func BenchmarkHTMLToText(b *testing.B) {
 // unclosed links, which takes time that grows with the square of its length in
 // parsers that rescan them.
 func BenchmarkMarkdownToHTML(b *testing.B) {
-	bodies := slices.Concat(markdownBodies, []markdownBody{{name: "unclosed links", markdown: strings.Repeat("[a](", 16<<10)}})
+	bodies := slices.Concat(markdownBodies, []benchBody{{name: "unclosed links", body: strings.Repeat("[a](", 16<<10)}})
 
 	for _, body := range bodies {
 		b.Run(body.name, func(b *testing.B) {
 			b.ReportAllocs()
-			b.SetBytes(int64(len(body.markdown)))
+			b.SetBytes(int64(len(body.body)))
 
 			for b.Loop() {
-				_, _ = format.ConvertFormat(body.markdown, "markdown", "html")
+				_, _ = format.ConvertFormat(body.body, "markdown", "html")
 			}
 		})
 	}
@@ -468,10 +485,10 @@ func BenchmarkMarkdownToText(b *testing.B) {
 	for _, body := range markdownBodies {
 		b.Run(body.name, func(b *testing.B) {
 			b.ReportAllocs()
-			b.SetBytes(int64(len(body.markdown)))
+			b.SetBytes(int64(len(body.body)))
 
 			for b.Loop() {
-				_, _ = format.ConvertFormat(body.markdown, "markdown", "text")
+				_, _ = format.ConvertFormat(body.body, "markdown", "text")
 			}
 		})
 	}
