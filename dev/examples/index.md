@@ -1,4 +1,0 @@
-# Examples
-
-{{< section-cards >}}
-

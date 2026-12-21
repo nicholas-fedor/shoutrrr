@@ -3,7 +3,7 @@
 The Generic service can be used for any target that is not explicitly supported by Shoutrrr, as long as it supports receiving the message via a POST request.
 Usually, this requires customization on the receiving end to interpret the payload that it receives, and might not be a viable approach.
 
-Common examples for use with service providers can be found under [examples](../../../examples/home-assistant/).
+The [Home Assistant guide](../../../guides/home-assistant/#webhook-trigger) shows the Generic service sending to a Home Assistant webhook.
 
 ## Custom headers
 
