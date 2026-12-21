@@ -1,6 +1,8 @@
 ---
 title: "Used By"
 weight: 8
+sidebar:
+  hide: true
 ---
 
 | Project | Description |
