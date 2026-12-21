@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update module github.com/yuin/goldmark/v2 to v2.2.1 by @renovate[bot] in [#2601](https://github.com/nicholas-fedor/shoutrrr/pull/2601)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1220.165918 by @renovate[bot] in [#2595](https://github.com/nicholas-fedor/shoutrrr/pull/2595)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1220.24258 by @renovate[bot] in [#2583](https://github.com/nicholas-fedor/shoutrrr/pull/2583)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1219.222955 by @renovate[bot] in [#2578](https://github.com/nicholas-fedor/shoutrrr/pull/2578)
