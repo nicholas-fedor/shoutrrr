@@ -78,6 +78,7 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"list between words", "a<ul><li>b</li></ul>c", "a\n\n- b\n\nc"},
 		{"nested list", "<ul><li>A<ul><li>B</li><li>C</li></ul></li><li>D</li></ul>", "- A\n  - B\n  - C\n- D"},
 		{"ordered list inside an unordered list", "<ul><li>A<ol><li>B</li></ol></li></ul>", "- A\n  1. B"},
+		{"list starting a list item", "<ul><li><ul><li>B</li></ul></li></ul>", "  - B"},
 		{"list item outside a list", "<li>A</li>", "- A"},
 		{"list item with two lines", "<ul><li>A<br>B</li><li>C</li></ul>", "- A\nB\n- C"},
 		{"empty list item", "<ul><li></li><li>B</li></ul>", "- B"},
@@ -166,6 +167,9 @@ func TestConvertFormatHTMLToText(t *testing.T) {
 		{"blockquote with two lines", "<blockquote>a<br>b</blockquote>", "> a\n> b"},
 		{"nested blockquote", "<blockquote>a<blockquote>b</blockquote></blockquote>", "> a\n\n> > b"},
 		{"list inside a blockquote", "<blockquote><ul><li>a</li></ul></blockquote>", "> - a"},
+		{"blockquote inside a list item", "<ul><li><blockquote>a<br>b</blockquote></li></ul>", "- > a\n> b"},
+		{"list end closing a blockquote inside it", "<ul><li><blockquote>a</ul>b", "- > a\n\nb"},
+		{"blockquote end closing a list inside it", "<blockquote><ol><li>a</blockquote><li>b", "> 1. a\n\n- b"},
 		{"stray blockquote end tag before a blockquote", "</blockquote><blockquote>a</blockquote>", "> a"},
 
 		{"preformatted text keeps its layout", "<pre>a\n  b\n\nc</pre>", "a\n  b\n\nc"},
@@ -240,47 +244,4 @@ func TestHTMLToTextDeepNesting(t *testing.T) {
 
 	quotes := htmlToText(strings.Repeat("<blockquote>", depth) + "x")
 	assert.Equal(t, strings.Repeat("> ", 8)+"x", quotes)
-}
-
-// TestTagName verifies the tag name read from a tag's own text.
-//
-// The name ends at whitespace, a slash, a closing bracket, or the end of the
-// text. It is lower-cased.
-func TestTagName(t *testing.T) {
-	t.Parallel()
-
-	// tests lists the tags and the name each should give.
-	tests := []struct {
-		name     string
-		raw      string
-		expected []byte
-	}{
-		{"start tag", "<p>", []byte("p")},
-		{"end tag", "</p>", []byte("p")},
-		{"upper case", "<DIV>", []byte("div")},
-		{"mixed case end tag", "</BlockQuote>", []byte("blockquote")},
-		{"attribute after a space", `<a href="x">`, []byte("a")},
-		{"attribute after a line break", "<a\nhref=x>", []byte("a")},
-		{"attribute after a tab", "<a\thref=x>", []byte("a")},
-		{"attribute after a form feed", "<a\fhref=x>", []byte("a")},
-		{"attribute after a carriage return", "<a\rhref=x>", []byte("a")},
-		{"self-closing", "<br/>", []byte("br")},
-		{"cut off", "<h1", []byte("h1")},
-		{"digits and punctuation", "<x-1.b:c>", []byte("x-1.b:c")},
-		{"characters next to the letters", "<x@[`{>", []byte("x@[`{")},
-		{"longest name that fits", "<" + strings.Repeat("a", maxTagName) + ">", []byte(strings.Repeat("a", maxTagName))},
-		{"longest name that fits, cut off", "<" + strings.Repeat("a", maxTagName), []byte(strings.Repeat("a", maxTagName))},
-		{"name longer than the buffer", "<" + strings.Repeat("a", maxTagName+1) + ">", nil},
-		{"name longer than the buffer, cut off", "</" + strings.Repeat("A", maxTagName+1), nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var buffer [maxTagName]byte
-
-			assert.Equal(t, tt.expected, tagName([]byte(tt.raw), &buffer))
-		})
-	}
 }

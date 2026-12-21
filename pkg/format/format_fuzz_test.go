@@ -288,6 +288,82 @@ func FuzzHTMLToText(f *testing.F) {
 	})
 }
 
+// FuzzHTMLToMarkdown checks the Markdown that any input converts to as HTML.
+//
+// The Markdown never starts or ends with a line break. Its length stays in
+// proportion to the input, however deep the input nests lists, quotes, or
+// marks. Valid UTF-8 stays valid. Text without a tag converts as it does
+// through the tokenizer. Text that is escaped as HTML, alone or inside one
+// element of each kind, renders from the Markdown to HTML with the same text
+// as the input has. That checks that no character of the text is read as
+// syntax or lost, and that each element keeps what it shows.
+//
+// The seed corpus covers each element the converter gives a rule to,
+// characters that Markdown reads as syntax, tags without their end tags, deep
+// nesting, and broken markup.
+func FuzzHTMLToMarkdown(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"plain text",
+		"2 * 3 * 4 my_container_name a\\b [x] `y` <z> &amp;copy;",
+		"# a\n1. b\n- c\n> d\n===\n~~~ e!",
+		"<p>One</p><p>Two</p><br><br>",
+		"<b>a</b><b>b</b><i>c<b>d</i>e</b>",
+		"<code>a``b</code><pre>```\nx</pre>",
+		`<a href="https://example.com/a b(c)&amp;copy">x</a><a href="javascript:x">y</a><a href="#top"></a>`,
+		`<img src="x.png" alt="a]b"><img src="data:x" alt="c">`,
+		"<ul><li>A<ol start=\"5\"><li>B</ol><li>C</ul>",
+		`<ol start="9223372036854775807"><li>a<li>b</ol>`,
+		"<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>",
+		"<ul><li><blockquote><pre>a\n\nb</pre></blockquote></li></ul>",
+		"<h2>a #</h2><table><tr><td></td><td><h1>2</h1></td></tr></table>",
+		"</a></b></code></li></ul></pre></blockquote></h1>",
+		strings.Repeat("<ul><li>x", 40),
+		strings.Repeat("<blockquote>", 40) + "x<br>y",
+		strings.Repeat("<ol start=\"999999999\"><li>", 10) + strings.Repeat("<br>x", 40),
+		"<a href=\"" + strings.Repeat("x", 100) + "\">" + strings.Repeat("a<br>", 40),
+		"<p title=\"a > b\">&amp;&#x41;&bogus;&",
+		"<",
+		"\x00",
+	} {
+		f.Add(seed)
+	}
+
+	// wrappers lists the elements that escaped text is checked inside.
+	wrappers := []string{
+		"%s", "<p>%s</p>", "<b>%s</b>", "<i>%s</i>", "<code>%s</code>", "<pre>%s</pre>", "<h2>%s</h2>",
+		"<ul><li>%s</li></ul>", "<ol><li>%s</li></ol>", "<blockquote>%s</blockquote>",
+		`<a href="https://example.com/">%s</a>`,
+	}
+
+	f.Fuzz(func(t *testing.T, input string) {
+		markdown := htmlToMarkdown(input)
+
+		assert.False(t, strings.HasPrefix(markdown, "\n"), "the Markdown starts with a line break")
+		assert.False(t, strings.HasSuffix(markdown, "\n"), "the Markdown ends with a line break")
+		assert.LessOrEqual(t, len(markdown), 64*len(input)+64, "the Markdown outgrows its input")
+
+		if !strings.Contains(input, "<") {
+			assert.Equal(t, htmlToMarkdown(input+"<!---->"), markdown, "text without a tag converts differently")
+		}
+
+		// CommonMark replaces a null character, so text with one cannot read
+		// back as written.
+		if !utf8.ValidString(input) || strings.ContainsRune(input, 0) {
+			return
+		}
+
+		assert.True(t, utf8.ValidString(markdown), "valid UTF-8 became invalid")
+
+		escaped := html.EscapeString(input)
+
+		for _, wrapper := range wrappers {
+			body := strings.Replace(wrapper, "%s", escaped, 1)
+			assert.Equal(t, htmlToText(body), htmlToText(markdownToHTML(htmlToMarkdown(body))), "inside %s", wrapper)
+		}
+	})
+}
+
 // FuzzMarkdownToText checks that text on one line, with each ASCII punctuation
 // character escaped by a backslash as CommonMark allows for every one of them,
 // converts from Markdown back to itself with its whitespace collapsed. That
