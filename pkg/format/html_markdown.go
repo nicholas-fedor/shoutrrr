@@ -148,6 +148,15 @@ func (w *markdownWriter) beginContent() {
 			(top < 0 || w.containers[top].kind == quoteContainer || w.containers[top].started) {
 			w.breaks = blankLine
 		}
+
+		// In CommonMark, a list item numbered other than 1 cannot interrupt a
+		// paragraph. Directly after a paragraph in the same container, it
+		// would read as more of the paragraph's text. A blank line ends the
+		// paragraph first.
+		if next := w.lineDepth; w.breaks == lineBreak && next == w.textDepth && next < len(w.containers) &&
+			w.containers[next].kind == numberItem && w.containers[next].number != 1 {
+			w.breaks = blankLine
+		}
 	}
 
 	w.writeTail()
@@ -357,7 +366,10 @@ func (w *markdownWriter) endTag(name []byte) {
 		w.heading = 0
 	}
 
-	if (string(name) == "ul" || string(name) == "ol") && len(w.lists) > 0 {
+	// A following list must stay apart from the last list that the Markdown
+	// shows. A list that wrote nothing shows nothing, so it is not recorded.
+	if (string(name) == "ul" || string(name) == "ol") && len(w.lists) > 0 &&
+		w.out.Len() > w.lists[len(w.lists)-1].offset {
 		w.endedList = w.lists[len(w.lists)-1]
 		w.listEnded = true
 	}
@@ -925,9 +937,9 @@ func (w *markdownWriter) writeTail() {
 // writeText writes text that holds no line break, after what is due before
 // it.
 //
-// Inside strong or emphasis elements, whitespace beyond ASCII at the start of
-// the text goes before the openings of the open marks, and at its end after their
-// closings, so the marks hold the text between.
+// Inside strong or emphasis elements, whitespace beyond ASCII at either end of
+// the text stays outside the marks. At the start it goes before their
+// openings. At the end it goes after their closings.
 //
 // Parameters:
 //   - run: the text.
@@ -969,6 +981,30 @@ func (w *markdownWriter) writeText(run []byte) {
 	w.tail = append(w.tail, body[len(trimmed):]...)
 }
 
+// hasScheme reports whether a link's target starts with a URL scheme.
+//
+// Parameters:
+//   - target: the target.
+//
+// Returns:
+//   - bool: true for a target that starts with a letter, then any letters,
+//     digits, plus signs, hyphens, or periods, then a colon (RFC 3986,
+//     section 3.1).
+func hasScheme(target []byte) bool {
+	for index, char := range target {
+		switch {
+		case char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z':
+		case index > 0 && (char >= '0' && char <= '9' || char == '+' || char == '-' || char == '.'):
+		case index > 0 && char == ':':
+			return true
+		default:
+			return false
+		}
+	}
+
+	return false
+}
+
 // headingLevel returns the level of a heading element.
 //
 // Parameters:
@@ -1002,7 +1038,7 @@ func htmlToMarkdown(body string) string {
 		code:         nil,
 		pre:          nil,
 		tail:         nil,
-		endedList:    htmlList{next: 0, depth: 0, items: 0, ordered: false, alternate: false},
+		endedList:    htmlList{next: 0, depth: 0, items: 0, offset: 0, ordered: false, alternate: false},
 		codeDepth:    0,
 		preformatted: 0,
 		heading:      0,
@@ -1116,19 +1152,23 @@ func longestRun(text []byte, char byte) int {
 	return longest
 }
 
-// usableTarget returns a link's target as [appendLinkTarget] reads it, if a
+// usableTarget returns a link's target as the text conversion reads it, if a
 // link may use it.
+//
+// A target without a scheme is relative. It is left out because the
+// Markdown carries no address to resolve it against.
 //
 // Parameters:
 //   - buffer: the memory to reuse.
 //   - href: the value of the link's href or the image's src attribute.
 //
 // Returns:
-//   - []byte: the target, or empty for a target inside the page, an empty
-//     one, or one that goldmark counts as dangerous, such as a script.
+//   - []byte: the target, or empty for a relative target, such as one inside
+//     the page, or for one that goldmark counts as dangerous, such as a
+//     script.
 func usableTarget(buffer, href []byte) []byte {
 	target := appendLinkTarget(buffer[:0], href)
-	if html.IsDangerousURL(util.BytesToReadOnlyString(target)) {
+	if !hasScheme(target) || html.IsDangerousURL(util.BytesToReadOnlyString(target)) {
 		return target[:0]
 	}
 

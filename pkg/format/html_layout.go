@@ -39,6 +39,8 @@ type htmlList struct {
 	depth int
 	// items is the number of list items that were open when the list opened.
 	items int
+	// offset is the length of the document when the list opened.
+	offset int
 	// ordered reports whether the items are numbered.
 	ordered bool
 	// alternate reports whether the items take the alternate marker.
@@ -390,12 +392,13 @@ func (l *lineLayout) openItem() *container {
 // openList starts a list inside the open containers.
 //
 // Parameters:
-//   - list: the list, whose depth and items this sets.
+//   - list: the list, whose depth, items, and offset this sets.
 func (l *lineLayout) openList(list htmlList) {
 	l.listBreak()
 
 	list.depth = len(l.containers)
 	list.items = l.items
+	list.offset = l.out.Len()
 	l.lists = append(l.lists, list)
 }
 
@@ -424,12 +427,13 @@ func (l *lineLayout) startElement(reader *htmlReader, name []byte, breaks int) {
 	case blockquoteElement:
 		l.openQuote()
 	case "ul":
-		l.openList(htmlList{next: 0, depth: 0, items: 0, ordered: false, alternate: false})
+		l.openList(htmlList{next: 0, depth: 0, items: 0, offset: 0, ordered: false, alternate: false})
 	case "ol":
 		l.openList(htmlList{
 			next:      listStart(reader.attribute("start")),
 			depth:     0,
 			items:     0,
+			offset:    0,
 			ordered:   true,
 			alternate: false,
 		})
@@ -467,19 +471,22 @@ func (l *lineLayout) truncate(depth int) {
 // writeBlankLines writes the line breaks that leave blank lines before the
 // next line.
 //
-// A blank line inside a block quote keeps its quote marks, with the indents
-// of the list items around them, so the quote goes on past it. It ends with
-// its last quote mark. One line break stays due.
+// A blank line inside a block quote keeps the quote's marks, with the
+// indents of the list items around them, so the quote goes on past it. It
+// ends with its last quote mark. A quote that opens after the blank line
+// first shows on the next line. That keeps it apart from a quote that closed
+// before the blank line. One line break stays due.
 func (l *lineLayout) writeBlankLines() {
 	if l.breaks <= lineBreak || l.out.Len() == 0 {
 		return
 	}
 
 	// last is the number of containers up to the innermost quote that a
-	// blank line shows.
+	// blank line shows. A blank line shows only the containers that the line
+	// before it showed and that are still open.
 	last := 0
 
-	for index, open := range l.containers[:min(len(l.containers), maxPrefixDepth)] {
+	for index, open := range l.containers[:min(len(l.containers), l.lineDepth, maxPrefixDepth)] {
 		if open.kind != quoteContainer && !open.started {
 			break
 		}

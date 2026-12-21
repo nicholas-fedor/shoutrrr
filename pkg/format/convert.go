@@ -11,45 +11,26 @@ import (
 // [ConvertFormat] does not support.
 var ErrUnsupportedFormat = errors.New("unsupported format conversion")
 
-// ConvertFormat converts a message body from one format to another.
+// ConvertFormat converts a message body between the "text", "markdown", and
+// "html" formats.
 //
-// The formats are "text", "markdown", and "html". Each conversion works as
-// follows.
-//   - markdown → text: renders the Markdown to HTML and returns its text
-//   - html → text: returns the text as the HTML displays
-//   - text → markdown: escapes special characters for safe markdown inclusion
-//   - text → html: escapes HTML entities
-//   - markdown → html: renders the Markdown to HTML
-//   - html → markdown: converts the HTML to CommonMark, with its text escaped
-//   - any → same format: returns body unchanged
-//
-// Markdown renders to HTML as CommonMark specifies, except in three ways. A
-// single line break becomes a <br> tag, as notification text expects. HTML
-// written in the Markdown is shown as text. A link or image whose target uses
-// the javascript, vbscript, file, or data scheme keeps an empty target. A
-// data target that starts data:image/png;, gif;, jpeg;, or webp; is kept.
-//
-// HTML converts to text by the following rules. Whitespace collapses. A
-// paragraph, heading, list, or table starts on a line of its own. A list item
-// starts with a dash, or with its number in an ordered list. The numbers count
-// up from the list's start attribute. A link is followed by its target in
-// parentheses, unless its text already shows the target. An image is replaced
-// by its alt text. Table cells are separated by tabs. The lines of a block
-// quote start with "> ". The text of a pre element keeps its layout. Content
-// that never displays is left out, such as scripts, styles, templates, the
-// title, and comments.
-//
-// HTML converts to Markdown by the same layout rules, written in CommonMark.
-// Strong and emphasized text keep their marks. Code keeps its backticks. A pre
-// element becomes a fenced code block. A heading starts with a number sign for
-// each level. Code and pre elements keep only the text of the elements inside
-// them. A link becomes a Markdown link. An image becomes an image link.
-// One whose target a link may not use, such as a script, keeps only its text.
-// A link ends with its line. The later lines of a list item are indented to
-// stay inside it. Text is escaped where Markdown would read it as syntax.
-// CommonMark reads no mark that stands between a letter and punctuation. Such
-// a mark shows as written. Table cells are separated by tabs, because
-// CommonMark has no tables.
+// A body is returned unchanged when both formats are the same. The other
+// conversions work as follows.
+//   - text → markdown escapes underscores, asterisks, backticks, and opening
+//     brackets.
+//   - text → html escapes the characters that HTML reads as markup.
+//   - markdown → html renders CommonMark. A single line break becomes a <br>
+//     tag. HTML written in the Markdown shows as text. A link or image loses
+//     a javascript, vbscript, file, or data target, apart from a PNG, GIF,
+//     JPEG, or WebP data image.
+//   - markdown → text renders the Markdown to HTML, then converts that HTML
+//     to text.
+//   - html → text keeps the lines that the HTML displays. Content that never
+//     displays, such as a script, is left out. A link is followed by its
+//     target unless its text shows it. An image gives its alt text.
+//   - html → markdown writes CommonMark with the same lines. Text that
+//     Markdown would read as syntax is escaped. A link or image whose target
+//     is relative or a script keeps only its text or alt text.
 //
 // Parameters:
 //   - body: the message body to convert.

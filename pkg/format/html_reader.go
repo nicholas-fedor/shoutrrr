@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/yuin/goldmark/v2/util"
 
@@ -290,12 +289,7 @@ func isHiddenText(name []byte) bool {
 // Returns:
 //   - bool: true for a space, tab, line feed, form feed, or carriage return.
 func isSpace(char byte) bool {
-	switch char {
-	case ' ', '\t', '\n', '\f', '\r':
-		return true
-	default:
-		return false
-	}
+	return isSpaceRune(rune(char))
 }
 
 // isSpaceRune reports whether HTML counts a character as whitespace.
@@ -306,7 +300,12 @@ func isSpace(char byte) bool {
 // Returns:
 //   - bool: true for a space, tab, line feed, form feed, or carriage return.
 func isSpaceRune(char rune) bool {
-	return char < utf8.RuneSelf && isSpace(byte(char)) //nolint:gosec // The character is ASCII, checked before the conversion.
+	switch char {
+	case ' ', '\t', '\n', '\f', '\r':
+		return true
+	default:
+		return false
+	}
 }
 
 // isURLTrim reports whether a character is trimmed from the ends of a link's

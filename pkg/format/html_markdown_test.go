@@ -60,7 +60,7 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 		{"code holding a run of backticks", "<code>``x</code>", "``` ``x ```"},
 		{"code collapses whitespace", "<code> a \n b </code>c", "`a b` c"},
 		{"code holding formatted text", "<code><b>x</b> <a href=\"https://example.com\">y</a></code>", "`x y`"},
-		{"code holding an image", `<code>a<img src="x.png" alt="b"></code>`, "`ab`"},
+		{"code holding an image", `<code>a<img src="https://example.com/a.png" alt="b"></code>`, "`ab`"},
 		{"code across a line break", "<code>a<br>b</code>", "`a`\n`b`"},
 		{"empty code", "a<code></code>b", "ab"},
 		{"adjacent code elements join", "<code>a</code><span><code>b</code></span>", "`ab`"},
@@ -134,10 +134,21 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 		{"lists separated by text", "<ul><li>a</li></ul>b<ul><li>c</li></ul>", "- a\n\nb\n\n- c"},
 		{"text after a nested list", "<ul><li>a<ul><li>b</li></ul>c</li></ul>", "- a\n  - b\n\n  c"},
 		{"text after a list item outside a list", "<li>a</li>b", "- a\n\nb"},
+		{"list numbered from 1 after text", "<ul><li>a<ol><li>b</li></ol></li></ul>", "- a\n  1. b"},
+		{"list numbered from 3 after text", `<ul><li>a<ol start="3"><li>b</li></ol></li></ul>`, "- a\n\n  3. b"},
+		{"list whose first item is empty after text", "<ul><li>a<ol><li></li><li>b</li></ol></li></ul>", "- a\n\n  2. b"},
+		{"list numbered from 3 after text in a blockquote", `<ul><li><blockquote>a<ol start="3"><li>b</li></ol></blockquote></li></ul>`, "- > a\n  >\n  > 3. b"},
+		{"list numbered from 3 after a nested list", `<ul><li>a<ul><li>b</li></ul><ol start="3"><li>c</li></ol></li></ul>`, "- a\n  - b\n  3. c"},
+		{"list numbered from 3 starting a list item", `<ul><li>a</li><li><ol start="3"><li>b</li></ol></li></ul>`, "- a\n- 3. b"},
+		{"empty list between lists", "<ul><li>a</li></ul><ul></ul><ul><li>b</li></ul>", "- a\n\n* b"},
+		{"empty list between lists of two kinds", "<ul><li>a</li></ul><ol><li></li></ol><ul><li>b</li></ul>", "- a\n\n* b"},
 
 		{"blockquote", "<blockquote>quoted</blockquote>", "> quoted"},
 		{"blockquote holding paragraphs", "<blockquote><p>a</p><p>b</p></blockquote>", "> a\n>\n> b"},
-		{"nested blockquote", "<blockquote>a<blockquote>b</blockquote></blockquote>", "> a\n> >\n> > b"},
+		{"nested blockquote", "<blockquote>a<blockquote>b</blockquote></blockquote>", "> a\n>\n> > b"},
+		{"blockquotes side by side", "<blockquote>a</blockquote><blockquote>b</blockquote>", "> a\n\n> b"},
+		{"blockquotes side by side inside a blockquote", "<blockquote><blockquote>a</blockquote><blockquote>b</blockquote></blockquote>", "> > a\n>\n> > b"},
+		{"blockquotes side by side inside a list item", "<ul><li><blockquote>a</blockquote><blockquote>b</blockquote></li></ul>", "- > a\n\n  > b"},
 		{"list inside a blockquote", "<blockquote><ul><li>a</li></ul></blockquote>", "> - a"},
 		{"blockquote inside a list item", "<ul><li><blockquote>x</blockquote></li></ul>", "- > x"},
 		{"blockquote holding paragraphs inside a list item", "<ul><li><blockquote><p>a</p><p>b</p></blockquote></li></ul>", "- > a\n  >\n  > b"},
@@ -161,6 +172,8 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 		{"link keeps the case of its target", `<a href="http://example.com/Path?Token=Abc">link</a>`, "[link](http://example.com/Path?Token=Abc)"},
 		{"link without a target", "<a>link</a>", "link"},
 		{"link to a place in the page", `<a href="#top">up</a>`, "up"},
+		{"link with a relative target", `<a href="/docs">a</a> <a href="docs?x=1">b</a> <a href="//example.com">c</a>`, "a b c"},
+		{"link with a mail target", `<a href="mailto:a@example.com">mail</a>`, "[mail](mailto:a@example.com)"},
 		{"link to a script", `<a href="javascript:alert(1)">x</a>`, "x"},
 		{"link to a script after a control character", `<a href="&#1;javascript:alert(1)">x</a>`, "x"},
 		{"link without text", `<a href="https://example.com"></a>`, "[https://example.com](https://example.com)"},
@@ -173,13 +186,14 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 		{"link opened inside a link", `<a href="https://a.example">a<a href="https://b.example">b</a>`, "[a](https://a.example)[b](https://b.example)"},
 		{"links separated by a space", `<a href="https://a.example">a</a> <a href="https://b.example">b</a>`, "[a](https://a.example) [b](https://b.example)"},
 
-		{"image", `<img src="test.png" alt="alt text"/>`, "![alt text](test.png)"},
-		{"image without alt text", `a<img src="test.png">b`, "a![](test.png)b"},
+		{"image", `<img src="https://example.com/a.png" alt="alt text"/>`, "![alt text](https://example.com/a.png)"},
+		{"image without alt text", `a<img src="https://example.com/a.png">b`, "a![](https://example.com/a.png)b"},
 		{"image without a source", `a<img alt="b">c`, "abc"},
 		{"image with a script source", `<img src="javascript:x" alt="a">`, "a"},
-		{"image with brackets in its alt text", `<img src="x.png" alt="a]b">`, `![a\]b](x.png)`},
-		{"image with padded alt text", `a<img src="x.png" alt=" b ">c`, "a ![b](x.png) c"},
-		{"image inside a link", `<a href="https://example.com"><img src="x.png" alt="logo"></a>`, "[![logo](x.png)](https://example.com)"},
+		{"image with a relative source", `<img src="/logo.png" alt="a"><img src="logo.png" alt="b"><img src="//example.com/c.png" alt="c">`, "abc"},
+		{"image with brackets in its alt text", `<img src="https://example.com/a.png" alt="a]b">`, `![a\]b](https://example.com/a.png)`},
+		{"image with padded alt text", `a<img src="https://example.com/a.png" alt=" b ">c`, "a ![b](https://example.com/a.png) c"},
+		{"image inside a link", `<a href="https://example.com"><img src="https://example.com/a.png" alt="logo"></a>`, "[![logo](https://example.com/a.png)](https://example.com)"},
 
 		{"table", "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>", "A\tB\n1\t2"},
 		{"table cell after preformatted text", "<table><tr><td><pre>x</pre></td><td>y</td></tr></table>z", "```\nx\n```\n\ny\n\nz"},
@@ -227,5 +241,37 @@ func TestMarkdownSyntax(t *testing.T) {
 		run := []byte{'a', byte(char), 'a'}
 
 		assert.False(t, writer.needsEscape(run, 1), "character %q", rune(char))
+	}
+}
+
+// TestHasScheme checks the scheme rule that decides whether a link's target
+// is relative, at the characters RFC 3986 allows in a scheme.
+func TestHasScheme(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		target string
+		want   bool
+	}{
+		{"https://example.com", true},
+		{"mailto:a@example.com", true},
+		{"a+b.c-1:x", true},
+		{"z:", true},
+		{"", false},
+		{":x", false},
+		{"1a:x", false},
+		{"/a:b", false},
+		{"a/b:c", false},
+		{"a b:c", false},
+		{"//example.com", false},
+		{"logo.png", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, hasScheme([]byte(tt.target)))
+		})
 	}
 }

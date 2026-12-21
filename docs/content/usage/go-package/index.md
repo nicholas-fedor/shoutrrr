@@ -272,7 +272,8 @@ Code keeps its backticks.
 A `pre` element becomes a fenced code block.
 A link becomes a Markdown link.
 An image becomes an image link.
-One whose target uses a scheme that a link may not use, such as `javascript`, keeps only its text.
+A link or image keeps only its text or alt text when its target is relative, such as `/logo.png`, or uses a scheme that a link may not use, such as `javascript`.
+A relative target is left out because the Markdown carries no address to resolve it against.
 Characters that Markdown would read as syntax, such as `*` or a `#` that starts a line, are escaped with a backslash.
 Table cells are separated by tabs, because CommonMark has no tables.
 
