@@ -225,13 +225,18 @@ tasks:
   docs:check:
     desc: "Check the links of the assembled preview, as the docs workflow does"
     deps: [docs:preview:build]
+    vars:
+      # The preview's directory as a file URL. Lychee splits a remap at
+      # whitespace. A # or ? would end the URL's path. Percent-encoding these
+      # characters keeps a checkout path that holds them intact.
+      PUBLIC_URL: 'file://{{.ROOT_DIR | replace "%" "%25" | replace " " "%20" | replace "#" "%23" | replace "?" "%3F"}}/docs/public'
     preconditions:
       - sh: command -v lychee
         msg: "lychee is required. See https://lychee.cli.rs/guides/getting-started/"
     cmds:
       - >-
         lychee --config docs/lychee.toml --root-dir "{{.ROOT_DIR}}/docs/public"
-        --remap '^{{.PREVIEW_ORIGIN}}/ file://{{.ROOT_DIR}}/docs/public/'
+        --remap '^{{.PREVIEW_ORIGIN}}/ {{.PUBLIC_URL}}/'
         'docs/public/dev/**/*.html' 'docs/public/*.html'
 
   docs:preview:serve:
