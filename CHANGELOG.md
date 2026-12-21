@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Check the built site's links before publishing by @nicholas-fedor in [#2594](https://github.com/nicholas-fedor/shoutrrr/pull/2594)
 - Publish the WASM module compressed by @nicholas-fedor in [#2592](https://github.com/nicholas-fedor/shoutrrr/pull/2592)
 - Restore the original site's look on the Hugo site by @nicholas-fedor in [#2590](https://github.com/nicholas-fedor/shoutrrr/pull/2590)
 - Migrate the documentation site from mkdocs to hugo by @nicholas-fedor in [#2588](https://github.com/nicholas-fedor/shoutrrr/pull/2588)
