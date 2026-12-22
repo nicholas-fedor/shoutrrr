@@ -256,6 +256,13 @@ A single line break becomes a `<br>` tag.
 HTML written in the Markdown is shown as text.
 A link or image whose target uses the `javascript`, `vbscript`, `file`, or `data` scheme loses its target. A target that starts `data:image/png;`, `gif;`, `jpeg;`, or `webp;` is kept.
 
+Text converts to CommonMark that reads back with the same words and lines.
+Characters that Markdown would read as syntax, such as `*` or a `#` that starts a line, are escaped with a backslash.
+Each line keeps its line break.
+A paragraph that starts with four spaces or a tab would read as a code block.
+Its indentation is cut to at most three spaces.
+A service with a Markdown dialect of its own, such as Telegram, needs text escaped by its own rules instead.
+
 HTML converts to text as it displays.
 Each paragraph, heading, list item, and table row takes a line of its own.
 A list item starts with a dash, or with its number in an ordered list.
@@ -270,7 +277,7 @@ A link becomes a Markdown link.
 An image becomes an image link.
 A link or image keeps only its text or alt text when its target is relative, such as `/logo.png`, or uses a scheme that a link may not use, such as `javascript`.
 A relative target is left out because the Markdown carries no address to resolve it against.
-Characters that Markdown would read as syntax, such as `*` or a `#` that starts a line, are escaped with a backslash.
+Characters that Markdown would read as syntax are escaped here too.
 Table cells are separated by tabs, because CommonMark has no tables.
 
 Markdown converts to text by rendering it to HTML and converting that HTML to text.
