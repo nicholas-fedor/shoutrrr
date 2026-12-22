@@ -491,28 +491,26 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 	accepted := res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices
 	if !accepted {
 		resBody, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
-		resError := &apiResError{}
 
-		// A body that breaks off is not decoded, because a wait at its end can
-		// have lost digits. Only the Retry-After header then gives a wait.
+		// Only a body that decodes whole gives a wait, because a wait at the end
+		// of a cut body can have lost digits. The Retry-After header counts
+		// whatever the body is. A proxy in front of the homeserver can answer a
+		// 429 with a body that is not a Matrix error.
 		if readErr != nil && !errors.Is(readErr, httpbody.ErrTooLarge) {
-			return retryWait(res, resError), fmt.Errorf("%w: %v: reading %s response body: %w", ErrUnexpectedStatus, res.Status, method, readErr)
+			return retryWait(res, &apiResError{}), fmt.Errorf("%w: %v: reading %s response body: %w", ErrUnexpectedStatus, res.Status, method, readErr)
 		}
 
-		// A proxy in front of the homeserver can answer a 429 with its own
-		// body, so the Retry-After header counts even when the body is not a
-		// Matrix error.
-		err = json.Unmarshal(resBody, resError, jsonopts.Default)
-		wait := retryWait(res, resError)
-
-		if err != nil {
-			return wait, fmt.Errorf(
+		resError := &apiResError{}
+		if err := json.Unmarshal(resBody, resError, jsonopts.Default); err != nil {
+			return retryWait(res, &apiResError{}), fmt.Errorf(
 				"%w: %v (unmarshal error: %w)",
 				ErrUnexpectedStatus,
 				res.Status,
 				err,
 			)
 		}
+
+		wait := retryWait(res, resError)
 
 		// Every Matrix error names its code, so a body without one, such as
 		// the reply a redirect carries, is not the homeserver's error.

@@ -622,24 +622,61 @@ func TestAPIDoRetriesRateLimitByHeader(t *testing.T) {
 }
 
 // TestAPIDoIgnoresCutOffWait verifies that a 429 without a Retry-After header
-// fails at once when its body breaks off inside retry_after_ms. The digits read
-// by then, 20 of 2000, would give a wait that is too short.
+// fails at once when its body ends inside retry_after_ms, because it breaks off
+// there or reaches [httpbody.MaxSize]. The digits read by then, 20 of 2000,
+// would give a wait that is too short.
 func TestAPIDoIgnoresCutOffWait(t *testing.T) {
 	t.Parallel()
 
+	const (
+		opening = `{"errcode":"M_LIMIT_EXCEEDED",`
+		wait    = `"retry_after_ms":20`
+	)
+
+	// tests lists the bodies, each read up to the first two digits of the wait.
+	tests := map[string]io.Reader{
+		"body that breaks off": io.MultiReader(strings.NewReader(opening+wait), errorReadCloser{}),
+		"oversized body":       strings.NewReader(opening + strings.Repeat(" ", httpbody.MaxSize-len(opening+wait)) + wait + "00}"),
+	}
+
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			limited := rateLimited("")
+			limited.rawBody = io.NopCloser(body)
+
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				c, httpClient := newScriptedClient(t, limited)
+
+				err := c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{})
+
+				require.ErrorIs(t, err, ErrUnexpectedStatus)
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+				assert.Equal(t, 1, httpClient.requestCount())
+				assert.Zero(t, time.Since(start))
+			})
+		})
+	}
+}
+
+// TestAPIDoRetriesOversizedRateLimit verifies that a 429 body over
+// [httpbody.MaxSize] still gives its wait when the whole Matrix error comes
+// before the limit.
+func TestAPIDoRetriesOversizedRateLimit(t *testing.T) {
+	t.Parallel()
+
 	limited := rateLimited("")
-	limited.rawBody = io.NopCloser(io.MultiReader(strings.NewReader(`{"errcode":"M_LIMIT_EXCEEDED","retry_after_ms":20`), errorReadCloser{}))
+	limited.body = `{"errcode":"M_LIMIT_EXCEEDED","retry_after_ms":2000}` + strings.Repeat(" ", httpbody.MaxSize)
 
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		c, httpClient := newScriptedClient(t, limited)
+		c, httpClient := newScriptedClient(t, limited, ok(`{"joined_rooms":[]}`))
+		require.NoError(t, c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{}))
 
-		err := c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{})
-
-		require.ErrorIs(t, err, ErrUnexpectedStatus)
-		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-		assert.Equal(t, 1, httpClient.requestCount())
-		assert.Zero(t, time.Since(start))
+		assert.Equal(t, 2*time.Second, time.Since(start))
+		assert.Equal(t, 2, httpClient.requestCount())
 	})
 }
 
