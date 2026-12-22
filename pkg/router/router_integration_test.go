@@ -289,6 +289,9 @@ const (
 	// checkCutOffReply verifies that a success reply that cannot be read counts
 	// as sent, except for the services that need the reply.
 	checkCutOffReply = "cut_off_reply"
+	// checkCutOffErrorReply verifies that a send answered with an error status
+	// and a body that cannot be read fails with an error naming the status.
+	checkCutOffErrorReply = "cut_off_error_reply"
 	// checkRequestBodyReplayable verifies that each request body declares its
 	// length and can be read again through GetBody, so a redirect or retry can
 	// send it again.
@@ -362,6 +365,8 @@ const (
 	failRedirectUnreported                      // a send answered with a redirect status failed without naming the status
 	failCutOffReplyFailed                       // a send failed because its success reply could not be read
 	failCutOffReplyAccepted                     // a send succeeded without the reply that says whether it was accepted
+	failErrorReplyAccepted                      // a send answered with an error status and an unreadable body succeeded
+	failErrorReplyUnreported                    // a send answered with an error status and an unreadable body failed without naming the status
 	failBodyUnsized                             // a request body did not declare its length
 	failBodyNotReplayable                       // a request body could not be read again through GetBody
 	failExplicitDefaultLost                     // a key set to its default sent differently once its config's URL was read back
@@ -853,6 +858,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkEmptyListElements, runEmptyListElements},
 		{checkRedirectFails, runRedirectFails},
 		{checkCutOffReply, runCutOffReply},
+		{checkCutOffErrorReply, runCutOffErrorReply},
 		{checkRequestBodyReplayable, runRequestBodyReplayable},
 		{checkExplicitDefaults, runExplicitDefaults},
 		{checkConfigOnlyService, runConfigOnlyService},
@@ -2061,23 +2067,10 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 
 	var result failure
 
-	answer := respond(fx, false)
-	cutOff := func(req *http.Request) (*http.Response, error) {
-		res, err := answer(req)
-		if err == nil {
-			res.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
-			res.ContentLength = -1
-			// The ping services read only a plain text reply.
-			res.Header.Set("Content-Type", "text/plain; charset=utf-8")
-		}
-
-		return res, err
-	}
-
 	synctest.Test(t, func(t *testing.T) {
 		env := newEnv(t, fx, false)
 
-		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: httpClientFunc(cutOff), DialContext: env.dial})
+		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: cutOffReplies(fx), DialContext: env.dial})
 		if err != nil {
 			result = fail(failInit, "initialization failed: %v", err)
 
@@ -2100,6 +2093,72 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 	})
 
 	return result
+}
+
+// runCutOffErrorReply verifies that an HTTP service fails a send whose requests
+// are answered with 400 Bad Request and a body that cannot be read, with an
+// error that names the status. The read error alone would not tell the user what
+// the provider answered.
+func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if fx.kind != netHTTP {
+		return failure{}
+	}
+
+	refused := *fx
+	refused.status = http.StatusBadRequest
+
+	var result failure
+
+	synctest.Test(t, func(t *testing.T) {
+		env := newEnv(t, &refused, false)
+
+		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: cutOffReplies(&refused), DialContext: env.dial})
+		if err != nil {
+			result = fail(failInit, "initialization failed: %v", err)
+
+			return
+		}
+
+		if result = env.send(service, nil); result.kind != failNone {
+			return
+		}
+
+		switch {
+		case env.sendErr == nil:
+			result = fail(failErrorReplyAccepted, "a send answered with status %d and an unreadable body succeeded", refused.status)
+		case !strings.Contains(env.sendErr.Error(), strconv.Itoa(refused.status)):
+			result = fail(failErrorReplyUnreported, "the error does not name status %d: %v", refused.status, env.sendErr)
+		default:
+		}
+	})
+
+	return result
+}
+
+// cutOffReplies returns a client that answers every request with the fixture's
+// status and a body of unknown length that cannot be read.
+//
+// Parameters:
+//   - fx: the fixture whose status the replies have.
+//
+// Returns:
+//   - httpClientFunc: the client.
+func cutOffReplies(fx *fixture) httpClientFunc {
+	answer := respond(fx, false)
+
+	return func(req *http.Request) (*http.Response, error) {
+		res, err := answer(req)
+		if err == nil {
+			res.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+			res.ContentLength = -1
+			// The ping services read only a plain text reply.
+			res.Header.Set("Content-Type", "text/plain; charset=utf-8")
+		}
+
+		return res, err
+	}
 }
 
 // runRequestBodyReplayable verifies that every request an HTTP service sends

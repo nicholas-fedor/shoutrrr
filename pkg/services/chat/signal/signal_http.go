@@ -166,7 +166,7 @@ func (s *Service) sendRequest(req *http.Request, config *Config) error {
 
 	truncated := errors.Is(err, httpbody.ErrTooLarge)
 	if err != nil && !truncated {
-		return fmt.Errorf("reading response body: %w", err)
+		return fmt.Errorf("%w: server returned status %d: reading response body: %w", ErrSendFailed, resp.StatusCode, err)
 	}
 
 	return formatSendError(resp.StatusCode, body, truncated)
