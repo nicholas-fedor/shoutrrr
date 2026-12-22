@@ -75,39 +75,6 @@ func TestConvertFormatMarkdownToText(t *testing.T) {
 	}
 }
 
-// TestConvertFormatTextToMarkdown verifies that markdown special characters in
-// plain text are escaped.
-func TestConvertFormatTextToMarkdown(t *testing.T) {
-	t.Parallel()
-
-	// tests lists the inputs and the output each should convert to.
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{"plain text", "plain text", "plain text"},
-		{"asterisk", "use * for emphasis", "use \\* for emphasis"},
-		{"underscore", "use _ for emphasis", "use \\_ for emphasis"},
-		{"backtick", "code: `cmd`", "code: \\`cmd\\`"},
-		{"bracket", "[not a link]", "\\[not a link]"},
-		{"multiple special", "*_`[", "\\*\\_\\`\\["},
-		{"empty string", "", ""},
-		{"unicode safe", "你好世界", "你好世界"},
-		{"mixed safe and special", "hello * world", "hello \\* world"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := ConvertFormat(tt.input, "text", "markdown")
-			require.NoError(t, err)
-			assert.Equal(t, tt.expected, got)
-		})
-	}
-}
-
 // TestConvertFormatTextToHTML verifies that HTML special characters in plain
 // text are escaped as entities.
 func TestConvertFormatTextToHTML(t *testing.T) {

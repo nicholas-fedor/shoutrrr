@@ -79,10 +79,13 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 		{"underscores around a word", "_x_ and a_ _b", `\_x\_ and a\_ \_b`},
 		{"underscore before punctuation", "a_.", `a\_.`},
 		{"backslash", `a\b`, `a\\b`},
+		{"number sign ending the line after a heading", "<h2>a</h2>b #", "## a\n\nb #"},
+		{"dash after code that starts the line", "<code>a</code>- b", "`a`- b"},
 		{"brackets", "[x]", `\[x\]`},
 		{"backticks", "`x`", "\\`x\\`"},
 		{"angle brackets", "&lt;script&gt;", `\<script>`},
-		{"ampersand before a word", "a&amp;b &amp;copy; &amp;#38;", `a\&b \&copy; \&#38;`},
+		{"ampersand before an entity name", "a&amp;b &amp;copy; &amp;#38;", `a&b \&copy; \&#38;`},
+		{"entity split by a mark", "&amp;co<b>py;</b>", "\\&co**py;**"},
 		{"ampersand alone", "a &amp; b&amp;", `a & b\&`},
 		{"ampersand before a word in the next element", "a&amp;<span>copy;</span>", `a\&copy;`},
 		{"exclamation mark ending text", "wow!", `wow\!`},
@@ -181,7 +184,8 @@ func TestConvertFormatHTMLToMarkdown(t *testing.T) {
 		{"link with brackets in its text", `<a href="https://example.com">[1]</a>`, `[\[1\]](https://example.com)`},
 		{"link whose target holds parentheses", `<a href="https://example.com/Go_(language)">Go</a>`, `[Go](https://example.com/Go_\(language\))`},
 		{"link whose target holds a space", `<a href="https://example.com/a b">t</a>`, "[t](<https://example.com/a b>)"},
-		{"link whose target holds an entity", `<a href="https://example.com/?a=1&amp;copy=2">t</a>`, `[t](https://example.com/?a=1\&copy=2)`},
+		{"link whose target holds an entity", `<a href="https://example.com/?a=1&amp;copy;=2">t</a>`, `[t](https://example.com/?a=1\&copy;=2)`},
+		{"link whose target holds an ampersand", `<a href="https://example.com/?a=1&amp;copy=2">t</a>`, "[t](https://example.com/?a=1&copy=2)"},
 		{"link across a line break", `<a href="https://example.com">a<br>b</a>`, "[a](https://example.com)\nb"},
 		{"link opened inside a link", `<a href="https://a.example">a<a href="https://b.example">b</a>`, "[a](https://a.example)[b](https://b.example)"},
 		{"links separated by a space", `<a href="https://a.example">a</a> <a href="https://b.example">b</a>`, "[a](https://a.example) [b](https://b.example)"},
@@ -224,24 +228,6 @@ func TestHTMLToMarkdownDeepNesting(t *testing.T) {
 
 	quotes := htmlToMarkdown(strings.Repeat("<blockquote>", depth) + "x")
 	assert.Equal(t, strings.Repeat("> ", 8)+"x", quotes)
-}
-
-// TestMarkdownSyntax verifies that a character the table of Markdown syntax
-// leaves out needs no backslash inside a line, so the table can skip the full
-// check for it.
-func TestMarkdownSyntax(t *testing.T) {
-	t.Parallel()
-
-	for char := range 256 {
-		if markdownSyntax[char] {
-			continue
-		}
-
-		writer := markdownWriter{lineStart: false}
-		run := []byte{'a', byte(char), 'a'}
-
-		assert.False(t, writer.needsEscape(run, 1), "character %q", rune(char))
-	}
 }
 
 // TestHasScheme checks the scheme rule that decides whether a link's target

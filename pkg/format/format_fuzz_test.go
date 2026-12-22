@@ -414,6 +414,67 @@ func FuzzMarkdownToText(f *testing.F) {
 	})
 }
 
+// FuzzTextToMarkdown checks that Markdown made from plain text reads as
+// nothing but text.
+//
+// Its HTML may hold paragraphs and line breaks only. Any other tag means that
+// text was read as syntax. Its words and lines are those of the text. The
+// comparison collapses each line's whitespace and each run of blank lines.
+//
+// The seed corpus covers the characters that open each kind of block, inline
+// marks, entities, indentation, and the three line endings.
+func FuzzTextToMarkdown(f *testing.F) {
+	for _, seed := range []string{
+		"# Title **bold** _em_ `code` [link](https://example.com) ![img](x.png)",
+		"- a\n+ b\n* c\n1. d\n2) e\n> f",
+		"a\n===\nb\n---\n\n***\n~~~\nc\n```\nd",
+		"Tag <latest> <https://example.com> a &amp; b &#35; &copy",
+		"    a\n\n\tb\n  # c\n\n   \t d",
+		"[a]: https://example.com\n[a]",
+		"a\\\nb  \nc\r\n    d\r# e",
+		"a\n\n\f\n    # b",
+		"    \ra",
+	} {
+		f.Add(seed)
+	}
+
+	tags := strings.NewReplacer("<p>", "", "</p>", "", "<br>", "")
+
+	f.Fuzz(func(t *testing.T, input string) {
+		markdown := textToMarkdown(input)
+
+		assert.Equal(t, strings.Count(input, "\n"), strings.Count(markdown, "\n"), "the line breaks changed")
+
+		// CommonMark replaces a null character. Text with one cannot read back
+		// as written.
+		if !utf8.ValidString(input) || strings.ContainsRune(input, 0) {
+			return
+		}
+
+		rendered := markdownToHTML(markdown)
+		assert.NotContains(t, tags.Replace(rendered), "<", "text was read as syntax")
+
+		// A form feed or a lone carriage return displays as a space. The
+		// Markdown parser still counts a line of nothing else as text, which
+		// the comparison below does not.
+		input = strings.ReplaceAll(input, "\r\n", "\n")
+		if strings.ContainsAny(input, "\r\f") {
+			return
+		}
+
+		var lines []string
+
+		for line := range strings.SplitSeq(input, "\n") {
+			line = collapseSpace(line)
+			if line != "" || len(lines) > 0 && lines[len(lines)-1] != "" {
+				lines = append(lines, line)
+			}
+		}
+
+		assert.Equal(t, strings.TrimSuffix(strings.Join(lines, "\n"), "\n"), htmlToText(rendered))
+	})
+}
+
 // FuzzTagName checks the tag name read from a tag's own text against the name
 // the tokenizer returns, for every tag of any input.
 //
