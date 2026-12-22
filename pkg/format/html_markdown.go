@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/v2/renderer/html"
@@ -59,6 +58,8 @@ type markdownWriter struct { // betteralign:ignore // The embedded layout comes 
 	// open marks. It waits until their closings are written, because a mark next
 	// to whitespace marks nothing.
 	tail []byte
+	// escaper writes text and tracks where the current line's text starts.
+	escaper markdownEscaper
 	// endedList is the list that ended last, while no content has followed
 	// it.
 	endedList htmlList
@@ -68,16 +69,9 @@ type markdownWriter struct { // betteralign:ignore // The embedded layout comes 
 	preformatted int
 	// heading is the level of the heading whose marker waits for its text.
 	heading int
-	// lineDigits is the number of digits that the current line's text starts
-	// with.
-	lineDigits int
 	// textDepth is the number of containers that the last line of text
 	// started inside, or 0 after a code block.
 	textDepth int
-	// lineStart reports whether the current line holds no text yet.
-	lineStart bool
-	// headingLine reports whether the current line is a heading.
-	headingLine bool
 	// listEnded reports whether a list ended with no content after it.
 	listEnded bool
 }
@@ -101,19 +95,6 @@ const (
 	maxListNumber = 999_999_999
 	// numberMarkerSuffix is the width of the ". " after an item's number.
 	numberMarkerSuffix = 2
-)
-
-// Tables of the characters that can need a backslash.
-var (
-	// markdownSyntax marks the characters of text that can need a backslash
-	// inside a line, which [markdownWriter.needsEscape] decides. Any other
-	// character needs one only where it starts a line.
-	markdownSyntax = [256]bool{
-		'\\': true, '`': true, '*': true, '[': true, ']': true, '<': true, '#': true, '_': true, '&': true, '!': true,
-	}
-	// destinationSyntax marks the characters of a link destination that can
-	// need a backslash. An ampersand needs one only before an entity.
-	destinationSyntax = [256]bool{'\\': true, '<': true, '>': true, '(': true, ')': true, '&': true}
 )
 
 // beginContent writes what is due before text, but the openings of the open
@@ -165,16 +146,14 @@ func (w *markdownWriter) beginContent() {
 
 	if newLine {
 		w.textDepth = len(w.containers)
-		w.lineStart = true
-		w.lineDigits = 0
-		w.headingLine = false
+		w.escaper.startLine()
 
 		// A heading in a table row would take the whole row.
 		if w.heading > 0 && !w.rowHasCell {
 			writeRepeated(&w.out, '#', w.heading)
 			w.out.WriteByte(' ')
 
-			w.headingLine = true
+			w.escaper.startHeading()
 			w.heading = 0
 		}
 	}
@@ -258,7 +237,7 @@ func (w *markdownWriter) endCode() {
 		return
 	}
 
-	w.lineStart = false
+	w.escaper.endLineStart()
 
 	fence := longestRun(w.code, '`') + 1
 	pad := w.code[0] == '`' || w.code[len(w.code)-1] == '`'
@@ -418,7 +397,7 @@ func (w *markdownWriter) image(reader *htmlReader) {
 	}
 
 	w.startContent()
-	w.lineStart = false
+	w.escaper.endLineStart()
 	w.out.WriteString("![")
 
 	space := false
@@ -428,13 +407,13 @@ func (w *markdownWriter) image(reader *htmlReader) {
 			w.out.WriteByte(' ')
 		}
 
-		w.writeEscaped(word)
+		w.escaper.write(&w.out, word)
 
 		space = true
 	}
 
 	w.out.WriteByte(']')
-	w.writeDestination(w.source)
+	writeDestination(&w.out, w.source)
 
 	if len(alt) > 0 && isSpace(alt[len(alt)-1]) {
 		w.space = true
@@ -576,64 +555,6 @@ func (w *markdownWriter) markIndex(kind markKind) int {
 	return -1
 }
 
-// needsEscape reports whether a character of text needs a backslash before
-// it, so it reads as text.
-//
-// It tracks the start of the current line, where the characters that open a
-// block need one.
-//
-// Parameters:
-//   - run: the text.
-//   - index: the index of the character.
-//
-// Returns:
-//   - bool: true for a character that Markdown would read as syntax.
-func (w *markdownWriter) needsEscape(run []byte, index int) bool {
-	char := run[index]
-
-	if w.lineStart {
-		switch {
-		case w.lineDigits == 0 && strings.IndexByte("#>-+=~", char) >= 0:
-			w.lineStart = false
-
-			return true
-		case char >= '0' && char <= '9':
-			w.lineDigits++
-
-			return false
-		case w.lineDigits > 0 && (char == '.' || char == ')'):
-			w.lineStart = false
-
-			return true
-		default:
-			w.lineStart = false
-		}
-	}
-
-	switch char {
-	case '\\', '`', '*', '[', ']', '<':
-		return true
-	case '#':
-		// A heading drops the run of number signs that ends its line.
-		return w.headingLine
-	case '_':
-		// An underscore between two letters or digits marks nothing.
-		before, beforeSize := utf8.DecodeLastRune(run[:index])
-		after, afterSize := utf8.DecodeRune(run[index+1:])
-
-		return !isWordRune(before, beforeSize) || !isWordRune(after, afterSize)
-	case '&':
-		// An ampersand starts an entity only before a letter, digit, or
-		// number sign. The text that follows the run can start with one.
-		return index+1 == len(run) || isEntityStart(run[index+1])
-	case '!':
-		// An exclamation mark before a link would make it an image.
-		return index == len(run)-1
-	default:
-		return false
-	}
-}
-
 // openLink starts a link, ending a link that is still open.
 //
 // A link whose target a link may not use, such as a script, keeps its text
@@ -741,8 +662,6 @@ func (w *markdownWriter) startBlock() {
 
 	w.writeBlankLines()
 	w.flush()
-
-	w.lineStart = false
 }
 
 // startContent writes what is due before content, the openings of the open
@@ -829,56 +748,9 @@ func (w *markdownWriter) writeClosing(kind markKind) {
 		w.out.WriteByte('*')
 	case linkMark:
 		w.out.WriteByte(']')
-		w.writeDestination(w.target)
+		writeDestination(&w.out, w.target)
 	default:
 	}
-}
-
-// writeDestination writes a link's destination in parentheses.
-//
-// A destination that holds whitespace or a control character goes in angle
-// brackets. A backslash escapes the characters that would end it, and an
-// ampersand that would start an entity.
-//
-// Parameters:
-//   - target: the destination.
-func (w *markdownWriter) writeDestination(target []byte) {
-	pointed := false
-
-	for _, char := range target {
-		if char <= ' ' || char == utf8.RuneSelf-1 {
-			pointed = true
-
-			break
-		}
-	}
-
-	w.out.WriteByte('(')
-
-	if pointed {
-		w.out.WriteByte('<')
-	}
-
-	start := 0
-
-	for index, char := range target {
-		if !destinationSyntax[char] || char == '&' && (index+1 == len(target) || !isEntityStart(target[index+1])) {
-			continue
-		}
-
-		w.out.Write(target[start:index])
-		w.out.WriteByte('\\')
-
-		start = index
-	}
-
-	w.out.Write(target[start:])
-
-	if pointed {
-		w.out.WriteByte('>')
-	}
-
-	w.out.WriteByte(')')
 }
 
 // writeEnded writes the closings of the marks that ended.
@@ -888,28 +760,6 @@ func (w *markdownWriter) writeEnded() {
 	}
 
 	w.ended = w.ended[:0]
-}
-
-// writeEscaped writes text with a backslash before each character that
-// Markdown would read as syntax.
-//
-// Parameters:
-//   - run: the text.
-func (w *markdownWriter) writeEscaped(run []byte) {
-	start := 0
-
-	for index, char := range run {
-		if !w.lineStart && !markdownSyntax[char] || !w.needsEscape(run, index) {
-			continue
-		}
-
-		w.out.Write(run[start:index])
-		w.out.WriteByte('\\')
-
-		start = index
-	}
-
-	w.out.Write(run[start:])
 }
 
 // writeOpening writes the opening of a mark.
@@ -946,7 +796,7 @@ func (w *markdownWriter) writeTail() {
 func (w *markdownWriter) writeText(run []byte) {
 	if !slices.ContainsFunc(w.marks, isFlanked) {
 		w.startContent()
-		w.writeEscaped(run)
+		w.escaper.write(&w.out, run)
 
 		return
 	}
@@ -967,7 +817,7 @@ func (w *markdownWriter) writeText(run []byte) {
 	}
 
 	w.beginContent()
-	w.writeEscaped(run[:len(run)-len(body)])
+	w.escaper.write(&w.out, run[:len(run)-len(body)])
 
 	if len(body) == 0 {
 		return
@@ -976,7 +826,7 @@ func (w *markdownWriter) writeText(run []byte) {
 	trimmed := bytes.TrimRightFunc(body, isMarkSpace)
 
 	w.openMarks()
-	w.writeEscaped(trimmed)
+	w.escaper.write(&w.out, trimmed)
 
 	w.tail = append(w.tail, body[len(trimmed):]...)
 }
@@ -1038,14 +888,12 @@ func htmlToMarkdown(body string) string {
 		code:         nil,
 		pre:          nil,
 		tail:         nil,
+		escaper:      markdownEscaper{lineStart: false, numbered: false, heading: false, partial: true},
 		endedList:    htmlList{next: 0, depth: 0, items: 0, offset: 0, ordered: false, alternate: false},
 		codeDepth:    0,
 		preformatted: 0,
 		heading:      0,
-		lineDigits:   0,
 		textDepth:    0,
-		lineStart:    false,
-		headingLine:  false,
 		listEnded:    false,
 	}
 
@@ -1071,18 +919,6 @@ func htmlToMarkdown(body string) string {
 		default:
 		}
 	}
-}
-
-// isEntityStart reports whether a character after an ampersand can start an
-// entity or a character reference.
-//
-// Parameters:
-//   - char: the character.
-//
-// Returns:
-//   - bool: true for an ASCII letter, a digit, or a number sign.
-func isEntityStart(char byte) bool {
-	return char == '#' || util.IsAlphaNumeric(char)
 }
 
 // isFlanked reports whether a mark is one that CommonMark reads only with text
@@ -1111,20 +947,6 @@ func isFlanked(mark inlineMark) bool {
 //   - bool: true for a space or for whitespace beyond ASCII.
 func isMarkSpace(char rune) bool {
 	return char == ' ' || char >= utf8.RuneSelf && util.IsSpaceRune(char)
-}
-
-// isWordRune reports whether a character is one that goldmark counts as
-// neither whitespace nor punctuation next to a delimiter.
-//
-// Parameters:
-//   - char: the character.
-//   - size: the character's length in bytes, or 0 for none.
-//
-// Returns:
-//   - bool: true for a valid character that is not whitespace, punctuation,
-//     or a symbol.
-func isWordRune(char rune, size int) bool {
-	return size > 0 && char != utf8.RuneError && !util.IsSpaceRune(char) && !util.IsPunctRune(char)
 }
 
 // longestRun returns the length of the longest run of a character in text.

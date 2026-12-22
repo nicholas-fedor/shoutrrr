@@ -493,3 +493,27 @@ func BenchmarkMarkdownToText(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkTextToMarkdown measures converting plain text to Markdown.
+//
+// A program that relays text to a service that takes Markdown converts each
+// message once. The first case has no syntax to escape. The notification has a
+// few such characters. The report has many.
+func BenchmarkTextToMarkdown(b *testing.B) {
+	bodies := []benchBody{
+		{name: "plain", body: "The backup finished and every volume was copied to the remote store."},
+		{name: "notification", body: "Updated my_container:\n- nginx [1.29] -> [1.30]\n- https://example.com/?a=1&b=2"},
+		{name: "report", body: strings.Repeat("## Host *a*\n\n1. `web` updated\n    details: x < y\n", 40)},
+	}
+
+	for _, body := range bodies {
+		b.Run(body.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(body.body)))
+
+			for b.Loop() {
+				_, _ = format.ConvertFormat(body.body, "text", "markdown")
+			}
+		})
+	}
+}

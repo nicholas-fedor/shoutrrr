@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"strings"
 )
 
 // ErrUnsupportedFormat indicates a conversion between formats that
@@ -16,8 +15,10 @@ var ErrUnsupportedFormat = errors.New("unsupported format conversion")
 //
 // A body is returned unchanged when both formats are the same. The other
 // conversions work as follows.
-//   - text → markdown escapes underscores, asterisks, backticks, and opening
-//     brackets.
+//   - text → markdown writes CommonMark with the same lines. Text that
+//     Markdown would read as syntax is escaped. Indentation outside a
+//     paragraph is cut to at most three spaces, because more would start a
+//     code block.
 //   - text → html escapes the characters that HTML reads as markup.
 //   - markdown → html renders CommonMark. A single line break becomes a <br>
 //     tag. HTML written in the Markdown shows as text. A link or image loses
@@ -71,22 +72,6 @@ func ConvertFormat(body, from, targetFormat string) (string, error) {
 	}
 
 	return "", fmt.Errorf("%w: %s → %s", ErrUnsupportedFormat, from, targetFormat)
-}
-
-// textToMarkdown escapes special characters in the body for safe markdown inclusion.
-//
-// Parameters:
-//   - body: the plain text.
-//
-// Returns:
-//   - string: the escaped markdown text.
-func textToMarkdown(body string) string {
-	text := strings.ReplaceAll(body, "_", "\\_")
-	text = strings.ReplaceAll(text, "*", "\\*")
-	text = strings.ReplaceAll(text, "`", "\\`")
-	text = strings.ReplaceAll(text, "[", "\\[")
-
-	return text
 }
 
 // textToHTML escapes HTML entities in the body.
