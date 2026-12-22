@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep default-client tests clear of other tests' server closes by @nicholas-fedor in [#2570](https://github.com/nicholas-fedor/shoutrrr/pull/2570)
 
+### Build
+
+- Ship third-party license notices with releases by @nicholas-fedor in [#2611](https://github.com/nicholas-fedor/shoutrrr/pull/2611)
+
 ### Chores
 
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1221.224243 by @renovate[bot] in [#2608](https://github.com/nicholas-fedor/shoutrrr/pull/2608)
