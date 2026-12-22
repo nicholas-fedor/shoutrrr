@@ -234,6 +234,9 @@ Every service follows the same rules, so services behave alike for users and for
   An HTML page can come from an intermediate server and does not show that the provider has the message.
 - An outcome that was read before the body broke off may decide the send in either direction.
   Slack's `ok` then counts the message as sent, and an error that Telegram names or a failure `code` from Bark fails the send.
+- Name the HTTP status in the error when the body of an error reply cannot be read.
+  The read error alone would not tell the user what the provider answered.
+  A wait that the reply's headers ask for still applies.
 - Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body fails with `httpbody.ErrTooLarge` instead of being read on.
 - Within that limit, read each response body to its end before closing it, so the next request or send can reuse the connection.
   `httpbody.Read` and decoding a reply read it to its end.
@@ -419,6 +422,11 @@ Every service follows the same rules, so services behave alike for users and for
   Reading the config's URL back must give the result for the list without the empty element.
   A send must make the same requests, with the same headers and bodies, and return the same error.
 - The `redirect_fails` contract check answers every request of an HTTP service with a 307 and the body of a successful reply.
+  A service passes only when the send fails with an error that names the status.
+- The `cut_off_reply` contract check answers every request of an HTTP service with a success status and a body that cannot be read.
+  A service passes when the send succeeds.
+  A service on the check's list of those that need the reply passes only when the send fails.
+- The `cut_off_error_reply` contract check does the same with a 400.
   A service passes only when the send fails with an error that names the status.
 - The `request_body_replayable` contract check reads the body of every request an HTTP service sends.
   Each body must declare its length, and its `GetBody` must give the same bytes again.

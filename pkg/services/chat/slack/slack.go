@@ -201,9 +201,10 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 //
 // Returns:
 //   - error: the request error, the error the webhook reported with up to
-//     [httpbody.MaxSize] bytes of its response, or [ErrWebhookStatusFailure]
-//     for a status other than 200 without one. A redirect always gives
-//     [ErrWebhookStatusFailure].
+//     [httpbody.MaxSize] bytes of its response, or [ErrWebhookStatusFailure].
+//     The last is for a redirect, and for any other status than 200 whose body
+//     reports no error or breaks off. It also wraps the read error of a body
+//     that breaks off.
 func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *MessagePayload) error {
 	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.Token.WebhookURL(), payload)
 	if err != nil {
@@ -221,7 +222,11 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 	// webhook's error.
 	resBytes, err := httpbody.Read(res.Body, httpbody.MaxSize)
 	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-		if res.StatusCode == http.StatusOK && strings.HasPrefix(webhookAccepted, string(resBytes)) {
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("%w: %v: failed to read response body: %w", ErrWebhookStatusFailure, res.Status, err)
+		}
+
+		if strings.HasPrefix(webhookAccepted, string(resBytes)) {
 			return nil
 		}
 

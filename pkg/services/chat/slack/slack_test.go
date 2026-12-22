@@ -88,6 +88,29 @@ func newRecordingClient(t *testing.T, status int, body string) (*mocks.MockHTTPC
 	return client, &requests
 }
 
+// newCutOffClient returns a client that expects one request and answers it with
+// status and a body that breaks off.
+//
+// Parameters:
+//   - t: the test.
+//   - status: the response status code.
+//   - body: what the response body holds before it breaks off.
+//
+// Returns:
+//   - *mocks.MockHTTPClient: the client.
+func newCutOffClient(t *testing.T, status int, body string) *mocks.MockHTTPClient {
+	t.Helper()
+
+	client := mocks.NewMockHTTPClient(t)
+	client.EXPECT().Do(mock.Anything).Return(&http.Response{
+		StatusCode: status,
+		Status:     http.StatusText(status),
+		Body:       io.NopCloser(io.MultiReader(strings.NewReader(body), iotest.ErrReader(io.ErrUnexpectedEOF))),
+	}, nil).Once()
+
+	return client
+}
+
 // newTestService returns a service initialized from rawURL that sends
 // through client and logs to logs.
 //
@@ -375,8 +398,8 @@ func TestSendAPIErrors(t *testing.T) {
 //     failure with an error status. It fails once it has started to say
 //     something other than "ok".
 //   - An API reply counts as sent only once it has said that the request
-//     succeeded, because Slack reports a failure with a 200 status there.
-//   - An error status fails.
+//     succeeded, because Slack reports a failure with a 200 status there. An
+//     error status fails.
 func TestSendCutOffReply(t *testing.T) {
 	t.Parallel()
 
@@ -392,8 +415,6 @@ func TestSendCutOffReply(t *testing.T) {
 		{name: "webhook inside ok", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: "o"},
 		{name: "webhook after ok", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: "ok"},
 		{name: "webhook inside an error code", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: "no_te", wantErr: true},
-		{name: "webhook with an error status", serviceURL: testWebhookServiceURL, status: http.StatusInternalServerError, body: "", wantErr: true},
-		{name: "webhook with another success status", serviceURL: testWebhookServiceURL, status: http.StatusAccepted, body: "", wantErr: true},
 		{name: "API after ok", serviceURL: testAPIServiceURL, status: http.StatusOK, body: `{"ok":true,"channel":`},
 		{name: "API before any byte", serviceURL: testAPIServiceURL, status: http.StatusOK, body: "", wantErr: true},
 		{name: "API after a failure", serviceURL: testAPIServiceURL, status: http.StatusOK, body: `{"ok":false,"error":`, wantErr: true},
@@ -405,12 +426,7 @@ func TestSendCutOffReply(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client := mocks.NewMockHTTPClient(t)
-			client.EXPECT().Do(mock.Anything).Return(&http.Response{
-				StatusCode: tt.status,
-				Status:     http.StatusText(tt.status),
-				Body:       io.NopCloser(io.MultiReader(strings.NewReader(tt.body), iotest.ErrReader(io.ErrUnexpectedEOF))),
-			}, nil).Once()
+			client := newCutOffClient(t, tt.status, tt.body)
 
 			err := newTestService(t, tt.serviceURL, client, io.Discard).Send("Message", nil)
 			if tt.wantErr {
@@ -420,6 +436,40 @@ func TestSendCutOffReply(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+		})
+	}
+}
+
+// TestSendWebhookCutOffErrorReply verifies that a webhook reply that breaks off
+// with a status other than 200 fails with that status and the read error,
+// whatever the part read before the break says.
+func TestSendWebhookCutOffErrorReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what each reply holds before its body breaks off.
+	tests := []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{name: "error status before any byte", status: http.StatusInternalServerError, body: ""},
+		{name: "error status inside an error code", status: http.StatusBadRequest, body: "invalid_pay"},
+		{name: "error status after ok", status: http.StatusInternalServerError, body: "ok"},
+		{name: "redirect", status: http.StatusTemporaryRedirect, body: "<html>"},
+		{name: "another success status", status: http.StatusAccepted, body: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := newCutOffClient(t, tt.status, tt.body)
+
+			err := newTestService(t, testWebhookServiceURL, client, io.Discard).Send("Message", nil)
+
+			require.ErrorIs(t, err, ErrWebhookStatusFailure)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.ErrorContains(t, err, http.StatusText(tt.status))
 		})
 	}
 }

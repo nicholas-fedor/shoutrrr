@@ -2,6 +2,7 @@ package matrix
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -157,9 +158,9 @@ func (errorReadCloser) Close() error {
 //
 // Returns:
 //   - int: zero.
-//   - error: a read error.
+//   - error: [io.ErrUnexpectedEOF], as for a connection that drops.
 func (errorReadCloser) Read([]byte) (int, error) {
-	return 0, errors.New("read error")
+	return 0, io.ErrUnexpectedEOF
 }
 
 // ok returns a successful reply with body.
@@ -286,7 +287,7 @@ func TestAPIRequestFailures(t *testing.T) {
 		{name: "redirect with a success body", reply: reply{status: http.StatusTemporaryRedirect, body: `{"access_token":"token"}`}, wantErr: ErrUnexpectedStatus},
 		{name: "invalid JSON", reply: ok("not valid json"), wantText: "decoding"},
 		{name: "unreadable body", reply: reply{status: http.StatusOK, rawBody: errorReadCloser{}}, wantText: "decoding"},
-		{name: "unreadable error body", reply: reply{status: http.StatusInternalServerError, rawBody: errorReadCloser{}}, wantText: "reading"},
+		{name: "unreadable error body", reply: reply{status: http.StatusInternalServerError, rawBody: errorReadCloser{}}, wantErr: ErrUnexpectedStatus, wantText: "Internal Server Error: reading"},
 		{
 			name: "oversized Matrix API error",
 			reply: reply{
@@ -588,25 +589,57 @@ func TestAPIDoRetriesRateLimits(t *testing.T) {
 	})
 }
 
-// TestAPIDoRetriesProxyRateLimit verifies that a 429 whose body is not a
-// Matrix error, as a proxy in front of the homeserver can send, is retried
-// after the wait of its Retry-After header.
-func TestAPIDoRetriesProxyRateLimit(t *testing.T) {
+// TestAPIDoRetriesRateLimitByHeader verifies that a 429 whose body gives no
+// Matrix error is retried after the wait of its Retry-After header. A proxy in
+// front of the homeserver can send such a body, and a body can break off.
+func TestAPIDoRetriesRateLimitByHeader(t *testing.T) {
 	t.Parallel()
+
+	// tests lists the bodies of replies whose header asks for a wait of 3
+	// seconds.
+	tests := map[string]io.ReadCloser{
+		"body that is not a Matrix error": io.NopCloser(strings.NewReader("<html>Too Many Requests</html>")),
+		"body that breaks off":            errorReadCloser{},
+	}
+
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			limited := rateLimited("3")
+			limited.rawBody = body
+
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				c, httpClient := newScriptedClient(t, limited, ok(`{"joined_rooms":[]}`))
+				require.NoError(t, c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{}))
+
+				assert.Equal(t, 3*time.Second, time.Since(start))
+				assert.Equal(t, 2, httpClient.requestCount())
+			})
+		})
+	}
+}
+
+// TestAPIDoIgnoresCutOffWait verifies that a 429 without a Retry-After header
+// fails at once when its body breaks off inside retry_after_ms. The digits read
+// by then, 20 of 2000, would give a wait that is too short.
+func TestAPIDoIgnoresCutOffWait(t *testing.T) {
+	t.Parallel()
+
+	limited := rateLimited("")
+	limited.rawBody = io.NopCloser(io.MultiReader(strings.NewReader(`{"errcode":"M_LIMIT_EXCEEDED","retry_after_ms":20`), errorReadCloser{}))
 
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		proxyLimit := reply{
-			status: http.StatusTooManyRequests,
-			body:   "<html>Too Many Requests</html>",
-			header: http.Header{"Retry-After": []string{"3"}},
-		}
+		c, httpClient := newScriptedClient(t, limited)
 
-		c, httpClient := newScriptedClient(t, proxyLimit, ok(`{"joined_rooms":[]}`))
-		require.NoError(t, c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{}))
+		err := c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{})
 
-		assert.Equal(t, 3*time.Second, time.Since(start))
-		assert.Equal(t, 2, httpClient.requestCount())
+		require.ErrorIs(t, err, ErrUnexpectedStatus)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		assert.Equal(t, 1, httpClient.requestCount())
+		assert.Zero(t, time.Since(start))
 	})
 }
 
@@ -721,17 +754,20 @@ func TestAPIDoLogsRateLimitWait(t *testing.T) {
 
 // TestRetryWait verifies that a usable Retry-After header sets the wait, even a
 // zero wait from 0 seconds or a past date, and that the deprecated
-// retry_after_ms is the fallback when the header is missing or unusable. A retry_after_ms too long for a duration becomes the
-// longest wait. [httpclient.RetryAfter] covers how the header is read.
+// retry_after_ms is the fallback when the header is missing or unusable. A
+// retry_after_ms too long for a duration becomes the longest wait. A status
+// other than 429 gives no wait. [httpclient.RetryAfter] covers how the header
+// is read.
 func TestRetryWait(t *testing.T) {
 	t.Parallel()
 
 	// tests lists a Retry-After value and a retry_after_ms value with the wait
-	// each should give.
+	// each should give. A zero status stands for 429.
 	tests := []struct {
 		name         string
 		header       string
 		retryAfterMS int64
+		status       int
 		want         time.Duration
 	}{
 		{name: "header", header: "7", want: 7 * time.Second},
@@ -743,6 +779,7 @@ func TestRetryWait(t *testing.T) {
 		{name: "body only", retryAfterMS: 2500, want: 2500 * time.Millisecond},
 		{name: "huge body", retryAfterMS: math.MaxInt64, want: math.MaxInt64},
 		{name: "nothing", want: noRetry},
+		{name: "another status", header: "7", retryAfterMS: 5000, status: http.StatusServiceUnavailable, want: noRetry},
 	}
 
 	for _, tt := range tests {
@@ -754,7 +791,9 @@ func TestRetryWait(t *testing.T) {
 				header.Set("Retry-After", tt.header)
 			}
 
-			assert.Equal(t, tt.want, retryWait(header, &apiResError{RetryAfterMS: tt.retryAfterMS}))
+			res := &http.Response{StatusCode: cmp.Or(tt.status, http.StatusTooManyRequests), Header: header}
+
+			assert.Equal(t, tt.want, retryWait(res, &apiResError{RetryAfterMS: tt.retryAfterMS}))
 		})
 	}
 }
@@ -1099,7 +1138,7 @@ func TestSendMessage(t *testing.T) {
 // also checks that a room ID without the ! sigil is rejected without a request,
 // and that a room ID goes on the wire escaped as one path segment. A success
 // reply that breaks off counts as sent, because the homeserver reports every
-// failure with an error status. An error status that breaks off fails. A
+// failure with an error status. An error reply that breaks off fails. A
 // success reply that is not JSON fails too.
 func TestSendMessageToRoom(t *testing.T) {
 	t.Parallel()
@@ -1123,7 +1162,7 @@ func TestSendMessageToRoom(t *testing.T) {
 		t.Parallel()
 
 		c, _ := newScriptedClient(t, reply{status: http.StatusInternalServerError, rawBody: errorReadCloser{}})
-		require.Error(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
+		require.ErrorIs(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"), ErrUnexpectedStatus)
 	})
 
 	t.Run("success reply that is not JSON", func(t *testing.T) {

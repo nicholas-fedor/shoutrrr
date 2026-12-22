@@ -300,7 +300,8 @@ func TestSendLargeResponse(t *testing.T) {
 
 // TestSendBodyReadError verifies that a body that fails to read after a
 // success status is logged without failing the send, because the API accepted
-// the message, while after an error status the read error fails the send.
+// the message. After an error status, the send fails with the status and the read
+// error.
 func TestSendBodyReadError(t *testing.T) {
 	t.Parallel()
 
@@ -340,7 +341,9 @@ func TestSendBodyReadError(t *testing.T) {
 			err := service.SendContext(t.Context(), "Hello", nil)
 
 			if tt.wantErr {
+				require.ErrorIs(t, err, ErrSendFailed)
 				require.ErrorIs(t, err, errRead)
+				require.ErrorContains(t, err, "server returned status 400")
 				assert.Empty(t, logs.String())
 
 				return

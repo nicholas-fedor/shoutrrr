@@ -204,12 +204,13 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //
 // Returns:
 //   - error: the Matrix API error for a status outside 200 to 299,
-//     [ErrUnexpectedStatus] for such a status without one, the rate limit's
-//     error joined with ctx's error when ctx ends during a wait, the error of
-//     logging in again (returned by later requests too, unless ctx ended the
-//     login), or the request, read, or decoding error. Reading stops at
-//     [httpbody.MaxSize]. A status outside 200 to 299 is reported from the
-//     bytes read, and an oversized success body wraps [httpbody.ErrTooLarge].
+//     [ErrUnexpectedStatus] for such a status without one or whose body breaks
+//     off, the rate limit's error joined with ctx's error when ctx ends during
+//     a wait, the error of logging in again (returned by later requests too,
+//     unless ctx ended the login), or the request or decoding error.
+//     Reading stops at [httpbody.MaxSize]. A status outside 200 to 299 is
+//     reported from the bytes read, and an oversized success body wraps
+//     [httpbody.ErrTooLarge].
 func (c *client) apiDo(ctx context.Context, method, path string, body []byte, response any) error {
 	if c.loginErr != nil {
 		return c.loginErr
@@ -448,9 +449,10 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //     negative for any other request, and for a 429 that gives no wait.
 //   - error: for a status outside 200 to 299, the Matrix API error decoded
 //     from the first [httpbody.MaxSize] bytes of the body. Such a status
-//     without one gives [ErrUnexpectedStatus]. Otherwise it is the request,
-//     read, or decoding error. A 2xx body larger than [httpbody.MaxSize]
-//     fails to decode with [httpbody.ErrTooLarge].
+//     without one gives [ErrUnexpectedStatus], which also wraps the read error
+//     when the body breaks off. Otherwise it is the request or decoding error,
+//     which wraps [httpbody.ErrTooLarge] for a 2xx body larger than
+//     [httpbody.MaxSize].
 func (c *client) send(ctx context.Context, method, path string, body []byte, response any) (time.Duration, error) {
 	var reader io.Reader = http.NoBody
 	if body != nil {
@@ -489,20 +491,19 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 	accepted := res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices
 	if !accepted {
 		resBody, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
-		if readErr != nil && !errors.Is(readErr, httpbody.ErrTooLarge) {
-			return noRetry, fmt.Errorf("reading %s response body: %w", method, readErr)
-		}
-
 		resError := &apiResError{}
-		err = json.Unmarshal(resBody, resError, jsonopts.Default)
+
+		// A body that breaks off is not decoded, because a wait at its end can
+		// have lost digits. Only the Retry-After header then gives a wait.
+		if readErr != nil && !errors.Is(readErr, httpbody.ErrTooLarge) {
+			return retryWait(res, resError), fmt.Errorf("%w: %v: reading %s response body: %w", ErrUnexpectedStatus, res.Status, method, readErr)
+		}
 
 		// A proxy in front of the homeserver can answer a 429 with its own
 		// body, so the Retry-After header counts even when the body is not a
 		// Matrix error.
-		wait := noRetry
-		if res.StatusCode == http.StatusTooManyRequests {
-			wait = retryWait(res.Header, resError)
-		}
+		err = json.Unmarshal(resBody, resError, jsonopts.Default)
+		wait := retryWait(res, resError)
 
 		if err != nil {
 			return wait, fmt.Errorf(
@@ -831,14 +832,18 @@ func retryFits(ctx context.Context, wait time.Duration) bool {
 // wait.
 //
 // Parameters:
-//   - header: the response headers.
+//   - res: the response, of which only the status and headers are read.
 //   - resError: the decoded error body.
 //
 // Returns:
-//   - time.Duration: the wait, zero or more, or a negative wait when neither
-//     gives one.
-func retryWait(header http.Header, resError *apiResError) time.Duration {
-	if wait, ok := httpclient.RetryAfter(header); ok {
+//   - time.Duration: the wait, zero or more. It is negative for any status but
+//     429, and when neither gives one.
+func retryWait(res *http.Response, resError *apiResError) time.Duration {
+	if res.StatusCode != http.StatusTooManyRequests {
+		return noRetry
+	}
+
+	if wait, ok := httpclient.RetryAfter(res.Header); ok {
 		return wait
 	}
 
