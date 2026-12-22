@@ -51,7 +51,9 @@ mkdir -p $HOME/go/bin && curl -L $(curl -s https://api.github.com/repos/nicholas
 
 ## Container Images
 
-Shoutrrr provides lightweight Docker images built from `scratch`, containing only the static binary, CA certificates, and timezone data. They support multiple architectures (amd64, arm64, arm/v6, i386, riscv64). Images are available on Docker Hub and GitHub Container Registry (GHCR).
+Shoutrrr provides lightweight Docker images built from `scratch`, containing only the static binary, CA certificates, timezone data, and license files.
+They support multiple architectures (amd64, arm64, arm/v6, i386, riscv64).
+Images are available on Docker Hub and GitHub Container Registry (GHCR).
 {{< tabs >}}
 
 {{< tab name="Docker Hub" >}}

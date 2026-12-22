@@ -6,7 +6,11 @@ weight: 2
 
 ## Overview
 
-The Shoutrrr Docker image provides a lightweight containerized version of the Shoutrrr CLI. It supports all architectures (amd64, arm64, arm/v6, i386, riscv64) and is available on Docker Hub (`nickfedor/shoutrrr`) and GHCR (`ghcr.io/nicholas-fedor/shoutrrr`). The image is built from `scratch` and contains only the static binary, CA certificates, and timezone data. Tags include `latest` (stable production), versioned tags (e.g., `0.21.2`), and `nightly` (rolling release).
+The Shoutrrr Docker image provides a lightweight containerized version of the Shoutrrr CLI.
+It supports all architectures (amd64, arm64, arm/v6, i386, riscv64) and is available on Docker Hub (`nickfedor/shoutrrr`) and GHCR (`ghcr.io/nicholas-fedor/shoutrrr`).
+The image is built from `scratch` and contains only the static binary, CA certificates, timezone data, and license files.
+The licenses of Shoutrrr and the third-party code it includes are in `/usr/share/licenses/shoutrrr/`.
+Tags include `latest` (stable production), versioned tags (e.g., `0.21.2`), and `nightly` (rolling release).
 
 ## Usage
 
