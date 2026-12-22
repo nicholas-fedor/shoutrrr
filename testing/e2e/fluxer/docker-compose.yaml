@@ -14,7 +14,7 @@
 
 services:
   fluxer:
-    image: ghcr.io/fluxerapp/fluxer:2026.1221.210116@sha256:c2782f8386a820473d518f824f8dbe71842054af85bba8d6c8f69ea0cf9de57c
+    image: ghcr.io/fluxerapp/fluxer:2026.1221.224243@sha256:604394150d143a88c9366b1fe84d3f9ea009a46da38c5035854f090871143ecb
     container_name: shoutrrr-fluxer
     ports:
       - "127.0.0.1:${FLUXER_PORT:-8080}:8080"
