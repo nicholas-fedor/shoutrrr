@@ -13,6 +13,7 @@ var (
 	// ErrSendFailed indicates that sending a Signalgrid notification failed.
 	ErrSendFailed = errors.New("failed to send signalgrid notification")
 
-	// ErrUnexpectedStatus indicates that the Signalgrid API returned a non-success HTTP status.
+	// ErrUnexpectedStatus indicates that the Signalgrid API returned a
+	// non-success HTTP status, or a reply without a code of 200.
 	ErrUnexpectedStatus = errors.New("signalgrid API returned unexpected status")
 )

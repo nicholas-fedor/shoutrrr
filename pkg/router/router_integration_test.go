@@ -609,6 +609,7 @@ var fixtures = []fixture{
 		scheme:  "signalgrid",
 		url:     "signalgrid://SECRETsignalgridKEY@SECRETsignalgridCHANNEL",
 		secrets: []string{"SECRETsignalgridKEY", "SECRETsignalgridCHANNEL"},
+		body:    `{"text":"OK","code":"200"}`,
 	},
 	{
 		scheme:  "slack",

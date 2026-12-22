@@ -9,11 +9,13 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -81,6 +83,31 @@ func newRespondingClient(t *testing.T, status string, statusCode int, body strin
 	}).Once()
 
 	return client, captured
+}
+
+// newCutOffClient returns a mock HTTP client that expects one request and
+// answers with the given status and a body that breaks off after its first
+// bytes, as when the connection drops in the middle of a reply.
+//
+// Parameters:
+//   - t: the test that owns the mock.
+//   - status: the response status line, such as "200 OK".
+//   - statusCode: the response status code.
+//
+// Returns:
+//   - *mocks.MockHTTPClient: the client.
+func newCutOffClient(t *testing.T, status string, statusCode int) *mocks.MockHTTPClient {
+	t.Helper()
+
+	body := io.MultiReader(strings.NewReader(`{"ruuid":"bc0e`), iotest.ErrReader(io.ErrUnexpectedEOF))
+	client := mocks.NewMockHTTPClient(t)
+	client.EXPECT().Do(mock.Anything).Return(&http.Response{
+		Status:     status,
+		StatusCode: statusCode,
+		Body:       io.NopCloser(body),
+	}, nil).Once()
+
+	return client
 }
 
 // newTestService returns a service initialized from rawURL that logs to the
@@ -337,6 +364,100 @@ func TestSendContextErrors(t *testing.T) {
 
 		require.ErrorIs(t, service.SendContext(ctx, "message", nil), context.Canceled)
 	})
+}
+
+// TestSendCutOffReply verifies that a reply whose body breaks off before its
+// code fails the send with the read error.
+//
+// Signalgrid refuses a notification with a success status too, so a success
+// status alone does not count as sent. An error status stays in the error.
+func TestSendCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	t.Run("success status", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "signalgrid://clientkey@channeltoken")
+		service.SetHTTPClient(newCutOffClient(t, "200 OK", http.StatusOK))
+
+		err := service.Send("cut off", nil)
+
+		require.ErrorIs(t, err, ErrSendFailed)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	})
+
+	t.Run("error status", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "signalgrid://clientkey@channeltoken")
+		service.SetHTTPClient(newCutOffClient(t, "500 Internal Server Error", http.StatusInternalServerError))
+
+		err := service.Send("cut off", nil)
+
+		require.ErrorIs(t, err, ErrSendFailed)
+		require.ErrorIs(t, err, ErrUnexpectedStatus)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		assert.ErrorContains(t, err, "500 Internal Server Error")
+	})
+}
+
+// TestSendReplyCode verifies that a reply with a success status counts as sent
+// only when its code is 200.
+//
+// A code that was read decides, even when the rest of the reply cannot be read.
+func TestSendReplyCode(t *testing.T) {
+	t.Parallel()
+
+	// tests lists 200 replies with the text of the expected error, which is
+	// empty for an accepted notification.
+	tests := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{name: "accepted string", body: `{"text":"OK","code":"200"}`, wantErr: ""},
+		{name: "accepted number", body: `{"text":"OK","code":200}`, wantErr: ""},
+		{name: "accepted escaped string", body: `{"text":"OK","code":"\u0032\u0030\u0030"}`, wantErr: ""},
+		{name: "accepted then broken off", body: `{"text":"OK","code":"200","node":"dp`, wantErr: ""},
+		{name: "refused string", body: `{"text":"Unauthorized","code":"401"}`, wantErr: `code "401": "Unauthorized"`},
+		{name: "refused number", body: `{"text":"Unauthorized","code":401}`, wantErr: `code "401": "Unauthorized"`},
+		{
+			name:    "refused then broken off",
+			body:    `{"text":"Unauthorized","code":"401","node":"dp`,
+			wantErr: `code "401": "Unauthorized"`,
+		},
+		{
+			name:    "refused and oversized",
+			body:    `{"text":"Unauthorized","code":"401"}` + strings.Repeat(" ", httpbody.MaxSize),
+			wantErr: `code "401": "Unauthorized"`,
+		},
+		{name: "no code", body: `{"text":"OK"}`, wantErr: "no code in the reply"},
+		{name: "null code", body: `{"text":"OK","code":null}`, wantErr: "no code in the reply"},
+		{name: "empty code", body: `{"text":"OK","code":""}`, wantErr: `code "": "OK"`},
+		{name: "empty body", body: "", wantErr: "decoding response"},
+		{name: "not JSON", body: "OK", wantErr: "decoding response"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			service := newTestService(t, "signalgrid://clientkey@channeltoken")
+			client, _ := newRespondingClient(t, "200 OK", http.StatusOK, tt.body)
+			service.SetHTTPClient(client)
+
+			err := service.Send("reply code", nil)
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, ErrSendFailed)
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 }
 
 // TestSendDefaultClient verifies that a send with a nil *http.Client uses a
