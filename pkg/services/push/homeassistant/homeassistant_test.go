@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -83,6 +84,31 @@ func newRespondingClient(t *testing.T, status string, statusCode int, body strin
 	}).Once()
 
 	return client, captured
+}
+
+// newCutOffClient returns a mock HTTP client that expects one request and
+// answers with the given status and a body that breaks off after its first
+// bytes, as when the connection drops in the middle of a reply.
+//
+// Parameters:
+//   - t: the test that owns the mock.
+//   - status: the response status line, such as "200 OK".
+//   - statusCode: the response status code.
+//
+// Returns:
+//   - *mocks.MockHTTPClient: the client.
+func newCutOffClient(t *testing.T, status string, statusCode int) *mocks.MockHTTPClient {
+	t.Helper()
+
+	body := io.MultiReader(strings.NewReader(`[{"entity_id":`), iotest.ErrReader(io.ErrUnexpectedEOF))
+	client := mocks.NewMockHTTPClient(t)
+	client.EXPECT().Do(mock.Anything).Return(&http.Response{
+		Status:     status,
+		StatusCode: statusCode,
+		Body:       io.NopCloser(body),
+	}, nil).Once()
+
+	return client
 }
 
 // newTestService returns a service initialized from rawURL that logs to the
@@ -262,6 +288,39 @@ func TestSendAcceptsCreated(t *testing.T) {
 	service.SetHTTPClient(client)
 
 	require.NoError(t, service.Send("created", nil))
+}
+
+// TestSendCutOffReply verifies that a reply whose body breaks off keeps the
+// outcome of its status.
+//
+// A success status counts as sent, because Home Assistant accepted the
+// notification and a retry would deliver it twice. An error status fails with
+// that status and the read error.
+func TestSendCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	t.Run("success status", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "homeassistant://s3cret@ha.example.com")
+		service.SetHTTPClient(newCutOffClient(t, "200 OK", http.StatusOK))
+
+		require.NoError(t, service.Send("cut off", nil))
+	})
+
+	t.Run("error status", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "homeassistant://s3cret@ha.example.com")
+		service.SetHTTPClient(newCutOffClient(t, "500 Internal Server Error", http.StatusInternalServerError))
+
+		err := service.Send("cut off", nil)
+
+		require.ErrorIs(t, err, ErrSendFailed)
+		require.ErrorIs(t, err, ErrUnexpectedStatus)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		assert.ErrorContains(t, err, "500 Internal Server Error")
+	})
 }
 
 // TestSendOversizedBody verifies that a response body over [httpbody.MaxSize]

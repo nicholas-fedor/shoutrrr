@@ -166,7 +166,8 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - config: The resolved configuration used to build the URL and payload.
 //
 // Returns:
-//   - error: the request error, or an error for a non-success status.
+//   - error: the request error, or [ErrUnexpectedStatus] for a status other
+//     than 200 or 201.
 func (s *Service) send(ctx context.Context, message string, config *Config) error {
 	payload, postURL, err := buildRequest(message, config)
 	if err != nil {
@@ -186,14 +187,15 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 		return fmt.Errorf("sending request: %w", redact.URLError(err))
 	}
 
+	res.Body = httpbody.Limit(res.Body, res.ContentLength)
 	defer func() { _ = res.Body.Close() }()
 
-	responseBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
-	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-		return fmt.Errorf("reading response body: %w", err)
-	}
-
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+		responseBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
+		if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
+			return fmt.Errorf("%w: %s: reading response body: %w", ErrUnexpectedStatus, res.Status, err)
+		}
+
 		return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, string(responseBody))
 	}
 

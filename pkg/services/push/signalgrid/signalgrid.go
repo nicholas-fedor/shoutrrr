@@ -32,12 +32,23 @@ type Service struct {
 	pkr format.PropKeyResolver
 }
 
-// Settings for requests to the Push API.
+// apiResponse is the part of a Push API reply that reports the outcome.
+type apiResponse struct {
+	// Code is the outcome as an HTTP status code. The Push API documents it as
+	// a string, and a number is read too.
+	Code any `json:"code"`
+	// Text describes the outcome, "OK" for an accepted notification.
+	Text string `json:"text"`
+}
+
+// Settings for requests to the Push API and its replies.
 const (
 	// apiURL is the Signalgrid Push API endpoint.
 	apiURL = "https://api.signalgrid.co/v1/push"
 	// contentType is the form encoding required by the Push API.
 	contentType = "application/x-www-form-urlencoded"
+	// codeAccepted is the code in the reply to an accepted notification.
+	codeAccepted = "200"
 )
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -181,7 +192,9 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 //   - config: The resolved configuration used to populate remaining form fields.
 //
 // Returns:
-//   - error: the request error, or an error for a non-success status.
+//   - error: the request error, the error of a reply that cannot be decoded,
+//     or [ErrUnexpectedStatus] when the HTTP status or the reply's code does
+//     not report success.
 func (s *Service) send(ctx context.Context, message string, config *Config) error {
 	data := url.Values{}
 	data.Set("client_key", config.ClientKey)
@@ -215,16 +228,35 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 		return fmt.Errorf("sending request: %w", redact.URLError(err))
 	}
 
+	res.Body = httpbody.Limit(res.Body, res.ContentLength)
 	defer func() { _ = res.Body.Close() }()
 
-	responseBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
-	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-		return fmt.Errorf("reading response body: %w", err)
-	}
-
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
+		responseBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
+		if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
+			return fmt.Errorf("%w: %s: reading response body: %w", ErrUnexpectedStatus, res.Status, err)
+		}
+
 		return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, string(responseBody))
 	}
 
-	return nil
+	// Signalgrid refuses a notification with a success status too, so only the
+	// code tells an accepted notification from a refused one. A code that was
+	// read decides, even when the rest of the reply cannot be read.
+	var response apiResponse
+
+	decodeErr := httpbody.DecodeJSON(res.Body, &response)
+
+	switch response.Code {
+	case codeAccepted, float64(http.StatusOK):
+		return nil
+	case nil:
+		if decodeErr != nil {
+			return fmt.Errorf("decoding response: %w", decodeErr)
+		}
+
+		return fmt.Errorf("%w: no code in the reply: %q", ErrUnexpectedStatus, response.Text)
+	default:
+		return fmt.Errorf("%w: code %q: %q", ErrUnexpectedStatus, fmt.Sprint(response.Code), response.Text)
+	}
 }
