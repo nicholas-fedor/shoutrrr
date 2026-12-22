@@ -518,6 +518,38 @@ func TestAPIDoLogsInAgain(t *testing.T) {
 	}
 }
 
+// TestSendMessageToRoomFailedRenewal verifies that a message the homeserver
+// refused with an unknown token fails when a reply of the new login breaks off.
+// The next message fails with the same error without being sent.
+func TestSendMessageToRoomFailedRenewal(t *testing.T) {
+	t.Parallel()
+
+	cutOff := reply{status: http.StatusOK, rawBody: errorReadCloser{}}
+
+	// tests lists the login replies after the refused message.
+	tests := map[string][]reply{
+		"login flows": {cutOff},
+		"login":       {ok(`{"flows":[{"type":"m.login.password"}]}`), cutOff},
+	}
+
+	for name, replies := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, httpClient := newScriptedClient(t, append([]reply{unknownToken}, replies...)...)
+			c.accessToken = "old"
+
+			service := &Service{}
+			require.NoError(t, service.Initialize(parseTestURL(t, passwordURL), nil))
+			c.renewal = loginRenewal{service: service, account: service.Config.loginKey(), rejected: ""}
+
+			require.ErrorIs(t, c.sendMessageToRoom(t.Context(), testEvent, "!one:matrix.example.com"), httpbody.ErrReadFailed)
+			require.ErrorIs(t, c.sendMessageToRoom(t.Context(), testEvent, "!two:matrix.example.com"), httpbody.ErrReadFailed)
+			assert.Len(t, httpClient.requests, 1+len(replies))
+		})
+	}
+}
+
 // rateLimited returns a 429 reply in the Matrix error format. A non-empty
 // retryAfter sets the Retry-After header.
 //
@@ -821,6 +853,16 @@ func TestJoinRoom(t *testing.T) {
 		assert.Empty(t, roomID)
 	})
 
+	t.Run("reply that breaks off", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := newScriptedClient(t, reply{status: http.StatusOK, rawBody: errorReadCloser{}})
+		roomID, err := c.joinRoom(t.Context(), "#test:matrix.example.com")
+
+		require.ErrorIs(t, err, httpbody.ErrReadFailed)
+		assert.Empty(t, roomID)
+	})
+
 	t.Run("reply without a room ID", func(t *testing.T) {
 		t.Parallel()
 
@@ -1055,7 +1097,10 @@ func TestSendMessage(t *testing.T) {
 
 // TestSendMessageToRoom verifies that a failed message request is reported. It
 // also checks that a room ID without the ! sigil is rejected without a request,
-// and that a room ID goes on the wire escaped as one path segment.
+// and that a room ID goes on the wire escaped as one path segment. A success
+// reply that breaks off counts as sent, because the homeserver reports every
+// failure with an error status. An error status that breaks off fails. A
+// success reply that is not JSON fails too.
 func TestSendMessageToRoom(t *testing.T) {
 	t.Parallel()
 
@@ -1063,6 +1108,28 @@ func TestSendMessageToRoom(t *testing.T) {
 		t.Parallel()
 
 		c, _ := newScriptedClient(t, failed("mock error"))
+		require.Error(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
+	})
+
+	t.Run("success reply that breaks off", func(t *testing.T) {
+		t.Parallel()
+
+		c, httpClient := newScriptedClient(t, reply{status: http.StatusOK, rawBody: errorReadCloser{}})
+		require.NoError(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
+		assert.Len(t, httpClient.requests, 1)
+	})
+
+	t.Run("error reply that breaks off", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := newScriptedClient(t, reply{status: http.StatusInternalServerError, rawBody: errorReadCloser{}})
+		require.Error(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
+	})
+
+	t.Run("success reply that is not JSON", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := newScriptedClient(t, ok("<html>Sign in to the network</html>"))
 		require.Error(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
 	})
 

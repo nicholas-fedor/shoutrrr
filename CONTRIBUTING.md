@@ -229,6 +229,11 @@ Every service follows the same rules, so services behave alike for users and for
 - Count the message as sent when the provider reports refusals by status and the body of a success reply cannot be read.
   This includes a provider whose success replies also carry an outcome, such as Pushover.
   The provider already has the message, so an error would make a caller that retries send it twice.
+  `httpbody.DecodeJSON` reports such a body as `httpbody.ErrReadFailed`, also through `jsonclient.Do`.
+  A service may still fail a success reply that is not JSON.
+  An HTML page can come from an intermediate server and does not show that the provider has the message.
+- An outcome that was read before the body broke off may decide the send in either direction.
+  Slack's `ok` then counts the message as sent, and an error that Telegram names or a failure `code` from Bark fails the send.
 - Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body fails with `httpbody.ErrTooLarge` instead of being read on.
 - Within that limit, read each response body to its end before closing it, so the next request or send can reuse the connection.
   `httpbody.Read` and decoding a reply read it to its end.

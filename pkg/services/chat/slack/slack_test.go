@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -24,9 +25,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
-
-// failingReader is a response body whose reads fail.
-type failingReader struct{}
 
 // recordedRequest is a request a recording client received.
 type recordedRequest struct {
@@ -208,7 +206,6 @@ func TestSendWebhook(t *testing.T) {
 //   - It fails a reply of "ok" with any status but 200.
 //   - It reports the status of a redirect, whatever its body.
 //   - It reports the transport error without the webhook secret.
-//   - It reports a body read error.
 func TestSendWebhookErrors(t *testing.T) {
 	t.Parallel()
 
@@ -267,21 +264,6 @@ func TestSendWebhookErrors(t *testing.T) {
 
 		require.ErrorIs(t, err, errTransport)
 		assert.NotContains(t, err.Error(), "123456789123456789123456")
-	})
-
-	t.Run("body read error", func(t *testing.T) {
-		t.Parallel()
-
-		client := mocks.NewMockHTTPClient(t)
-		client.EXPECT().Do(mock.Anything).Return(&http.Response{
-			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(failingReader{}),
-		}, nil).Once()
-
-		err := newTestService(t, testWebhookServiceURL, client, io.Discard).Send("Message", nil)
-
-		require.ErrorIs(t, err, errTransport)
-		require.ErrorContains(t, err, "failed to read response body")
 	})
 }
 
@@ -387,6 +369,61 @@ func TestSendAPIErrors(t *testing.T) {
 	})
 }
 
+// TestSendCutOffReply verifies how a send treats a reply whose body breaks off.
+//
+//   - A webhook reply with a 200 status counts as sent, because Slack answers a
+//     failure with an error status. It fails once it has started to say
+//     something other than "ok".
+//   - An API reply counts as sent only once it has said that the request
+//     succeeded, because Slack reports a failure with a 200 status there.
+//   - An error status fails.
+func TestSendCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what each reply holds before its body breaks off.
+	tests := []struct {
+		name       string
+		serviceURL string
+		body       string
+		status     int
+		wantErr    bool
+	}{
+		{name: "webhook before any byte", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: ""},
+		{name: "webhook inside ok", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: "o"},
+		{name: "webhook after ok", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: "ok"},
+		{name: "webhook inside an error code", serviceURL: testWebhookServiceURL, status: http.StatusOK, body: "no_te", wantErr: true},
+		{name: "webhook with an error status", serviceURL: testWebhookServiceURL, status: http.StatusInternalServerError, body: "", wantErr: true},
+		{name: "webhook with another success status", serviceURL: testWebhookServiceURL, status: http.StatusAccepted, body: "", wantErr: true},
+		{name: "API after ok", serviceURL: testAPIServiceURL, status: http.StatusOK, body: `{"ok":true,"channel":`},
+		{name: "API before any byte", serviceURL: testAPIServiceURL, status: http.StatusOK, body: "", wantErr: true},
+		{name: "API after a failure", serviceURL: testAPIServiceURL, status: http.StatusOK, body: `{"ok":false,"error":`, wantErr: true},
+		{name: "API with invalid JSON after ok", serviceURL: testAPIServiceURL, status: http.StatusOK, body: `{"ok":true,<`, wantErr: true},
+		{name: "API with an error status", serviceURL: testAPIServiceURL, status: http.StatusInternalServerError, body: `{"ok":true,`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := mocks.NewMockHTTPClient(t)
+			client.EXPECT().Do(mock.Anything).Return(&http.Response{
+				StatusCode: tt.status,
+				Status:     http.StatusText(tt.status),
+				Body:       io.NopCloser(io.MultiReader(strings.NewReader(tt.body), iotest.ErrReader(io.ErrUnexpectedEOF))),
+			}, nil).Once()
+
+			err := newTestService(t, tt.serviceURL, client, io.Discard).Send("Message", nil)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
 // TestSendParams verifies that params apply to a single send without changing
 // the service config, and that an unknown param fails the send.
 func TestSendParams(t *testing.T) {
@@ -483,16 +520,4 @@ func TestSetHTTPClient(t *testing.T) {
 	service.SetHTTPClient(client)
 	service.SetHTTPClient((*http.Client)(nil))
 	assert.Same(t, defaultClient, service.client.Client())
-}
-
-// Read fails with errTransport.
-//
-// Parameters:
-//   - []byte: unused.
-//
-// Returns:
-//   - int: always 0.
-//   - error: always errTransport.
-func (failingReader) Read([]byte) (int, error) {
-	return 0, errTransport
 }

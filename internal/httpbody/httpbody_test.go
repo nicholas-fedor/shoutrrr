@@ -362,7 +362,10 @@ func TestDecodeJSON(t *testing.T) {
 }
 
 // TestDecodeJSONErrors verifies that a body that is not one JSON value fails
-// with the decoding error, and that a failed read is reported through it.
+// with the decoding error. A JSON body that breaks off fails with
+// [httpbody.ErrReadFailed] and the read error. A body that is invalid before it
+// breaks off, or that ends early without a read error, is not reported as a
+// failed read.
 func TestDecodeJSONErrors(t *testing.T) {
 	t.Parallel()
 
@@ -382,9 +385,37 @@ func TestDecodeJSONErrors(t *testing.T) {
 			reader:  strings.NewReader(`{"name":"a"} {"name":"b"}`),
 			wantErr: nil,
 		},
-		"read error": {
+		"JSON that ends early": {
+			reader:  strings.NewReader(`{"name":`),
+			wantErr: nil,
+		},
+		"wrong type before a read error": {
+			reader:  io.MultiReader(strings.NewReader(`{"name":true,`), iotest.ErrReader(errRead)),
+			wantErr: nil,
+		},
+		"not JSON before a read error": {
+			reader:  io.MultiReader(strings.NewReader("<html>"), iotest.ErrReader(errRead)),
+			wantErr: nil,
+		},
+		"not JSON with a read error": {
+			reader:  iotest.DataErrReader(io.MultiReader(strings.NewReader("<html>"), iotest.ErrReader(errRead))),
+			wantErr: nil,
+		},
+		"read error before any byte": {
+			reader:  iotest.ErrReader(errRead),
+			wantErr: errRead,
+		},
+		"read error inside the value": {
 			reader:  io.MultiReader(strings.NewReader(`{"name":`), iotest.ErrReader(errRead)),
 			wantErr: errRead,
+		},
+		"read error after the value": {
+			reader:  io.MultiReader(strings.NewReader(`{"name":"a"}`), iotest.ErrReader(errRead)),
+			wantErr: errRead,
+		},
+		"unexpected end inside the value": {
+			reader:  io.MultiReader(strings.NewReader(`{"name":`), iotest.ErrReader(io.ErrUnexpectedEOF)),
+			wantErr: io.ErrUnexpectedEOF,
 		},
 	}
 
@@ -399,9 +430,14 @@ func TestDecodeJSONErrors(t *testing.T) {
 			require.Error(t, err)
 			require.NotErrorIs(t, err, httpbody.ErrTooLarge)
 
-			if tc.wantErr != nil {
-				require.ErrorIs(t, err, tc.wantErr)
+			if tc.wantErr == nil {
+				require.NotErrorIs(t, err, httpbody.ErrReadFailed)
+
+				return
 			}
+
+			require.ErrorIs(t, err, httpbody.ErrReadFailed)
+			require.ErrorIs(t, err, tc.wantErr)
 		})
 	}
 }

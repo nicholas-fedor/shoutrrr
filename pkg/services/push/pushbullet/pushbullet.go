@@ -2,11 +2,13 @@ package pushbullet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -172,7 +174,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 
 // doSend sends a push to the target it names. The API answers every failure
 // with an error status, so a push counts as sent once the API accepts it,
-// whatever its copy of the push says.
+// whatever its copy of the push says and even when that copy breaks off.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
@@ -193,7 +195,8 @@ func doSend(ctx context.Context, client types.HTTPClient, token string, push *Pu
 
 	// The reply is the created push. It is decoded only to reject a reply that
 	// is not JSON, such as a page from an intermediate server.
-	if err := jsonclient.Do(client, req, &struct{}{}); err != nil {
+	err = jsonclient.Do(client, req, &struct{}{})
+	if err != nil && !errors.Is(err, httpbody.ErrReadFailed) {
 		// Every Pushbullet error has a message. A JSON body without one, such
 		// as a proxy's, is not the API's error.
 		errorResponse := &ResponseError{}

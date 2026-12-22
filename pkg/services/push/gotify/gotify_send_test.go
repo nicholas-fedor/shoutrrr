@@ -181,12 +181,55 @@ func TestSendRequestErrorResponses(t *testing.T) {
 	}
 }
 
+// TestSendRequestCutOffReply verifies how sendRequest treats a reply whose body breaks off.
+// A success status counts as sent, because Gotify reports every failure with an
+// error status. An error status and a page that is not JSON fail.
+func TestSendRequestCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what each reply holds before its body breaks off.
+	tests := []struct {
+		name       string
+		body       string
+		statusCode int
+		wantErr    bool
+	}{
+		{name: "success before any byte", statusCode: http.StatusOK, body: ""},
+		{name: "success inside the reply", statusCode: http.StatusOK, body: `{"id":1,`},
+		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},
+		{name: "error status", statusCode: http.StatusInternalServerError, body: `{"id":1,`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := typesmocks.NewMockHTTPClient(t)
+			client.EXPECT().Do(mock.Anything).Return(&http.Response{
+				StatusCode: tt.statusCode,
+				Status:     http.StatusText(tt.statusCode),
+				Body:       io.NopCloser(io.MultiReader(strings.NewReader(tt.body), iotest.ErrReader(io.ErrUnexpectedEOF))),
+			}, nil).Once()
+
+			service := newTestService(t, testServiceURL)
+
+			err := service.sendRequest(t.Context(), client, service.Config, testRequest)
+			if tt.wantErr {
+				require.ErrorIs(t, err, ErrSendFailed)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
 // TestSendRequestFailures verifies that each of these failures fails the send
 // with [ErrSendFailed]:
 //   - a transport error
 //   - a request that cannot be built
 //   - a request that cannot be encoded
-//   - a body that cannot be read
 //
 // The error of a transport failure or an unbuildable request leaves out the
 // token.
@@ -232,23 +275,5 @@ func TestSendRequestFailures(t *testing.T) {
 		request := &MessageRequest{Message: "Hello", Extras: map[string]any{"channel": make(chan int)}}
 
 		require.ErrorIs(t, service.sendRequest(t.Context(), client, service.Config, request), ErrSendFailed)
-	})
-
-	t.Run("body read error", func(t *testing.T) {
-		t.Parallel()
-
-		errRead := errors.New("connection reset")
-
-		service := newTestService(t, testServiceURL)
-		client := typesmocks.NewMockHTTPClient(t)
-		client.EXPECT().Do(mock.Anything).Return(&http.Response{
-			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(iotest.ErrReader(errRead)),
-		}, nil).Once()
-
-		err := service.sendRequest(t.Context(), client, service.Config, testRequest)
-
-		require.ErrorIs(t, err, ErrSendFailed)
-		require.ErrorIs(t, err, errRead)
 	})
 }

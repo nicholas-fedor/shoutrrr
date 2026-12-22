@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -320,6 +321,51 @@ func TestSendReportsFailures(t *testing.T) {
 			require.True(t, ok, "the error should carry the Telegram API error")
 			assert.Equal(t, tt.wantCode, apiErr.ErrorCode)
 			assert.Equal(t, tt.wantDescription, apiErr.Description)
+		})
+	}
+}
+
+// TestSendCutOffReply verifies how a send treats a reply whose body breaks off.
+// A success status counts as sent, because Telegram reports every failure with an
+// error status. An error status and a page that is not JSON fail.
+// An error that the reply names before the break fails too.
+func TestSendCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what each reply holds before its body breaks off.
+	tests := []struct {
+		name       string
+		body       string
+		statusCode int
+		wantErr    bool
+	}{
+		{name: "success before any byte", statusCode: http.StatusOK, body: ""},
+		{name: "success inside the reply", statusCode: http.StatusOK, body: `{"ok":true,"result":{"message_id":`},
+		{name: "error code inside the reply", statusCode: http.StatusOK, body: `{"ok":false,"error_code":403,`, wantErr: true},
+		{name: "description inside the reply", statusCode: http.StatusOK, body: `{"ok":false,"description":"Forbidden",`, wantErr: true},
+		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},
+		{name: "error status", statusCode: http.StatusInternalServerError, body: `{"ok":true,"result":{"message_id":`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			service := newSendingService(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				res := newResponse(req, tt.statusCode, "")
+				res.Body = io.NopCloser(io.MultiReader(strings.NewReader(tt.body), iotest.ErrReader(io.ErrUnexpectedEOF)))
+
+				return res, nil
+			}))
+
+			err := service.Send("Message", nil)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

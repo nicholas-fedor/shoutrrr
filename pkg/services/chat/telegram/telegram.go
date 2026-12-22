@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -185,7 +186,13 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 			payload.MessageThreadID = target.threadID
 			reply = apiReply[struct{}]{}
 
-			if err := call(ctx, &client, http.MethodPost, endpoint, &payload, &reply); err != nil {
+			err := call(ctx, &client, http.MethodPost, endpoint, &payload, &reply)
+
+			// A success reply that breaks off before it names an error counts
+			// as sent, because the Bot API reports every failure with an error
+			// status.
+			_, named := errors.AsType[*responseError](err)
+			if err != nil && (named || !errors.Is(err, httpbody.ErrReadFailed)) {
 				return fmt.Errorf("sending to chat %q: sending message: %w", target.chat, err)
 			}
 

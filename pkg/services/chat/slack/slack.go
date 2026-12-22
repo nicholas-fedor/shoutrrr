@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
@@ -36,6 +37,8 @@ type Service struct {
 const (
 	// apiPostMessage is the Slack API endpoint for sending messages.
 	apiPostMessage = "https://slack.com/api/chat.postMessage"
+	// webhookAccepted is the body of a webhook's reply to a posted message.
+	webhookAccepted = "ok"
 )
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -146,7 +149,9 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 	s.client.Set(client)
 }
 
-// sendAPI sends a notification using the Slack API.
+// sendAPI sends a notification using the Slack API. A reply that breaks
+// off counts as sent only once it has said that the request succeeded, because
+// Slack also reports failures with a 200 status.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
@@ -164,7 +169,9 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 	req.Header.Set("Authorization", config.Token.Authorization())
 
 	response := APIResponse{}
-	if err := jsonclient.Do(s.client.Client(), req, &response); err != nil {
+
+	err = jsonclient.Do(s.client.Client(), req, &response)
+	if err != nil && (!response.Ok || !errors.Is(err, httpbody.ErrReadFailed)) {
 		return fmt.Errorf("posting to Slack API: %w", err)
 	}
 
@@ -183,7 +190,9 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 	return nil
 }
 
-// sendWebhook sends a notification using a Slack webhook.
+// sendWebhook sends a notification using a Slack webhook. A 200 reply
+// that breaks off counts as sent, because Slack reports failures with an error
+// status. It fails once it has started to say something other than "ok".
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
@@ -212,6 +221,10 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 	// webhook's error.
 	resBytes, err := httpbody.Read(res.Body, httpbody.MaxSize)
 	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
+		if res.StatusCode == http.StatusOK && strings.HasPrefix(webhookAccepted, string(resBytes)) {
+			return nil
+		}
+
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
 
@@ -221,7 +234,7 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 
 	// Slack answers a posted message with 200 and "ok", and a failure with an
 	// error code such as invalid_payload as the body.
-	if !redirected && len(resBytes) != 0 && string(resBytes) != "ok" {
+	if !redirected && len(resBytes) != 0 && string(resBytes) != webhookAccepted {
 		return fmt.Errorf("%w: %s", ErrWebhookResponseFailure, resBytes)
 	}
 
