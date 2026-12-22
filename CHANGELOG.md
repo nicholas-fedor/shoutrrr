@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Name the status when an error reply breaks off by @nicholas-fedor in [#2617](https://github.com/nicholas-fedor/shoutrrr/pull/2617)
 - Count a send as delivered when its success reply breaks off by @nicholas-fedor in [#2615](https://github.com/nicholas-fedor/shoutrrr/pull/2615)
 - Report the real outcome of home assistant and signalgrid sends by @nicholas-fedor in [#2613](https://github.com/nicholas-fedor/shoutrrr/pull/2613)
 - Escape all Markdown syntax when converting text by @nicholas-fedor in [#2607](https://github.com/nicholas-fedor/shoutrrr/pull/2607)
