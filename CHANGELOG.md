@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report the real outcome of home assistant and signalgrid sends by @nicholas-fedor in [#2613](https://github.com/nicholas-fedor/shoutrrr/pull/2613)
 - Escape all Markdown syntax when converting text by @nicholas-fedor in [#2607](https://github.com/nicholas-fedor/shoutrrr/pull/2607)
 - Convert HTML to Markdown through the token walk by @nicholas-fedor in [#2600](https://github.com/nicholas-fedor/shoutrrr/pull/2600)
 - Convert markdown to text through its rendered html by @nicholas-fedor in [#2582](https://github.com/nicholas-fedor/shoutrrr/pull/2582)
