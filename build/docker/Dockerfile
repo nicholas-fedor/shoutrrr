@@ -14,6 +14,8 @@ ARG TARGETPLATFORM
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 
+COPY LICENSE.md THIRD_PARTY_NOTICES.md /usr/share/licenses/shoutrrr/
+
 COPY --chmod=0755 ${TARGETPLATFORM}/shoutrrr /shoutrrr
 
 USER 65534:65534

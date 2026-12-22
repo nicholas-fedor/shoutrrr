@@ -91,6 +91,7 @@ archives:
         formats: ["zip"]
     files:
       - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     builds_info:
       mtime: "{{ .CommitDate }}"
 
@@ -134,6 +135,9 @@ dockers_v2:
       - "{{ .Version }}"
       - "latest"
     dockerfile: build/docker/Dockerfile
+    extra_files:
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     platforms:
       - linux/amd64
       - linux/386
@@ -165,6 +169,9 @@ dockers_v2:
       - "amd64-{{ .Version }}"
       - "amd64-latest"
     dockerfile: build/docker/Dockerfile
+    extra_files:
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     platforms:
       - linux/amd64
     labels:
@@ -189,6 +196,9 @@ dockers_v2:
       - "i386-{{ .Version }}"
       - "i386-latest"
     dockerfile: build/docker/Dockerfile
+    extra_files:
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     platforms:
       - linux/386
     labels:
@@ -213,6 +223,9 @@ dockers_v2:
       - "armhf-{{ .Version }}"
       - "armhf-latest"
     dockerfile: build/docker/Dockerfile
+    extra_files:
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     platforms:
       - linux/arm/v6
     labels:
@@ -237,6 +250,9 @@ dockers_v2:
       - "arm64v8-{{ .Version }}"
       - "arm64v8-latest"
     dockerfile: build/docker/Dockerfile
+    extra_files:
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     platforms:
       - linux/arm64
     labels:
@@ -261,6 +277,9 @@ dockers_v2:
       - "riscv64-{{ .Version }}"
       - "riscv64-latest"
     dockerfile: build/docker/Dockerfile
+    extra_files:
+      - LICENSE.md
+      - THIRD_PARTY_NOTICES.md
     platforms:
       - linux/riscv64
     labels:
