@@ -198,7 +198,9 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //   - path: the escaped API path, which the request uses as written.
 //   - body: the encoded JSON request body, sent byte for byte, or nil to
 //     send no body.
-//   - response: the value the JSON response is decoded into.
+//   - response: the value the JSON response is decoded into, or nil when the
+//     caller does not need the reply. The request then succeeds even when a
+//     success reply breaks off.
 //
 // Returns:
 //   - error: the Matrix API error for a status outside 200 to 299,
@@ -436,7 +438,9 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - method: the HTTP method.
 //   - path: the escaped API path, which the request uses as written.
 //   - body: the JSON request body, or nil to send none.
-//   - response: the value the JSON response is decoded into.
+//   - response: the value the JSON response is decoded into, or nil when the
+//     caller does not need the reply. The request then succeeds even when a
+//     success reply breaks off.
 //
 // Returns:
 //   - time.Duration: for a rate-limited request, the wait the homeserver
@@ -518,7 +522,18 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 		return wait, resError
 	}
 
-	if err = httpbody.DecodeJSON(res.Body, response); err != nil {
+	// A reply the caller does not need is decoded only to reject one that is
+	// not JSON, such as a page from an intermediate server. Whether it may break
+	// off is decided here, for this one reply. The code that sends a message
+	// could not tell it from the broken reply of a new login, which leaves the
+	// message unsent.
+	target := response
+	if target == nil {
+		target = &struct{}{}
+	}
+
+	err = httpbody.DecodeJSON(res.Body, target)
+	if err != nil && (response != nil || !errors.Is(err, httpbody.ErrReadFailed)) {
 		return noRetry, fmt.Errorf("decoding %s response: %w", method, err)
 	}
 
@@ -548,7 +563,9 @@ func (c *client) sendMessage(ctx context.Context, content apiReqSend, rooms []st
 }
 
 // sendMessageToRoom sends a message to a specific room using PUT method with transaction ID.
-// The room ID travels escaped as one path segment.
+// The room ID travels escaped as one path segment. A success reply that breaks
+// off counts as sent, because the homeserver reports every failure with an
+// error status.
 //
 // Parameters:
 //   - ctx: bounds the request.
@@ -568,8 +585,10 @@ func (c *client) sendMessageToRoom(ctx context.Context, event []byte, roomID str
 	path = append(path, apiSendMessage...)
 	path = appendTransactionID(path)
 
-	// The reply holds the sent event's ID, which the send does not need.
-	return c.apiDo(ctx, http.MethodPut, string(path), event, &struct{}{})
+	// The reply holds the sent event's ID, which the send does not need. An
+	// error for a message the homeserver has would post it twice, because a
+	// caller that retries sends it with a new transaction ID.
+	return c.apiDo(ctx, http.MethodPut, string(path), event, nil)
 }
 
 // sendToExplicitRooms sends a message to explicitly specified rooms, and keeps

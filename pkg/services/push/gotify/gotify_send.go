@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
 
 // sendRequest posts the message to the Gotify API and checks the response.
 // With header authentication, the token travels in the X-Gotify-Key header.
-// Otherwise the message URL carries it in its query.
+// Otherwise the message URL carries it in its query. A success reply that
+// breaks off counts as sent, because Gotify reports every failure with an error
+// status.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
@@ -43,7 +46,7 @@ func (s *Service) sendRequest(
 	// The reply is the created message. It is decoded only to reject a reply
 	// that is not JSON, such as a page from an intermediate server.
 	err = jsonclient.Do(client, req, &struct{}{})
-	if err == nil {
+	if err == nil || errors.Is(err, httpbody.ErrReadFailed) {
 		return nil
 	}
 

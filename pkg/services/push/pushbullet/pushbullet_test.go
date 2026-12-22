@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -307,6 +308,51 @@ func TestSendResponses(t *testing.T) {
 			service.SetHTTPClient(client)
 
 			require.NoError(t, service.Send("Message", nil))
+		})
+	}
+}
+
+// TestSendCutOffReply verifies how a send treats a reply whose body breaks off.
+// A success status counts as sent, because Pushbullet reports every failure with an
+// error status. An error status and a page that is not JSON fail.
+func TestSendCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what each reply holds before its body breaks off.
+	tests := []struct {
+		name       string
+		body       string
+		statusCode int
+		wantErr    bool
+	}{
+		{name: "success before any byte", statusCode: http.StatusOK, body: ""},
+		{name: "success inside the reply", statusCode: http.StatusOK, body: `{"iden":"abc",`},
+		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},
+		{name: "error status", statusCode: http.StatusInternalServerError, body: `{"iden":"abc",`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := mocks.NewMockHTTPClient(t)
+			client.EXPECT().Do(mock.Anything).Return(&http.Response{
+				StatusCode: tt.statusCode,
+				Status:     http.StatusText(tt.statusCode),
+				Body:       io.NopCloser(io.MultiReader(strings.NewReader(tt.body), iotest.ErrReader(io.ErrUnexpectedEOF))),
+			}, nil).Once()
+
+			service := newTestService(t, "pushbullet://"+testToken+"/device")
+			service.SetHTTPClient(client)
+
+			err := service.Send("Message", nil)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

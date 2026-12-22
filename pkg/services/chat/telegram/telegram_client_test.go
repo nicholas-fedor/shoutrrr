@@ -3,10 +3,14 @@ package telegram
 import (
 	"io"
 	"net/http"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 )
 
 // TestAPIClientGetUpdates verifies the getUpdates request body. Nil allowed
@@ -65,4 +69,29 @@ func TestAPIClientGetUpdates(t *testing.T) {
 			assert.JSONEq(t, tt.wantBody, body)
 		})
 	}
+}
+
+// TestAPIClientCutOffReply verifies that a method whose result the caller needs
+// fails when its success reply breaks off, unlike a send.
+func TestAPIClientCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	client := &apiClient{
+		httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			res := newResponse(req, http.StatusOK, "")
+			res.Body = io.NopCloser(io.MultiReader(strings.NewReader(`{"ok":true,"result":`), iotest.ErrReader(io.ErrUnexpectedEOF)))
+
+			return res, nil
+		})},
+		token:  "12345:mock-token",
+		apiURL: "",
+	}
+
+	user, err := client.getMe()
+	require.ErrorIs(t, err, httpbody.ErrReadFailed)
+	assert.Nil(t, user)
+
+	updates, err := client.getUpdates(0, 1, 0, nil)
+	require.ErrorIs(t, err, httpbody.ErrReadFailed)
+	assert.Nil(t, updates)
 }

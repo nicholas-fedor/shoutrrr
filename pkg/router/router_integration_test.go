@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -285,6 +286,9 @@ const (
 	// checkRedirectFails verifies that a send answered with a redirect status
 	// that the client did not follow fails with an error naming the status.
 	checkRedirectFails = "redirect_fails"
+	// checkCutOffReply verifies that a success reply that cannot be read counts
+	// as sent, except for the services that need the reply.
+	checkCutOffReply = "cut_off_reply"
 	// checkRequestBodyReplayable verifies that each request body declares its
 	// length and can be read again through GetBody, so a redirect or retry can
 	// send it again.
@@ -356,6 +360,8 @@ const (
 	failEmptyElementKept                        // a list with an empty element read back or sent unlike the list without it
 	failRedirectAccepted                        // a send answered with a redirect status succeeded
 	failRedirectUnreported                      // a send answered with a redirect status failed without naming the status
+	failCutOffReplyFailed                       // a send failed because its success reply could not be read
+	failCutOffReplyAccepted                     // a send succeeded without the reply that says whether it was accepted
 	failBodyUnsized                             // a request body did not declare its length
 	failBodyNotReplayable                       // a request body could not be read again through GetBody
 	failExplicitDefaultLost                     // a key set to its default sent differently once its config's URL was read back
@@ -401,6 +407,12 @@ var subpathFields = map[string][]string{
 	"homeassistant": {"Path"},
 	"ntfy":          {"Topic"},
 }
+
+// replyNeeded lists the schemes whose send fails when its success reply cannot
+// be read. Matrix reads the room ID from the reply to its
+// join. The others learn only from the reply whether the provider took the
+// message.
+var replyNeeded = []string{"healthchecks", "join", "lark", "matrix", "signalgrid", "wecom"}
 
 // invalidHosts are hosts that no service URL can hold, which the
 // checked_config check gives a config's Host field in turn.
@@ -840,6 +852,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkPathSegments, runPathSegments},
 		{checkEmptyListElements, runEmptyListElements},
 		{checkRedirectFails, runRedirectFails},
+		{checkCutOffReply, runCutOffReply},
 		{checkRequestBodyReplayable, runRequestBodyReplayable},
 		{checkExplicitDefaults, runExplicitDefaults},
 		{checkConfigOnlyService, runConfigOnlyService},
@@ -2027,6 +2040,61 @@ func runRedirectFails(t *testing.T, fx *fixture) failure {
 			result = fail(failRedirectAccepted, "a send answered with status %d succeeded", redirected.status)
 		case !strings.Contains(env.sendErr.Error(), strconv.Itoa(redirected.status)):
 			result = fail(failRedirectUnreported, "the error does not name status %d: %v", redirected.status, env.sendErr)
+		default:
+		}
+	})
+
+	return result
+}
+
+// runCutOffReply verifies that an HTTP service counts a message as sent when
+// the reply has the fixture's success status and a body of unknown length that
+// cannot be read. The provider has the message by then. An error would make a
+// caller that retries send it twice. A service in [replyNeeded] must fail
+// instead.
+func runCutOffReply(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if fx.kind != netHTTP {
+		return failure{}
+	}
+
+	var result failure
+
+	answer := respond(fx, false)
+	cutOff := func(req *http.Request) (*http.Response, error) {
+		res, err := answer(req)
+		if err == nil {
+			res.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+			res.ContentLength = -1
+			// The ping services read only a plain text reply.
+			res.Header.Set("Content-Type", "text/plain; charset=utf-8")
+		}
+
+		return res, err
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		env := newEnv(t, fx, false)
+
+		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: httpClientFunc(cutOff), DialContext: env.dial})
+		if err != nil {
+			result = fail(failInit, "initialization failed: %v", err)
+
+			return
+		}
+
+		if result = env.send(service, nil); result.kind != failNone {
+			return
+		}
+
+		needed := slices.Contains(replyNeeded, fx.scheme)
+
+		switch {
+		case needed && env.sendErr == nil:
+			result = fail(failCutOffReplyAccepted, "a send whose reply could not be read succeeded")
+		case !needed && env.sendErr != nil:
+			result = fail(failCutOffReplyFailed, "a send whose success reply could not be read failed: %v", env.sendErr)
 		default:
 		}
 	})

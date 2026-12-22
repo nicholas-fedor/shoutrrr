@@ -316,7 +316,7 @@ func TestSendBodyReadError(t *testing.T) {
 		{
 			name:       "success status",
 			statusCode: http.StatusCreated,
-			wantLog:    `WARN response not parsed, so the recipient results were not checked error="jsontext: read error: connection reset"` + "\n",
+			wantLog:    `WARN response not parsed, so the recipient results were not checked error="response body could not be read: jsontext: read error: connection reset"` + "\n",
 		},
 		{name: "error status", statusCode: http.StatusBadRequest, wantErr: true},
 	}

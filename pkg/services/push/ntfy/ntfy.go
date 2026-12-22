@@ -2,12 +2,14 @@ package ntfy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
@@ -175,7 +177,9 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 }
 
 // sendAPI sends a notification to the ntfy API. A topic behind a base path is
-// published as JSON to the base path, with the topic in the body.
+// published as JSON to the base path, with the topic in the body. A success
+// reply that breaks off counts as sent, because ntfy reports every failure with
+// an error status.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
@@ -246,7 +250,8 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 
 	// The reply is the published message. It is decoded only to reject a reply
 	// that is not JSON, such as a page from an intermediate server.
-	if err := jsonclient.Do(s.sendClient(ctx, config), req, &struct{}{}); err != nil {
+	err = jsonclient.Do(s.sendClient(ctx, config), req, &struct{}{})
+	if err != nil && !errors.Is(err, httpbody.ErrReadFailed) {
 		// Every ntfy error has a code or a message. A JSON body without either,
 		// such as a proxy's, is not ntfy's error.
 		response := &apiResponseError{}

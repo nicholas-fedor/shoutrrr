@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -637,6 +638,53 @@ func TestSendServerErrors(t *testing.T) {
 
 		require.ErrorIs(t, err, httpbody.ErrTooLarge)
 	})
+}
+
+// TestSendCutOffReply verifies how a send treats a reply whose body breaks off.
+// A success status counts as sent, because Bark reports every failure with an
+// error status. An error status and a page that is not JSON fail.
+// A code that reports a failure before the break fails too.
+func TestSendCutOffReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what each reply holds before its body breaks off.
+	tests := []struct {
+		name       string
+		body       string
+		statusCode int
+		wantErr    bool
+	}{
+		{name: "success before any byte", statusCode: http.StatusOK, body: ""},
+		{name: "success inside the reply", statusCode: http.StatusOK, body: `{"code":200,`},
+		{name: "failure code inside the reply", statusCode: http.StatusOK, body: `{"code":500,`, wantErr: true},
+		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},
+		{name: "error status", statusCode: http.StatusInternalServerError, body: `{"code":200,`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := mocks.NewMockHTTPClient(t)
+			client.EXPECT().Do(mock.Anything).Return(&http.Response{
+				StatusCode: tt.statusCode,
+				Status:     http.StatusText(tt.statusCode),
+				Body:       io.NopCloser(io.MultiReader(strings.NewReader(tt.body), iotest.ErrReader(io.ErrUnexpectedEOF))),
+			}, nil).Once()
+
+			service := newTestService(t, "bark://:devicekey@hostname")
+			service.SetHTTPClient(client)
+
+			err := service.Send("Message", nil)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
 }
 
 // TestSendContextErrors verifies that a send wraps a transport error, rejects
