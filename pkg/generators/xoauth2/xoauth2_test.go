@@ -670,6 +670,74 @@ func TestTokenExchangeRefusesRedirects(t *testing.T) {
 	assert.Zero(t, redirected.Load(), "the redirect must not be followed")
 }
 
+// TestTokenExchangeMalformedReply verifies that the error leaves out the
+// verification code when the token endpoint repeats it in a reply that net/http
+// cannot parse, whose error quotes the malformed line.
+func TestTokenExchangeMalformedReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies up to the malformed line, which is a header or a
+	// trailer.
+	tests := map[string]string{
+		"header":  "HTTP/1.1 200 OK\r\n",
+		"trailer": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n",
+	}
+
+	for name, start := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				code := r.FormValue("code")
+
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if !assert.NoError(t, err) {
+					return
+				}
+
+				_, _ = io.WriteString(conn, start+code+"\r\n\r\n")
+				_ = conn.Close()
+			}))
+			t.Cleanup(server.Close)
+
+			conf := newTestConfig(server.URL+"/token", "urn:ietf:wg:oauth:2.0:oob")
+
+			lines := newLineReader(strings.NewReader(testCode + "\n" + testSender + "\n"))
+			defer lines.stop()
+
+			_, err := runOAuth2Flow(t.Context(), conf, "smtp.example.com", lines, io.Discard)
+
+			require.ErrorIs(t, err, ErrTokenExchangeFailed)
+			require.ErrorContains(t, err, "malformed MIME header")
+			assert.NotContains(t, err.Error(), testCode)
+		})
+	}
+}
+
+// TestTokenExchangeKeepsProviderError verifies that a caller can read the error
+// code and status of a provider that rejects the exchange, and that the message
+// keeps the provider's help link.
+func TestTokenExchangeKeepsProviderError(t *testing.T) {
+	t.Parallel()
+
+	const helpLink = "https://login.example.com/error?code=70008"
+
+	_, tokenURL := newTokenServer(t, http.StatusBadRequest, `{"error":"invalid_grant","error_uri":"`+helpLink+`"}`)
+
+	lines := newLineReader(strings.NewReader(testCode + "\n" + testSender + "\n"))
+	defer lines.stop()
+
+	_, err := runOAuth2Flow(t.Context(), newTestConfig(tokenURL, "urn:ietf:wg:oauth:2.0:oob"), "smtp.example.com", lines, io.Discard)
+
+	require.ErrorIs(t, err, ErrTokenExchangeFailed)
+	require.ErrorContains(t, err, helpLink)
+
+	rejection, ok := errors.AsType[*oauth2.RetrieveError](err)
+	require.True(t, ok)
+	assert.Equal(t, "invalid_grant", rejection.ErrorCode)
+	assert.Equal(t, http.StatusBadRequest, rejection.Response.StatusCode)
+}
+
 // TestPastedRedirectAddress verifies that the paste flow reads a pasted
 // address the browser was sent to: the code when its state matches, and an
 // error for another state, a provider error, or a missing code.

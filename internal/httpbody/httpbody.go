@@ -75,14 +75,14 @@ var (
 //   - []byte: the body, or its first limit bytes when it is larger. It never
 //     holds more than limit bytes, also when returned with a read error.
 //   - error: an error wrapping [ErrTooLarge] when the body holds more than
-//     limit bytes, or the read error.
+//     limit bytes, or the read error without any text that net/http quotes
+//     from the server.
 func Read(r io.Reader, limit int64) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		// A reader can return its last bytes with the error, so the bytes read
 		// can already be one past the limit.
-		//nolint:wrapcheck // Callers wrap read errors with their own context.
-		return body[:min(int64(len(body)), limit)], err
+		return body[:min(int64(len(body)), limit)], redact.ReadError(err)
 	}
 
 	if int64(len(body)) > limit {

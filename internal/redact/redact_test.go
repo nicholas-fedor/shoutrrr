@@ -1,6 +1,8 @@
 package redact
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/hpack"
 )
 
 // temporaryError is a cause that classifies itself as temporary.
@@ -230,13 +234,187 @@ func TestURLErrorRedactsOtherErrors(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-// TestReadError verifies that the text net/http quotes from a server is removed
-// from a read error, whose sentinel still matches.
-func TestReadError(t *testing.T) {
+// TestURLErrorRedactsWrappedParseErrors verifies that the parts of a URL that
+// net/url quotes are removed when a custom HTTP client wraps the parse error or
+// returns only its cause.
+func TestURLErrorRedactsWrappedParseErrors(t *testing.T) {
 	t.Parallel()
 
-	// tests lists read errors as net/http words them, with the message each one
-	// is reduced to.
+	_, err := url.Parse(":" + testSecret) //nolint:staticcheck // The missing scheme is the point of the test.
+	require.ErrorContains(t, err, testSecret)
+
+	err = URLError(fmt.Errorf("choosing a gateway: %w", err))
+	require.EqualError(t, err, `choosing a gateway: parse "[redacted]": missing protocol scheme`)
+
+	_, err = url.Parse("https://api.example.com:" + testSecret) //nolint:staticcheck // The invalid port is the point of the test.
+	err = URLError(errors.Unwrap(err))
+	require.EqualError(t, err, `invalid port "[redacted]" after host`)
+
+	_, err = url.Parse("https://[" + testSecret + "]") //nolint:staticcheck // The invalid host is the point of the test.
+	err = URLError(errors.Unwrap(err))
+	require.EqualError(t, err, `invalid host: ParseAddr("[redacted]"): unable to parse IP`)
+}
+
+// TestURLErrorKeepsOtherQuotedText verifies that quoted text that does not come
+// from a malformed reply stays in the message, since it tells the user what to
+// fix.
+func TestURLErrorKeepsOtherQuotedText(t *testing.T) {
+	t.Parallel()
+
+	for name, cause := range map[string]string{
+		"request method":   `net/http: invalid method "PO ST"`,
+		"request header":   `net/http: invalid header field value for "Authorization"`,
+		"OAuth2 code":      `oauth2: "invalid_grant" "Bad Request"`,
+		"custom transport": `destination "internal" is blocked`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain := errors.New(cause)
+
+			assert.Same(t, plain, URLError(plain))
+			require.EqualError(t, URLError(&url.Error{Op: "Post", URL: "https://example.com", Err: plain}), `Post "https://example.com": `+cause)
+		})
+	}
+}
+
+// TestURLErrorRedactsAfterQuotedError verifies that a URL and a server's text are
+// removed when a custom HTTP client puts other quotes before them or around them.
+// The first quote after an unsafe text is then not always an opening one.
+func TestURLErrorRedactsAfterQuotedError(t *testing.T) {
+	t.Parallel()
+
+	reply := fmt.Sprintf("malformed HTTP response %q", testSecret)
+
+	// tests lists messages with the message each one is reduced to.
+	tests := map[string]struct {
+		msg  string
+		want string
+	}{
+		"URL after a quoted error": {
+			msg:  fmt.Sprintf(`first try: "stream error: CANCEL", second try: parse %q: invalid URI`, "/"+testSecret),
+			want: `first try: "stream error: CANCEL"[redacted]": invalid URI`,
+		},
+		"URL between quotes without a pair": {
+			msg:  fmt.Sprintf(`stream error: 5" disk, parse %q: invalid URI, 3" disk`, "/"+testSecret),
+			want: `stream error: 5"[redacted]" disk`,
+		},
+		"reply after a quoted error": {
+			msg:  `first try: "stream error: CANCEL", second try: ` + reply,
+			want: `first try: "stream error: CANCEL"[redacted]"`,
+		},
+		"reply in a quoted error": {
+			msg:  fmt.Sprintf("giving up: %q", reply),
+			want: `giving up: "malformed HTTP response \"[redacted]"`,
+		},
+		"quoted error without a quote": {
+			msg:  `giving up: "stream error: CANCEL"`,
+			want: `giving up: "stream error: CANCEL"`,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.EqualError(t, URLError(errors.New(tc.msg)), tc.want)
+		})
+	}
+}
+
+// TestURLErrorMalformedReply verifies that the error net/http gives for a reply
+// it cannot parse does not repeat the server's text. The server is a proxy that
+// answers CONNECT, whose error lacks the prefix net/http puts before the errors
+// for other replies.
+func TestURLErrorMalformedReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies that each break in another place.
+	tests := map[string]string{
+		"status line":        testSecret,
+		"version":            "HTTP/" + testSecret + " 200 OK",
+		"status code":        "HTTP/1.1 " + testSecret,
+		"header":             "HTTP/1.1 200 OK\r\n" + testSecret,
+		"content length":     "HTTP/1.1 200 OK\r\nContent-Length: " + testSecret,
+		"content lengths":    "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: " + testSecret,
+		"transfer encoding":  "HTTP/1.1 200 OK\r\nTransfer-Encoding: " + testSecret,
+		"transfer encodings": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: " + testSecret,
+	}
+
+	for name, reply := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			proxy := http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.example.com"})
+
+			err := replyError(t, &http.Transport{Proxy: proxy}, "https://example.com", func(server net.Conn) {
+				if _, err := http.ReadRequest(bufio.NewReader(server)); err == nil {
+					_, _ = io.WriteString(server, reply+"\r\n\r\n")
+				}
+			})
+			require.ErrorContains(t, err, testSecret)
+
+			err = URLError(err)
+
+			require.ErrorContains(t, err, `"[redacted]"`)
+			assert.NotContains(t, err.Error(), testSecret)
+		})
+	}
+}
+
+// TestURLErrorMalformedHTTP2Reply verifies that the error net/http gives for an
+// HTTP/2 header it cannot accept does not repeat the server's text.
+func TestURLErrorMalformedHTTP2Reply(t *testing.T) {
+	t.Parallel()
+
+	var block bytes.Buffer
+
+	// HTTP/2 allows only lower case field names, so the second one is malformed.
+	encoder := hpack.NewEncoder(&block)
+	require.NoError(t, encoder.WriteField(hpack.HeaderField{Name: ":status", Value: "200"}))
+	require.NoError(t, encoder.WriteField(hpack.HeaderField{Name: testSecret, Value: "x"}))
+
+	var protocols http.Protocols
+
+	protocols.SetUnencryptedHTTP2(true)
+
+	err := replyError(t, &http.Transport{Protocols: &protocols}, "http://example.com", func(server net.Conn) {
+		_, _ = io.CopyN(io.Discard, server, int64(len(http2.ClientPreface)))
+
+		framer := http2.NewFramer(server, server)
+
+		// The reply waits for the request, which opens stream 1.
+		for opened := false; !opened; {
+			frame, err := framer.ReadFrame()
+			if err != nil {
+				return
+			}
+
+			_, opened = frame.(*http2.HeadersFrame)
+		}
+
+		go func() {
+			_ = framer.WriteSettings()
+			_ = framer.WriteHeaders(http2.HeadersFrameParam{StreamID: 1, BlockFragment: block.Bytes(), EndHeaders: true})
+		}()
+
+		_, _ = io.Copy(io.Discard, server)
+	})
+	require.ErrorContains(t, err, testSecret)
+
+	err = URLError(err)
+
+	require.ErrorContains(t, err, `invalid header field name "[redacted]"`)
+	assert.NotContains(t, err.Error(), testSecret)
+}
+
+// TestServerText verifies that the text net/http quotes from a server is removed
+// from a read error and from a request error, whose sentinel still matches.
+func TestServerText(t *testing.T) {
+	t.Parallel()
+
+	// tests lists errors as net/http words them, with the message each one is
+	// reduced to.
 	tests := map[string]struct {
 		msg  string
 		want string
@@ -245,9 +423,13 @@ func TestReadError(t *testing.T) {
 			msg:  fmt.Sprintf("malformed MIME header: missing colon: %q", testSecret),
 			want: `malformed MIME header: missing colon: "[redacted]"`,
 		},
-		"HTTP/1 trailer with quotes": {
-			msg:  fmt.Sprintf("malformed MIME header line: %q", `a "b" \`+testSecret),
+		"HTTP/1 trailer with quotes and a URL": {
+			msg:  fmt.Sprintf("malformed MIME header line: %q", `"https://example.com/" \`+testSecret),
 			want: `malformed MIME header line: "[redacted]"`,
+		},
+		"HTTP/1 reply": {
+			msg:  fmt.Sprintf("net/http: HTTP/1.x transport connection broken: bad trailer key %q", testSecret),
+			want: `net/http: HTTP/1.x transport connection broken: bad trailer key "[redacted]"`,
 		},
 		"HTTP/2 trailer": {
 			msg:  fmt.Sprintf("stream error: stream ID 1; PROTOCOL_ERROR; invalid header field name %q", testSecret),
@@ -257,15 +439,31 @@ func TestReadError(t *testing.T) {
 			msg:  fmt.Sprintf("http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug=%q", testSecret),
 			want: `http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug="[redacted]"`,
 		},
+		"several strings": {
+			msg:  fmt.Sprintf("http: message cannot contain multiple Content-Length headers; got %q", []string{"1", testSecret}),
+			want: `http: message cannot contain multiple Content-Length headers; got ["[redacted]"]`,
+		},
+		"between quotes without a pair": {
+			msg:  fmt.Sprintf(`stream error: 5" disk, malformed HTTP response %q, 3" disk`, testSecret),
+			want: `stream error: 5"[redacted]" disk`,
+		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			err := ReadError(fmt.Errorf("%s: %w", tc.msg, context.DeadlineExceeded))
+			cause := fmt.Errorf("%s: %w", tc.msg, context.DeadlineExceeded)
+			want := tc.want + ": context deadline exceeded"
 
-			require.EqualError(t, err, tc.want+": context deadline exceeded")
+			err := ReadError(cause)
+
+			require.EqualError(t, err, want)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+
+			err = URLError(&url.Error{Op: "Post", URL: "https://example.com/" + testSecret, Err: cause})
+
+			require.EqualError(t, err, `Post "https://example.com": `+want)
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 		})
 	}
@@ -300,6 +498,46 @@ func TestRedactedErrorChainHidesCause(t *testing.T) {
 	urlErr, ok := errors.AsType[*url.Error](err)
 	require.True(t, ok)
 	assert.True(t, urlErr.Timeout())
+}
+
+// replyError returns the error of a GET request whose connection leads to serve.
+//
+// Parameters:
+//   - t: the test, which closes the client's idle connections when it ends.
+//   - transport: the transport to send through. Its DialContext is replaced.
+//   - target: the URL to request.
+//   - serve: answers the request on the server's end of the connection, which
+//     is closed when it returns.
+//
+// Returns:
+//   - error: the error from the HTTP client.
+func replyError(t *testing.T, transport *http.Transport, target string, serve func(server net.Conn)) error {
+	t.Helper()
+
+	transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		conn, server := net.Pipe()
+
+		go func() {
+			defer func() { _ = server.Close() }()
+
+			serve(server)
+		}()
+
+		return conn, nil
+	}
+
+	client := &http.Client{Transport: transport}
+	t.Cleanup(client.CloseIdleConnections)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+	require.NoError(t, err)
+
+	res, err := client.Do(req)
+	if err == nil {
+		require.NoError(t, res.Body.Close())
+	}
+
+	return err
 }
 
 // errorChain returns every error reachable from err through Unwrap.

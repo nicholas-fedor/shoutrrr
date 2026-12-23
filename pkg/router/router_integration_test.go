@@ -1,9 +1,11 @@
 package router_test
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"reflect"
@@ -243,6 +246,9 @@ const (
 	// checkNoSecretLeaksDefault repeats the leak check with each service's own
 	// default HTTP client, as used by consumers that do not inject one.
 	checkNoSecretLeaksDefault = "no_secret_leaks_default_client"
+	// checkNoSecretLeaksMalformed repeats the leak check with a server that
+	// repeats each request in a reply net/http cannot parse.
+	checkNoSecretLeaksMalformed = "no_secret_leaks_malformed_reply"
 	// checkSendUsesContext verifies that the context passed to the router's
 	// SendContext reaches every request and dial a service makes.
 	checkSendUsesContext = "send_uses_context"
@@ -442,6 +448,10 @@ var invalidHosts = []string{"[srv.example]", "srv.example:99999", "srv example"}
 // contractLevels are the message levels that the explicit_defaults and
 // config_only_service checks send at.
 var contractLevels = []types.MessageLevel{types.Debug, types.Info, types.Warning, types.Error}
+
+// basicCredentials matches HTTP Basic credentials and captures their base64, in
+// which the leak checks look for a secret.
+var basicCredentials = regexp.MustCompile(`Basic ([A-Za-z0-9+/]+=*)`)
 
 // undefinedEnumValues are values that no enum of a service defines, which the
 // checked_config check gives each enum field in turn.
@@ -857,6 +867,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkClientFieldOrder, runClientFieldOrder},
 		{checkNoSecretLeaks, runNoSecretLeaks},
 		{checkNoSecretLeaksDefault, runNoSecretLeaksDefault},
+		{checkNoSecretLeaksMalformed, runNoSecretLeaksMalformed},
 		{checkSendUsesContext, runSendUsesContext},
 		{checkStandardKeyNames, runStandardKeyNames},
 		{checkKeyDescriptions, runKeyDescriptions},
@@ -3813,6 +3824,95 @@ func runNoSecretLeaksDefault(t *testing.T, fx *fixture) failure {
 	return result
 }
 
+// runNoSecretLeaksMalformed verifies that secrets never appear in errors or logs
+// when a server repeats the request in a reply that net/http cannot parse, whose
+// error quotes the malformed line. The line is a header of the reply first. It is
+// then a trailer after the body of a success reply and of an error reply.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failSecretLeak, failNotInjected, or failPanic failure, or the
+//     zero value.
+func runNoSecretLeaksMalformed(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if fx.kind != netHTTP {
+		return failure{}
+	}
+
+	// chunkedBody ends where a trailer can follow.
+	const chunkedBody = "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n"
+
+	for _, start := range []string{
+		"HTTP/1.1 200 OK\r\n",
+		"HTTP/1.1 200 OK\r\n" + chunkedBody,
+		"HTTP/1.1 400 Bad Request\r\n" + chunkedBody,
+	} {
+		var result failure
+
+		synctest.Test(t, func(t *testing.T) {
+			env := newEnv(t, fx, false)
+
+			var answered atomic.Bool
+
+			service, err := env.locateWith(t, types.SenderOptions{HTTPClient: malformedReplies(start, &answered), DialContext: env.dial})
+
+			if result = env.checkLeaks(service, err); result.kind == failNone && !answered.Load() {
+				result = fail(failNotInjected, "Send made no request through the injected client")
+			}
+		})
+
+		if result.kind != failNone {
+			return result
+		}
+	}
+
+	return failure{}
+}
+
+// malformedReplies returns an HTTP client whose connections all lead to a server
+// in the test. The server answers each request with a reply that breaks off at a
+// line net/http cannot parse. The line holds the whole request.
+//
+// Parameters:
+//   - start: the reply up to the malformed line.
+//   - answered: set to true once the server has read a request.
+//
+// Returns:
+//   - *http.Client: the client.
+func malformedReplies(start string, answered *atomic.Bool) *http.Client {
+	dial := func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+
+		go func() {
+			defer func() { _ = server.Close() }()
+
+			req, err := http.ReadRequest(bufio.NewReader(server))
+			if err != nil {
+				return
+			}
+
+			sent, err := httputil.DumpRequest(req, true)
+			if err != nil {
+				return
+			}
+
+			answered.Store(true)
+
+			// The null byte makes the line malformed.
+			line := strings.Join(strings.Fields(string(sent)), " ")
+			_, _ = io.WriteString(server, start+"Request: "+line+"\x00\r\n\r\n")
+		}()
+
+		return client, nil
+	}
+
+	return &http.Client{Transport: &http.Transport{DialContext: dial, DialTLSContext: dial, DisableKeepAlives: true}}
+}
+
 // runStandardKeyNames verifies that every config key naming a TLS option is
 // one of [standardKeys]. A key whose description starts with "Deprecated:",
 // as the docs show it, is kept only for compatibility and is not checked.
@@ -5011,7 +5111,8 @@ func respond(fx *fixture, failTransport bool) func(*http.Request) (*http.Respons
 }
 
 // checkLeaks sends through service, when it initialized, and reports a secret from
-// the fixture that appears in the resulting error or the captured logs.
+// the fixture that appears in the resulting error or the captured logs, as it is or
+// in the base64 of HTTP Basic credentials.
 //
 // Parameters:
 //   - service: the located service, or nil when initialization failed.
@@ -5032,6 +5133,12 @@ func (e *env) checkLeaks(service types.Service, initErr error) failure {
 	output := e.logs.String()
 	if err != nil {
 		output += "\n" + err.Error()
+	}
+
+	for _, credentials := range basicCredentials.FindAllStringSubmatch(output, -1) {
+		if decoded, err := base64.StdEncoding.DecodeString(credentials[1]); err == nil {
+			output += "\n" + string(decoded)
+		}
 	}
 
 	for _, secret := range e.fx.secrets {

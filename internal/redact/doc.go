@@ -5,6 +5,7 @@
 // and net/url embed those URLs, so anything that is returned to callers or logged
 // passes through this package first. Only the scheme and host are kept.
 //
-// The error of reading a response body can quote what the server sent.
-// [ReadError] removes that text.
+// Errors from net/http can also quote what a server sent. [URLError] removes that
+// text from the error of a request. [ReadError] removes it from the error of
+// reading a response body.
 package redact
