@@ -124,7 +124,7 @@ func (s *Service) Send(message string, params *types.Params) error {
 //     from the params or the config's checks. A status other than success
 //     gives an error wrapping [ErrUnexpectedStatus]. A ping that Healthchecks
 //     answers with success but does not record gives one wrapping
-//     [ErrPingIgnored]. A success reply that says neither gives one wrapping
+//     [ErrPingIgnored]. A success reply that says neither gives
 //     [ErrPingUnconfirmed]. One that ends before it can be read gives the read
 //     error. An error matches ctx's error when ctx ends the request or the
 //     read of the reply.
@@ -247,10 +247,10 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 // Returns:
 //   - error: nil for a recorded ping. A reply that reports an ignored ping
 //     gives an error wrapping [ErrPingIgnored] with the reason, such as "not
-//     found". Any other reply gives one wrapping [ErrPingUnconfirmed] with the
-//     reply's text. Either error leaves out text that [hcping.Reason] does not
-//     give. A reply that ends before it can be read gives the read error, which
-//     matches the context's error when the context ended the read.
+//     found", when [hcping.Reason] gives it. Any other reply gives
+//     [ErrPingUnconfirmed]. A reply that ends before it can be read gives the
+//     read error, which matches the context's error when the context ended the
+//     read.
 func checkRecorded(res *http.Response, key string) error {
 	reply, err := hcping.ReadReply(res.Body)
 	if err != nil {
@@ -261,19 +261,19 @@ func checkRecorded(res *http.Response, key string) error {
 		return nil
 	}
 
-	// The whole reply decides the outcome. Whether its text can be quoted
-	// changes only the detail of the error.
-	outcome, detail := ErrPingUnconfirmed, reply
-
 	inner, prefixed := bytes.CutPrefix(reply, []byte(ignoredPrefix))
-	if reason, closed := bytes.CutSuffix(inner, []byte(ignoredSuffix)); prefixed && closed {
-		outcome, detail = ErrPingIgnored, reason
+	inner, closed := bytes.CutSuffix(inner, []byte(ignoredSuffix))
+
+	// Any other reply comes from something other than Healthchecks. The error
+	// does not quote its text, which could hold anything.
+	if !prefixed || !closed {
+		return ErrPingUnconfirmed
 	}
 
-	text := hcping.Reason(res.Header, detail, key)
-	if text == "" {
-		return outcome
+	reason := hcping.Reason(res.Header, inner, key)
+	if reason == "" {
+		return ErrPingIgnored
 	}
 
-	return fmt.Errorf("%w: %s", outcome, text)
+	return fmt.Errorf("%w: %s", ErrPingIgnored, reason)
 }
