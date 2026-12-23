@@ -183,7 +183,7 @@ When server errors other than 502 end the first request of a message that create
 
 ### Errors
 
-When Discord rejects a message, the error names these parts in order:
+When Discord rejects a message or the retries run out, the error names these parts of Discord's last answer in order:
 
 - __Status__: the HTTP status, such as `404 Not Found`.
 - __Reason__: Discord's message, such as `Unknown Webhook`.
@@ -194,6 +194,7 @@ When Discord rejects a message, the error names these parts in order:
 |----------------------------|-----------------------------------------------------------------------------------------------|
 | Deleted webhook            | `404 Not Found: Unknown Webhook (code 10015)`                                                 |
 | Embed description too long | `400 Bad Request: Invalid Form Body (code 50035): embeds.0.description: BASE_TYPE_MAX_LENGTH` |
+| Rate limit on every try    | `429 Too Many Requests: You are being rate limited.`                                          |
 
 A response that is not Discord's error JSON, such as an error page from a proxy, gives the status alone.
 

@@ -1619,9 +1619,10 @@ func TestIntegrationSendItemsEmbedLimits(t *testing.T) {
 // Retry-After first and the body's retry_after second. Without either it
 // backs off exponentially, as a server error does. A failed dial is retried,
 // and each retry resends the same payload. A transport timeout is not
-// retried. The send fails
-// when the retries run out or a wait cannot fit the deadline. It also fails
-// when the context is canceled. The fake clock checks the total wait.
+// retried. The send fails when the retries run out, when a wait cannot fit the
+// deadline, or when the context is canceled. The error names the last reply's
+// status, with Discord's message when its body was read. The fake clock checks
+// the total wait.
 func TestIntegrationSendRetries(t *testing.T) {
 	t.Parallel()
 
@@ -1632,12 +1633,14 @@ func TestIntegrationSendRetries(t *testing.T) {
 	refused := reply{err: refusedErr}
 
 	// tests lists scripted replies and contexts with the number of requests,
-	// the total wait, and the error to expect.
+	// the total wait, and the error to expect. An empty wantText leaves the
+	// error's text unchecked.
 	tests := []struct {
 		name         string
 		replies      []reply
 		context      func(ctx context.Context) (context.Context, context.CancelFunc)
 		wantErr      error
+		wantText     string
 		wantElapsed  time.Duration
 		wantRequests int
 	}{
@@ -1681,12 +1684,14 @@ func TestIntegrationSendRetries(t *testing.T) {
 			name:         "zero Retry-After until retries run out",
 			replies:      repeatReply(reply{status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"0"}}}, 6),
 			wantErr:      discord.ErrMaxRetries,
+			wantText:     "max retries exceeded: rate limited by Discord: 429 Too Many Requests",
 			wantRequests: 6,
 		},
 		{
 			name:         "rate limit backoff until retries run out",
 			replies:      repeatReply(rateLimitedNoHint, 6),
 			wantErr:      discord.ErrMaxRetries,
+			wantText:     "max retries exceeded: rate limited by Discord: 429 Too Many Requests: You are being rate limited.",
 			wantElapsed:  31 * time.Second,
 			wantRequests: 6,
 		},
@@ -1694,6 +1699,15 @@ func TestIntegrationSendRetries(t *testing.T) {
 			name:         "server errors until retries run out",
 			replies:      repeatReply(serverError, 6),
 			wantErr:      discord.ErrMaxRetries,
+			wantText:     "max retries exceeded: unexpected response status code: 500 Internal Server Error: Server error",
+			wantElapsed:  31 * time.Second,
+			wantRequests: 6,
+		},
+		{
+			name:         "last of several statuses is named",
+			replies:      append(repeatReply(serverError, 5), reply{status: http.StatusBadGateway, body: "<html>Bad gateway</html>"}),
+			wantErr:      discord.ErrMaxRetries,
+			wantText:     "max retries exceeded: unexpected response status code: 502 Bad Gateway",
 			wantElapsed:  31 * time.Second,
 			wantRequests: 6,
 		},
@@ -1717,7 +1731,19 @@ func TestIntegrationSendRetries(t *testing.T) {
 				return context.WithTimeout(ctx, 5*time.Second)
 			},
 			wantErr:      discord.ErrRateLimited,
+			wantText:     "wait time 10s would exceed the send deadline: rate limited by Discord: 429 Too Many Requests",
 			wantRequests: 1,
+		},
+		{
+			name:    "server error backoff beyond the send deadline",
+			replies: repeatReply(serverError, 2),
+			context: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(ctx, 2*time.Second)
+			},
+			wantErr:      discord.ErrUnexpectedStatus,
+			wantText:     "wait time 2s would exceed the send deadline: unexpected response status code: 500 Internal Server Error: Server error",
+			wantElapsed:  time.Second,
+			wantRequests: 2,
 		},
 		{
 			name:    "cancel during the backoff",
@@ -1729,6 +1755,7 @@ func TestIntegrationSendRetries(t *testing.T) {
 				return ctx, cancel
 			},
 			wantErr:      context.Canceled,
+			wantText:     "context canceled: unexpected response status code: 500 Internal Server Error",
 			wantElapsed:  500 * time.Millisecond,
 			wantRequests: 1,
 		},
@@ -1761,6 +1788,7 @@ func TestIntegrationSendRetries(t *testing.T) {
 				} else {
 					require.ErrorIs(t, err, tt.wantErr)
 					assert.Contains(t, err.Error(), "failed to send discord notification")
+					assert.True(t, strings.HasSuffix(err.Error(), tt.wantText), "error %q does not end with %q", err, tt.wantText)
 				}
 
 				sent := hook.sent()

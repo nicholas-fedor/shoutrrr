@@ -47,6 +47,15 @@ type trackedBody struct {
 	drainedAtClose bool
 }
 
+// slowCloseBody is a response body that takes a while to close.
+type slowCloseBody struct {
+	// Reader supplies the body.
+	io.Reader
+
+	// delay is how long Close takes.
+	delay time.Duration
+}
+
 // formPart is one part of a multipart form, with its headers and content.
 type formPart struct {
 	// header holds the part's headers.
@@ -109,6 +118,16 @@ func (m *mockTimeoutError) Timeout() bool { return true }
 //   - error: always nil.
 func (b *trackedBody) Close() error {
 	b.drainedAtClose = b.Len() == 0
+
+	return nil
+}
+
+// Close waits for the body's delay.
+//
+// Returns:
+//   - error: always nil.
+func (b slowCloseBody) Close() error {
+	time.Sleep(b.delay)
 
 	return nil
 }
@@ -747,43 +766,30 @@ func TestSendWithRetryRateLimitRetryAfter(t *testing.T) {
 	})
 }
 
-// TestSendWithRetryMaxRetriesExceeded verifies that persistent server errors
-// are retried with exponential backoff until ErrMaxRetries.
-func TestSendWithRetryMaxRetriesExceeded(t *testing.T) {
+// TestSendWithRetryUntilMaxRetries verifies that persistent rate limits and
+// server errors are retried with exponential backoff until ErrMaxRetries, with
+// no wait after the last attempt.
+func TestSendWithRetryUntilMaxRetries(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		client := mocks.NewMockHTTPClient(t)
-		client.EXPECT().Do(mock.Anything).RunAndReturn(func(*http.Request) (*http.Response, error) {
-			return statusResponse(http.StatusInternalServerError, nil), nil
-		}).Times(maxRetries + 1)
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
 
-		sleeper, waits := newRecordingSleeper(t, maxRetries)
+			synctest.Test(t, func(t *testing.T) {
+				client := mocks.NewMockHTTPClient(t)
+				client.EXPECT().Do(mock.Anything).RunAndReturn(func(*http.Request) (*http.Response, error) {
+					return statusResponse(status, nil), nil
+				}).Times(maxRetries + 1)
 
-		_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
-		require.ErrorIs(t, err, ErrMaxRetries)
-		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}, *waits)
-	})
-}
+				sleeper, waits := newRecordingSleeper(t, maxRetries)
 
-// TestSendWithRetryRateLimitedUntilMaxRetries verifies that persistent rate
-// limits are retried after each wait until ErrMaxRetries, with no wait after
-// the last attempt.
-func TestSendWithRetryRateLimitedUntilMaxRetries(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		client := mocks.NewMockHTTPClient(t)
-		client.EXPECT().Do(mock.Anything).RunAndReturn(func(*http.Request) (*http.Response, error) {
-			return statusResponse(http.StatusTooManyRequests, nil), nil
-		}).Times(maxRetries + 1)
-
-		sleeper, waits := newRecordingSleeper(t, maxRetries)
-
-		_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
-		require.ErrorIs(t, err, ErrMaxRetries)
-		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}, *waits)
-	})
+				_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, sleeper, nil)
+				require.ErrorIs(t, err, ErrMaxRetries)
+				assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}, *waits)
+			})
+		})
+	}
 }
 
 // TestSendWithRetryRateLimitTooLong verifies that a Retry-After beyond the
@@ -829,24 +835,26 @@ func TestSendWithRetryRateLimitTooLong(t *testing.T) {
 	}
 }
 
-// TestWaitWithTimeout verifies that a wait runs when the retry limit and the
-// context deadline allow it, and otherwise fails without sleeping with
-// ErrRateLimited or the context's own error.
-func TestWaitWithTimeout(t *testing.T) {
+// TestCheckRetry verifies that a retry may go ahead when attempts are left and
+// its wait fits the retry limit and the context's deadline. Otherwise the error
+// names the reason.
+func TestCheckRetry(t *testing.T) {
 	t.Parallel()
 
-	// tests lists waits and contexts with the error to expect, or nil when the
-	// sleeper should wait.
+	// tests lists waits, attempts, and contexts with the error to expect, or nil
+	// when the retry may go ahead.
 	tests := []struct {
 		name     string
 		wait     time.Duration
+		attempt  int
 		context  func(context.Context) (context.Context, context.CancelFunc)
 		wantErr  error
-		notErr   error
 		wantText string
 	}{
 		{name: "normal wait", wait: time.Second},
 		{name: "zero wait", wait: 0},
+		{name: "last retry", wait: time.Second, attempt: maxRetries - 1},
+		{name: "no attempts left", wait: time.Second, attempt: maxRetries, wantErr: ErrMaxRetries},
 		{
 			name: "wait within the deadline",
 			wait: time.Second,
@@ -854,14 +862,14 @@ func TestWaitWithTimeout(t *testing.T) {
 				return context.WithTimeout(ctx, time.Minute)
 			},
 		},
-		{name: "wait beyond the retry limit", wait: 6 * time.Minute, wantErr: ErrRateLimited},
+		{name: "wait beyond the retry limit", wait: 6 * time.Minute, wantErr: errRetryTooLate, wantText: "max retry timeout"},
 		{
 			name: "wait beyond the deadline",
 			wait: 65 * time.Second,
 			context: func(ctx context.Context) (context.Context, context.CancelFunc) {
 				return context.WithTimeout(ctx, 5*time.Second)
 			},
-			wantErr:  ErrRateLimited,
+			wantErr:  errRetryTooLate,
 			wantText: "send deadline",
 		},
 		{
@@ -871,7 +879,6 @@ func TestWaitWithTimeout(t *testing.T) {
 				return context.WithDeadline(ctx, time.Now().Add(-time.Second))
 			},
 			wantErr: context.DeadlineExceeded,
-			notErr:  ErrRateLimited,
 		},
 		{
 			name: "canceled context",
@@ -900,24 +907,9 @@ func TestWaitWithTimeout(t *testing.T) {
 					defer cancel()
 				}
 
-				sleeper := mocks.NewMockSleeper(t)
-				if tt.wantErr == nil {
-					sleeper.EXPECT().Sleep(tt.wait).Return().Once()
-				}
-
-				err := waitWithTimeout(ctx, tt.wait, time.Now(), sleeper)
-
-				if tt.wantErr == nil {
-					require.NoError(t, err)
-
-					return
-				}
+				err := checkRetry(ctx, tt.wait, tt.attempt, time.Now())
 
 				require.ErrorIs(t, err, tt.wantErr)
-
-				if tt.notErr != nil {
-					require.NotErrorIs(t, err, tt.notErr)
-				}
 
 				if tt.wantText != "" {
 					assert.Contains(t, err.Error(), tt.wantText)
@@ -956,41 +948,50 @@ func TestSleepContext(t *testing.T) {
 	})
 }
 
-// TestHandleRateLimitResponse verifies the wait for a 429. Retry-After in whole
-// seconds sets it. The body's retry_after in seconds sets it when the header
-// is absent or invalid, such as a fraction. Exponential backoff applies when
-// the body has no usable retry_after either. ErrRateLimited is returned
-// when the wait exceeds the retry limit.
-func TestHandleRateLimitResponse(t *testing.T) {
+// TestWaitForRetry verifies the wait after a 429 or a server error. For a 429,
+// Retry-After in whole seconds sets it. The body's retry_after in seconds sets
+// it when the header is absent or invalid, such as a fraction. Exponential
+// backoff applies when the body has no usable retry_after either, and to every
+// server error. A wait beyond the retry limit and the last attempt fail
+// without waiting.
+func TestWaitForRetry(t *testing.T) {
 	t.Parallel()
 
-	// tests lists Retry-After values, bodies, and attempts with the wait to
-	// expect, or the error when no wait should happen.
+	const (
+		limited     = http.StatusTooManyRequests
+		serverError = http.StatusInternalServerError
+	)
+
+	// tests lists statuses, Retry-After values, bodies, and attempts with the
+	// wait to expect, or the error when no wait should happen.
 	tests := []struct {
 		wantErr    error
 		name       string
 		retryAfter string
 		body       string
+		status     int
 		attempt    int
 		wantWait   time.Duration
 	}{
-		{name: "Retry-After", retryAfter: "2", wantWait: 2 * time.Second},
-		{name: "invalid Retry-After", retryAfter: "invalid", wantWait: time.Second},
-		{name: "fractional Retry-After", retryAfter: "1.5", wantWait: time.Second},
-		{name: "body retry_after", body: `{"message":"You are being rate limited.","retry_after":2.5}`, wantWait: 2500 * time.Millisecond},
-		{name: "header wins over body", retryAfter: "1", body: `{"retry_after":2.5}`, wantWait: time.Second},
-		{name: "fractional header falls back to body", retryAfter: "1.5", body: `{"retry_after":3}`, wantWait: 3 * time.Second},
-		{name: "zero body retry_after", body: `{"retry_after":0}`},
-		{name: "body without retry_after", body: `{"message":"You are being rate limited."}`, wantWait: time.Second},
-		{name: "null body retry_after", body: `{"retry_after":null}`, wantWait: time.Second},
-		{name: "negative body retry_after", body: `{"retry_after":-1}`, wantWait: time.Second},
-		{name: "invalid body", body: "not json", wantWait: time.Second},
-		{name: "body retry_after beyond the retry limit", body: `{"retry_after":1e30}`, wantErr: ErrRateLimited},
-		{name: "backoff", attempt: 2, wantWait: 4 * time.Second},
-		{name: "longer backoff", attempt: 4, wantWait: 16 * time.Second},
-		{name: "last attempt", attempt: maxRetries, wantErr: ErrMaxRetries},
-		{name: "last attempt with Retry-After", retryAfter: "1", attempt: maxRetries, wantErr: ErrMaxRetries},
-		{name: "Retry-After beyond the retry limit", retryAfter: "400", wantErr: ErrRateLimited},
+		{name: "Retry-After", status: limited, retryAfter: "2", wantWait: 2 * time.Second},
+		{name: "invalid Retry-After", status: limited, retryAfter: "invalid", wantWait: time.Second},
+		{name: "fractional Retry-After", status: limited, retryAfter: "1.5", wantWait: time.Second},
+		{name: "body retry_after", status: limited, body: `{"message":"You are being rate limited.","retry_after":2.5}`, wantWait: 2500 * time.Millisecond},
+		{name: "header wins over body", status: limited, retryAfter: "1", body: `{"retry_after":2.5}`, wantWait: time.Second},
+		{name: "fractional header falls back to body", status: limited, retryAfter: "1.5", body: `{"retry_after":3}`, wantWait: 3 * time.Second},
+		{name: "zero body retry_after", status: limited, body: `{"retry_after":0}`},
+		{name: "body without retry_after", status: limited, body: `{"message":"You are being rate limited."}`, wantWait: time.Second},
+		{name: "null body retry_after", status: limited, body: `{"retry_after":null}`, wantWait: time.Second},
+		{name: "negative body retry_after", status: limited, body: `{"retry_after":-1}`, wantWait: time.Second},
+		{name: "invalid body", status: limited, body: "not json", wantWait: time.Second},
+		{name: "body retry_after beyond the retry limit", status: limited, body: `{"retry_after":1e30}`, wantErr: ErrRateLimited},
+		{name: "Retry-After beyond the retry limit", status: limited, retryAfter: "400", wantErr: ErrRateLimited},
+		{name: "rate limit backoff", status: limited, attempt: 2, wantWait: 4 * time.Second},
+		{name: "last rate limited attempt", status: limited, attempt: maxRetries, wantErr: ErrMaxRetries},
+		{name: "server error", status: serverError, wantWait: time.Second},
+		{name: "server error backoff", status: http.StatusBadGateway, attempt: 4, wantWait: 16 * time.Second},
+		{name: "server error ignores Retry-After", status: serverError, retryAfter: "30", wantWait: time.Second},
+		{name: "last server error attempt", status: serverError, attempt: maxRetries, wantErr: ErrMaxRetries},
 	}
 
 	for _, tt := range tests {
@@ -1007,25 +1008,175 @@ func TestHandleRateLimitResponse(t *testing.T) {
 				sleeper.EXPECT().Sleep(tt.wantWait).Return().Once()
 			}
 
-			res := statusResponse(http.StatusTooManyRequests, header)
+			res := statusResponse(tt.status, header)
 			res.Body = io.NopCloser(strings.NewReader(tt.body))
 
-			err := handleRateLimitResponse(t.Context(), res, tt.attempt, time.Now(), sleeper)
-
-			if tt.wantErr == nil {
-				require.NoError(t, err)
-
-				return
-			}
-
-			require.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, waitForRetry(t.Context(), res, tt.attempt, time.Now(), sleeper), tt.wantErr)
 		})
 	}
 }
 
-// TestHandleRateLimitResponseDate verifies that a Retry-After holding an HTTP
+// TestWaitForRetryLeavesBodyUnread verifies that a retry does not read a body of
+// unknown length that it does not need, since a server could stall while sending
+// it.
+func TestWaitForRetryLeavesBodyUnread(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies whose wait does not depend on their body.
+	tests := []struct {
+		name   string
+		status int
+		header http.Header
+	}{
+		{name: "server error", status: http.StatusInternalServerError},
+		{name: "rate limit with Retry-After", status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"1"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := strings.NewReader(`{"message":"Try again"}`)
+			res := statusResponse(tt.status, tt.header)
+			res.Body = io.NopCloser(body)
+			res.ContentLength = -1
+
+			sleeper := mocks.NewMockSleeper(t)
+			sleeper.EXPECT().Sleep(time.Second).Return().Once()
+
+			require.NoError(t, waitForRetry(t.Context(), res, 0, time.Now(), sleeper))
+			assert.Equal(t, body.Size(), int64(body.Len()), "the body was read")
+		})
+	}
+}
+
+// TestSendWithRetryStalledErrorBody verifies that a server that stalls while
+// sending the body of an error holds up each attempt for 5 seconds at most. The
+// error then names the status alone.
+func TestSendWithRetryStalledErrorBody(t *testing.T) {
+	t.Parallel()
+
+	// tests lists error statuses with the number of requests and the total time
+	// to expect. A 500 waits 31 seconds between its attempts. Its last body is
+	// read for the error, and each earlier one is read on closing only when the
+	// reply declares its length.
+	tests := []struct {
+		name         string
+		status       int
+		length       int64
+		wantRequests int
+		wantElapsed  time.Duration
+	}{
+		{name: "rejected", status: http.StatusBadRequest, length: -1, wantRequests: 1, wantElapsed: 5 * time.Second},
+		{
+			name:         "server error",
+			status:       http.StatusInternalServerError,
+			length:       -1,
+			wantRequests: maxRetries + 1,
+			wantElapsed:  36 * time.Second,
+		},
+		{
+			name:         "server error of declared length",
+			status:       http.StatusInternalServerError,
+			length:       100,
+			wantRequests: maxRetries + 1,
+			wantElapsed:  61 * time.Second,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				client := mocks.NewMockHTTPClient(t)
+				client.EXPECT().Do(mock.Anything).RunAndReturn(func(*http.Request) (*http.Response, error) {
+					// A pipe without a writer blocks each read until it is closed.
+					body, _ := io.Pipe()
+					res := statusResponse(tt.status, nil)
+					res.Body = body
+					res.ContentLength = tt.length
+
+					return res, nil
+				}).Times(tt.wantRequests)
+
+				start := time.Now()
+
+				_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, nil, nil)
+				require.ErrorIs(t, err, ErrUnexpectedStatus)
+				require.ErrorContains(t, err, http.StatusText(tt.status))
+				assert.Equal(t, tt.wantElapsed, time.Since(start))
+			})
+		})
+	}
+}
+
+// TestWaitForRetryCountsDelays verifies that the time spent closing a reply and
+// a wait that ends late both count against the 5 minutes a send may keep
+// retrying. The error still names the status.
+func TestWaitForRetryCountsDelays(t *testing.T) {
+	t.Parallel()
+
+	// replies lists the replies that are retried, each with a wait of 1 second.
+	replies := []struct {
+		name    string
+		status  int
+		header  http.Header
+		wantErr error
+	}{
+		{name: "server error", status: http.StatusInternalServerError, wantErr: ErrUnexpectedStatus},
+		{
+			name:    "rate limit",
+			status:  http.StatusTooManyRequests,
+			header:  http.Header{"Retry-After": {"1"}},
+			wantErr: ErrRateLimited,
+		},
+	}
+
+	// delays lists what takes 3 seconds of the 2 that are left, with the number
+	// of waits to expect.
+	delays := []struct {
+		name      string
+		closing   time.Duration
+		oversleep time.Duration
+		wantWaits int
+	}{
+		{name: "slow close", closing: 3 * time.Second, wantWaits: 0},
+		{name: "late wake-up", oversleep: 3 * time.Second, wantWaits: 1},
+	}
+
+	for _, reply := range replies {
+		for _, delay := range delays {
+			t.Run(reply.name+" with "+delay.name, func(t *testing.T) {
+				t.Parallel()
+
+				synctest.Test(t, func(t *testing.T) {
+					res := statusResponse(reply.status, reply.header)
+					res.Body = slowCloseBody{Reader: strings.NewReader(""), delay: delay.closing}
+
+					waits := 0
+					sleeper := mocks.NewMockSleeper(t)
+					sleeper.EXPECT().Sleep(time.Second).Run(func(time.Duration) {
+						waits++
+
+						time.Sleep(delay.oversleep)
+					}).Return().Maybe()
+
+					startTime := time.Now().Add(2*time.Second - maxRetryTimeout)
+
+					err := waitForRetry(t.Context(), res, 0, startTime, sleeper)
+					require.ErrorIs(t, err, errRetryTooLate)
+					require.ErrorIs(t, err, reply.wantErr)
+					assert.Equal(t, delay.wantWaits, waits)
+				})
+			})
+		}
+	}
+}
+
+// TestWaitForRetryRateLimitDate verifies that a Retry-After holding an HTTP
 // date waits until that date.
-func TestHandleRateLimitResponseDate(t *testing.T) {
+func TestWaitForRetryRateLimitDate(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -1034,7 +1185,7 @@ func TestHandleRateLimitResponseDate(t *testing.T) {
 		sleeper := mocks.NewMockSleeper(t)
 		sleeper.EXPECT().Sleep(3 * time.Second).Return().Once()
 
-		require.NoError(t, handleRateLimitResponse(t.Context(), statusResponse(http.StatusTooManyRequests, header), 0, time.Now(), sleeper))
+		require.NoError(t, waitForRetry(t.Context(), statusResponse(http.StatusTooManyRequests, header), 0, time.Now(), sleeper))
 	})
 }
 
@@ -1442,50 +1593,6 @@ func TestRetryRequest(t *testing.T) {
 		_, err = retryRequest(t.Context(), req)
 		require.ErrorIs(t, err, errReplay)
 	})
-}
-
-// TestHandleServerError verifies that server errors wait with exponential
-// backoff, other statuses do not wait, and the last attempt returns
-// ErrMaxRetries.
-func TestHandleServerError(t *testing.T) {
-	t.Parallel()
-
-	// tests lists statuses and attempts with the wait to expect, or zero for
-	// none.
-	tests := []struct {
-		name       string
-		statusCode int
-		attempt    int
-		wantWait   time.Duration
-		wantErr    error
-	}{
-		{name: "status below 500", statusCode: http.StatusNotFound},
-		{name: "500", statusCode: http.StatusInternalServerError, wantWait: time.Second},
-		{name: "last attempt", statusCode: http.StatusInternalServerError, attempt: maxRetries, wantErr: ErrMaxRetries},
-		{name: "backoff", statusCode: http.StatusBadGateway, attempt: 2, wantWait: 4 * time.Second},
-		{name: "longer backoff", statusCode: http.StatusServiceUnavailable, attempt: 4, wantWait: 16 * time.Second},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			sleeper := mocks.NewMockSleeper(t)
-			if tt.wantWait > 0 {
-				sleeper.EXPECT().Sleep(tt.wantWait).Return().Once()
-			}
-
-			err := handleServerError(t.Context(), statusResponse(tt.statusCode, nil), tt.attempt, time.Now(), sleeper)
-
-			if tt.wantErr == nil {
-				require.NoError(t, err)
-
-				return
-			}
-
-			require.ErrorIs(t, err, tt.wantErr)
-		})
-	}
 }
 
 // TestNewMultipartRequestRedactsUnparsableURL verifies that the multipart

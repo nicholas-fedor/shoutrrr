@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -96,6 +97,11 @@ const (
 	// defaultHTTPTimeout is the timeout of [DefaultHTTPClient].
 	defaultHTTPTimeout = 30 * time.Second
 
+	// errorBodyTimeout is the longest that reading and closing the body of an
+	// error response may take. The body only adds detail to the error or the
+	// wait, so a server that stalls while sending it must not use up the send's
+	// time.
+	errorBodyTimeout = 5 * time.Second
 	// serverErrorStatusCode is the HTTP status code for server errors (5xx).
 	serverErrorStatusCode = 500
 	// maxReasonLength is the most characters of Discord's error message, and
@@ -124,9 +130,8 @@ const (
 	// maxBackoff caps the wait between retries.
 	maxBackoff = 64 * time.Second
 	// maxRetryTimeout limits how long a send keeps retrying. It is checked
-	// before each attempt and before each wait for a rate limit or server
-	// error. It does not cut short a request in flight or the transport
-	// retries within an attempt.
+	// before and after each wait for a rate limit or server error. It does not
+	// cut short a request in flight or the transport retries within an attempt.
 	maxRetryTimeout = 5 * time.Minute
 	// backoffBase is the factor by which the wait grows with each retry.
 	backoffBase = 2
@@ -426,42 +431,66 @@ func retryRequest(ctx context.Context, req *http.Request) (*http.Request, error)
 	return next, nil
 }
 
-// handleServerError handles 5xx server errors with retry logic.
+// waitForRetry waits until a request that got a 429 or a server error may be
+// sent again.
 //
-// A response below 500 is left as it is. A 5xx response has its body closed
-// first, which reads a body that [httpbody.Limit] wraps to its end, so the
-// next attempt can reuse the connection. Then it
-// waits an exponential backoff before the next attempt. After the last
-// attempt it returns [ErrMaxRetries] without waiting.
+// A 429 waits as long as Discord asks, and a server error waits an exponential
+// backoff. The response body is closed before the wait, so the next attempt can
+// reuse the connection.
 //
 // Parameters:
 //   - ctx: bounds the wait.
-//   - res: the response.
+//   - res: the 429 or 5xx response.
 //   - attempt: the attempt that got the response, from zero.
 //   - startTime: when the send started, for the retry time limit.
 //   - sleeper: waits between attempts.
 //
 // Returns:
-//   - error: [ErrMaxRetries] after the last attempt, or the wait's failure.
-//     It is nil for a response below 500 and when the next attempt may start.
-func handleServerError(
+//   - error: nil when the next attempt may start. Otherwise an error wrapping
+//     the reason there is no retry, such as [ErrMaxRetries] or the context's
+//     error, and the response's status error.
+func waitForRetry(
 	ctx context.Context,
 	res *http.Response,
 	attempt int,
 	startTime time.Time,
 	sleeper Sleeper,
 ) error {
-	if res.StatusCode < serverErrorStatusCode {
-		return nil
+	// The body is read only when the wait or the error needs it, because a
+	// server that stalls while sending it would hold up the retry. Once closed
+	// unread it gives an empty value, and the error names the status alone.
+	body := sync.OnceValue(func() errorBody { return readErrorBody(res) })
+
+	wait := backoff(attempt)
+	if res.StatusCode == http.StatusTooManyRequests {
+		wait = rateLimitWait(res.Header, body, wait)
 	}
 
-	_ = res.Body.Close()
+	// The first check comes before the body is closed, so the error of a send
+	// that stops here can still quote it.
+	err := checkRetry(ctx, wait, attempt, startTime)
+	if err == nil {
+		_, closeBody := openErrorBody(res)
+		closeBody()
 
-	if attempt >= maxRetries {
-		return ErrMaxRetries
+		// Closing may have used up the time that the wait needs.
+		err = checkRetry(ctx, wait, attempt, startTime)
 	}
 
-	return waitWithTimeout(ctx, backoff(attempt), startTime, sleeper)
+	if err == nil {
+		err = sleepContext(ctx, sleeper, wait)
+	}
+
+	if err == nil {
+		// The wait may have ended late.
+		err = checkRetry(ctx, 0, attempt, startTime)
+	}
+
+	if err != nil {
+		return fmt.Errorf("%w: %w", err, statusError(res, body()))
+	}
+
+	return nil
 }
 
 // sendWithRetry executes an HTTP request with exponential backoff retries.
@@ -494,11 +523,10 @@ func handleServerError(
 //   - bool: whether the request may have created a message. It is true on
 //     success, after a transport failure that was not a failed dial, and
 //     after any attempt got a server error other than 502.
-//   - error: nil on success. An error matching [ErrMaxRetries] when the
-//     retries or the 5 minutes run out. An error wrapping [ErrRateLimited]
-//     when a retry wait would end past the 5 minutes or the context's
-//     deadline. An error wrapping [ErrUnexpectedStatus] for any other status.
-//     Otherwise the request or wait failure.
+//   - error: nil on success. For an error status, an error that names it and
+//     wraps [ErrRateLimited] for a 429 or [ErrUnexpectedStatus] for any other.
+//     It also wraps [ErrMaxRetries] when the retries ran out. Otherwise the
+//     request or wait failure.
 func sendWithRetry(
 	ctx context.Context,
 	req *http.Request,
@@ -514,16 +542,9 @@ func sendWithRetry(
 	// may follow a saved message, and every later failure reports it.
 	mayHaveCreated := false
 
-	for attempt := 0; attempt <= maxRetries; attempt++ {
-		// Check if we've exceeded the maximum retry timeout
-		if time.Since(startTime) > maxRetryTimeout {
-			return mayHaveCreated, fmt.Errorf(
-				"max retry timeout exceeded after %v: %w",
-				maxRetryTimeout,
-				ErrMaxRetries,
-			)
-		}
-
+	// The wait before each retry fails once the attempts or the time run out,
+	// which ends the loop.
+	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
 			var err error
 			if req, err = retryRequest(ctx, req); err != nil {
@@ -542,33 +563,23 @@ func sendWithRetry(
 			return true, ErrUnknownAPIError
 		}
 
-		res.Body = httpbody.Limit(res.Body, res.ContentLength)
+		if res.StatusCode >= serverErrorStatusCode && res.StatusCode != http.StatusBadGateway {
+			mayHaveCreated = true
+		}
 
-		// Handle rate limit response
-		if res.StatusCode == http.StatusTooManyRequests {
-			if err := handleRateLimitResponse(ctx, res, attempt, startTime, sleeper); err != nil {
+		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= serverErrorStatusCode {
+			if err := waitForRetry(ctx, res, attempt, startTime, sleeper); err != nil {
 				return mayHaveCreated, err
 			}
 
 			continue
 		}
 
-		if res.StatusCode >= serverErrorStatusCode && res.StatusCode != http.StatusBadGateway {
-			mayHaveCreated = true
-		}
-
-		// Handle server errors
-		if err := handleServerError(ctx, res, attempt, startTime, sleeper); err != nil {
-			return mayHaveCreated, err
-		}
-
-		if res.StatusCode >= serverErrorStatusCode {
-			continue
-		}
-
 		if res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusOK {
-			return mayHaveCreated, statusError(res)
+			return mayHaveCreated, statusError(res, readErrorBody(res))
 		}
+
+		res.Body = httpbody.Limit(res.Body, res.ContentLength)
 
 		// The body holds the message Discord created. A reply that cannot be
 		// decoded names no thread, but the message was still created.
@@ -580,56 +591,40 @@ func sendWithRetry(
 
 		return true, nil
 	}
-
-	return mayHaveCreated, ErrMaxRetries
 }
 
-// waitWithTimeout waits for the specified duration with timeout and context
-// cancellation checks.
-//
-// A wait that would outlast the retry limit or the context's deadline fails
-// at once instead of sleeping.
+// checkRetry reports whether another attempt may start after a wait.
 //
 // Parameters:
 //   - ctx: the send's context, whose deadline bounds the wait.
-//   - wait: how long to wait before retrying.
-//   - startTime: when the send started, for the retry limit.
-//   - sleeper: performs the wait.
+//   - wait: how long to wait before retrying, or zero to retry at once.
+//   - attempt: the attempt that failed, from zero.
+//   - startTime: when the send started, for the retry time limit.
 //
 // Returns:
-//   - error: an [ErrRateLimited] error when the wait cannot finish in time, the
-//     context's error when it is already done, or nil after waiting.
-func waitWithTimeout(
-	ctx context.Context,
-	wait time.Duration,
-	startTime time.Time,
-	sleeper Sleeper,
-) error {
+//   - error: nil when the retry may go ahead. [ErrMaxRetries] after the last
+//     attempt, the context's error when it is already done, or an error
+//     wrapping [errRetryTooLate] when the wait cannot finish in time.
+func checkRetry(ctx context.Context, wait time.Duration, attempt int, startTime time.Time) error {
+	if attempt >= maxRetries {
+		return ErrMaxRetries
+	}
+
 	// A context that is already done reports its own error
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("context canceled before wait: %w", err)
+		return fmt.Errorf("context canceled before retry: %w", err)
 	}
 
-	// Don't wait longer than remaining timeout
 	if wait > maxRetryTimeout-time.Since(startTime) {
-		return fmt.Errorf(
-			"wait time %v would exceed max retry timeout %v: %w",
-			wait,
-			maxRetryTimeout,
-			ErrRateLimited,
-		)
+		return fmt.Errorf("%w: wait time %v would exceed max retry timeout %v", errRetryTooLate, wait, maxRetryTimeout)
 	}
 
-	// Don't wait past the send's deadline, since the retry would be canceled anyway
+	// The context would cancel a retry that starts past the send's deadline.
 	if deadline, ok := ctx.Deadline(); ok && wait > time.Until(deadline) {
-		return fmt.Errorf(
-			"wait time %v would exceed the send deadline: %w",
-			wait,
-			ErrRateLimited,
-		)
+		return fmt.Errorf("%w: wait time %v would exceed the send deadline", errRetryTooLate, wait)
 	}
 
-	return sleepContext(ctx, sleeper, wait)
+	return nil
 }
 
 // sleepContext waits for duration with sleeper.
@@ -670,65 +665,79 @@ func sleepContext(ctx context.Context, sleeper Sleeper, duration time.Duration) 
 	return nil
 }
 
-// handleRateLimitResponse handles rate limiting logic for 429 responses.
-//
-// It closes the response body first, which reads a body that [httpbody.Limit]
-// wraps to its end, so the next attempt can reuse the connection. Then it waits for the response's wait before the next
-// attempt. After the last attempt it returns [ErrMaxRetries] without waiting.
-//
-// Parameters:
-//   - ctx: bounds the wait.
-//   - res: the 429 response, whose body is closed.
-//   - attempt: the attempt that got the response, from zero.
-//   - startTime: when the send started, for the retry time limit.
-//   - sleeper: waits between attempts.
-//
-// Returns:
-//   - error: [ErrMaxRetries] after the last attempt, the wait's failure, or nil
-//     when the next attempt may start.
-func handleRateLimitResponse(
-	ctx context.Context,
-	res *http.Response,
-	attempt int,
-	startTime time.Time,
-	sleeper Sleeper,
-) error {
-	wait := rateLimitWait(res, attempt)
-	_ = res.Body.Close()
-
-	if attempt >= maxRetries {
-		return ErrMaxRetries
-	}
-
-	return waitWithTimeout(ctx, wait, startTime, sleeper)
-}
-
 // rateLimitWait returns how long to wait before retrying a 429.
 //
 // The Retry-After header comes first, in whole seconds or until an HTTP date.
-// The body's retry_after in seconds with a fraction is the fallback. An
-// exponential backoff applies when neither gives a wait.
+// The body's retry_after in seconds with a fraction comes second.
 //
 // Parameters:
-//   - res: the 429 response, whose body is read.
-//   - attempt: the attempt that got the response, from zero.
+//   - header: the header of the 429 response.
+//   - body: returns the decoded body of the 429 response. It is called only
+//     when the header gives no wait.
+//   - fallback: the wait when neither gives one.
 //
 // Returns:
 //   - time.Duration: the wait, zero or more.
-func rateLimitWait(res *http.Response, attempt int) time.Duration {
-	if wait, ok := httpclient.RetryAfter(res.Header); ok {
+func rateLimitWait(header http.Header, body func() errorBody, fallback time.Duration) time.Duration {
+	if wait, ok := httpclient.RetryAfter(header); ok {
 		return wait
 	}
 
-	if wait, ok := bodyRetryAfter(res.Body); ok {
-		return wait
+	if seconds := body().RetryAfter; seconds != nil {
+		if wait, ok := httpclient.Duration(*seconds, time.Second); ok {
+			return wait
+		}
 	}
 
-	return backoff(attempt)
+	return fallback
 }
 
-// statusError returns the error for a response whose status is neither a
-// success nor one that is retried. It reads and closes the response body.
+// openErrorBody returns the body of an error response for reading, and closes
+// it once 5 seconds have passed.
+//
+// Parameters:
+//   - res: the response.
+//
+// Returns:
+//   - io.Reader: the body, limited as [httpbody.Limit] does.
+//   - func(): closes the body, which the caller must do. It first reads what is
+//     left of a body of declared length, within the same 5 seconds.
+func openErrorBody(res *http.Response) (io.Reader, func()) {
+	limited := httpbody.Limit(res.Body, res.ContentLength)
+
+	// Closing the response's own body ends a read that is blocked on it.
+	timer := time.AfterFunc(errorBodyTimeout, func() { _ = res.Body.Close() })
+
+	return limited, func() {
+		_ = limited.Close()
+
+		timer.Stop()
+	}
+}
+
+// readErrorBody decodes the JSON body of an error response, then closes it. A
+// body that does not arrive within 5 seconds is closed early.
+//
+// Parameters:
+//   - res: the response, whose body is read up to [httpbody.MaxSize]+1 bytes.
+//
+// Returns:
+//   - errorBody: the body, or the zero value when any of it cannot be read in
+//     time or decoded.
+func readErrorBody(res *http.Response) errorBody {
+	reader, closeBody := openErrorBody(res)
+	defer closeBody()
+
+	var body errorBody
+
+	if httpbody.DecodeJSON(reader, &body) != nil {
+		return errorBody{RetryAfter: nil, Code: nil, Message: "", Errors: nil}
+	}
+
+	return body
+}
+
+// statusError returns the error for a response whose status is not a success.
 //
 // Discord answers with a JSON body that gives the reason, such as
 // {"message": "Unknown Webhook", "code": 10015}. The error names the status,
@@ -738,23 +747,24 @@ func rateLimitWait(res *http.Response, attempt int) time.Duration {
 // quotes a body that is not Discord's error JSON.
 //
 // Parameters:
-//   - res: the response, whose body is read up to [httpbody.MaxSize]+1 bytes.
+//   - res: the response.
+//   - body: the decoded body of the response.
 //
 // Returns:
-//   - error: an error wrapping [ErrUnexpectedStatus].
-func statusError(res *http.Response) error {
-	defer func() { _ = res.Body.Close() }()
-
-	var body errorBody
-
-	decoded := httpbody.DecodeJSON(res.Body, &body) == nil
-
-	reason := body.reason()
-	if !decoded || reason == "" {
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+//   - error: an error wrapping [ErrRateLimited] for a 429, or
+//     [ErrUnexpectedStatus] for any other status.
+func statusError(res *http.Response, body errorBody) error {
+	sentinel := ErrUnexpectedStatus
+	if res.StatusCode == http.StatusTooManyRequests {
+		sentinel = ErrRateLimited
 	}
 
-	return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
+	reason := body.reason()
+	if reason == "" {
+		return fmt.Errorf("%w: %s", sentinel, res.Status)
+	}
+
+	return fmt.Errorf("%w: %s: %s", sentinel, res.Status, reason)
 }
 
 // walkFieldErrors reads one value of a Discord errors object and appends the
@@ -850,28 +860,6 @@ func quotable(text string) string {
 	}, text)
 
 	return msgtext.Ellipsis(strings.Join(strings.Fields(printable), " "), maxReasonLength)
-}
-
-// bodyRetryAfter reads the retry_after of a 429 response body, in seconds
-// with a fraction.
-//
-// A value too long for a [time.Duration] becomes the longest one.
-//
-// Parameters:
-//   - body: the response body, read up to [httpbody.MaxSize]+1 bytes.
-//
-// Returns:
-//   - time.Duration: the wait, zero or more.
-//   - bool: false when the body gives no usable retry_after. That covers a
-//     body that cannot be read or decoded and one without the field. A null
-//     or negative value gives none either.
-func bodyRetryAfter(body io.Reader) (time.Duration, bool) {
-	var parsed errorBody
-	if httpbody.DecodeJSON(body, &parsed) != nil || parsed.RetryAfter == nil {
-		return 0, false
-	}
-
-	return httpclient.Duration(*parsed.RetryAfter, time.Second)
 }
 
 // backoff returns the exponential backoff before a retry, which doubles from

@@ -2065,7 +2065,72 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 		return failure{}
 	}
 
-	var result failure
+	result, sendErr := sendCutOff(t, fx)
+	needed := slices.Contains(replyNeeded, fx.scheme)
+
+	switch {
+	case result.kind != failNone:
+		return result
+	case needed && sendErr == nil:
+		return fail(failCutOffReplyAccepted, "a send whose reply could not be read succeeded")
+	case !needed && sendErr != nil:
+		return fail(failCutOffReplyFailed, "a send whose success reply could not be read failed: %v", sendErr)
+	default:
+		return failure{}
+	}
+}
+
+// runCutOffErrorReply verifies that an HTTP service fails a send whose requests
+// are answered with an error status and a body that cannot be read, with an
+// error that names the status. The read error alone would not tell the user what
+// the provider answered. A 400 is final, while a service may retry a 429 or a
+// 500 until its attempts run out.
+func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if fx.kind != netHTTP {
+		return failure{}
+	}
+
+	for _, status := range []int{http.StatusBadRequest, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		refused := *fx
+		refused.status = status
+
+		result, sendErr := sendCutOff(t, &refused)
+
+		switch {
+		case result.kind != failNone:
+			return result
+		case sendErr == nil:
+			return fail(failErrorReplyAccepted, "a send answered with status %d and an unreadable body succeeded", status)
+		case !strings.Contains(sendErr.Error(), strconv.Itoa(status)):
+			return fail(failErrorReplyUnreported, "the error does not name status %d: %v", status, sendErr)
+		default:
+		}
+	}
+
+	return failure{}
+}
+
+// sendCutOff sends a message through the fixture's service, whose requests are
+// all answered with the fixture's status and a body that cannot be read. It
+// runs on synctest's fake clock, since a service that retries waits between
+// attempts.
+//
+// Parameters:
+//   - t: the test.
+//   - fx: the fixture of an HTTP service.
+//
+// Returns:
+//   - failure: a failure that kept the check from running, or the zero value.
+//   - error: the send's error.
+func sendCutOff(t *testing.T, fx *fixture) (failure, error) {
+	t.Helper()
+
+	var (
+		result  failure
+		sendErr error
+	)
 
 	synctest.Test(t, func(t *testing.T) {
 		env := newEnv(t, fx, false)
@@ -2077,64 +2142,11 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 			return
 		}
 
-		if result = env.send(service, nil); result.kind != failNone {
-			return
-		}
-
-		needed := slices.Contains(replyNeeded, fx.scheme)
-
-		switch {
-		case needed && env.sendErr == nil:
-			result = fail(failCutOffReplyAccepted, "a send whose reply could not be read succeeded")
-		case !needed && env.sendErr != nil:
-			result = fail(failCutOffReplyFailed, "a send whose success reply could not be read failed: %v", env.sendErr)
-		default:
-		}
+		result = env.send(service, nil)
+		sendErr = env.sendErr
 	})
 
-	return result
-}
-
-// runCutOffErrorReply verifies that an HTTP service fails a send whose requests
-// are answered with 400 Bad Request and a body that cannot be read, with an
-// error that names the status. The read error alone would not tell the user what
-// the provider answered.
-func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
-	t.Helper()
-
-	if fx.kind != netHTTP {
-		return failure{}
-	}
-
-	refused := *fx
-	refused.status = http.StatusBadRequest
-
-	var result failure
-
-	synctest.Test(t, func(t *testing.T) {
-		env := newEnv(t, &refused, false)
-
-		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: cutOffReplies(&refused), DialContext: env.dial})
-		if err != nil {
-			result = fail(failInit, "initialization failed: %v", err)
-
-			return
-		}
-
-		if result = env.send(service, nil); result.kind != failNone {
-			return
-		}
-
-		switch {
-		case env.sendErr == nil:
-			result = fail(failErrorReplyAccepted, "a send answered with status %d and an unreadable body succeeded", refused.status)
-		case !strings.Contains(env.sendErr.Error(), strconv.Itoa(refused.status)):
-			result = fail(failErrorReplyUnreported, "the error does not name status %d: %v", refused.status, env.sendErr)
-		default:
-		}
-	})
-
-	return result
+	return result, sendErr
 }
 
 // cutOffReplies returns a client that answers every request with the fixture's
