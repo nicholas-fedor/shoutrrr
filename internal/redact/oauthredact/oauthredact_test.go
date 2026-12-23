@@ -1,4 +1,4 @@
-package tokenerr
+package oauthredact
 
 import (
 	"context"
@@ -50,10 +50,10 @@ func requestToken(t *testing.T, handler http.HandlerFunc) error {
 	return err
 }
 
-// TestRedactReply verifies the message for refused requests whose reply repeats a
+// TestTokenErrorReply verifies the message for refused requests whose reply repeats a
 // credential or the token URL, and that the rest of a provider's own error stays.
 // errors.As finds the original error for each of them.
-func TestRedactReply(t *testing.T) {
+func TestTokenErrorReply(t *testing.T) {
 	t.Parallel()
 
 	const helpLink = "https://login.example.com/error?code=70008"
@@ -119,7 +119,7 @@ func TestRedactReply(t *testing.T) {
 				_, _ = io.WriteString(w, tt.body)
 			})
 
-			redacted := Redact(err, testTokenURL, testSecret)
+			redacted := TokenError(err, testTokenURL, testSecret)
 
 			require.EqualError(t, redacted, tt.want)
 
@@ -130,10 +130,10 @@ func TestRedactReply(t *testing.T) {
 	}
 }
 
-// TestRedactMissedCode verifies that the provider's code and description stay in the
+// TestTokenErrorMissedCode verifies that the provider's code and description stay in the
 // message when golang.org/x/oauth2 does not read them from the reply, and that
 // errors.As finds an error with that code.
-func TestRedactMissedCode(t *testing.T) {
+func TestTokenErrorMissedCode(t *testing.T) {
 	t.Parallel()
 
 	// tests lists replies by the reason their code is missed.
@@ -162,7 +162,7 @@ func TestRedactMissedCode(t *testing.T) {
 			})
 			require.ErrorContains(t, err, "cannot fetch token", "the package must miss the code")
 
-			redacted := Redact(err, testTokenURL, testSecret)
+			redacted := TokenError(err, testTokenURL, testSecret)
 
 			require.EqualError(t, redacted, `oauth2: "invalid_grant" "Token has expired."`)
 
@@ -174,24 +174,24 @@ func TestRedactMissedCode(t *testing.T) {
 	}
 }
 
-// TestRedactTokenURLWithoutPath verifies that a help link on the token URL's host
+// TestTokenErrorURLWithoutPath verifies that a help link on the token URL's host
 // stays whole when the token URL has no path to hide.
-func TestRedactTokenURLWithoutPath(t *testing.T) {
+func TestTokenErrorURLWithoutPath(t *testing.T) {
 	t.Parallel()
 
 	refused := &oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorURI: "https://login.example.com/error"}
 
 	for _, tokenURL := range []string{"https://login.example.com", "https://login.example.com/"} {
-		require.EqualError(t, Redact(refused, tokenURL), `oauth2: "invalid_grant" "https://login.example.com/error"`)
+		require.EqualError(t, TokenError(refused, tokenURL), `oauth2: "invalid_grant" "https://login.example.com/error"`)
 	}
 }
 
-// TestRedactReasonPhrase verifies that the message leaves out the server's own
+// TestTokenErrorReasonPhrase verifies that the message leaves out the server's own
 // status text, and that unwrapping the error does not reach the reply.
-func TestRedactReasonPhrase(t *testing.T) {
+func TestTokenErrorReasonPhrase(t *testing.T) {
 	t.Parallel()
 
-	err := Redact(&oauth2.RetrieveError{
+	err := TokenError(&oauth2.RetrieveError{
 		Response: &http.Response{Status: "403 " + testSecret, StatusCode: http.StatusForbidden},
 		Body:     []byte(testSecret),
 	}, testTokenURL, testSecret)
@@ -203,10 +203,10 @@ func TestRedactReasonPhrase(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// TestRedactUnreadableReply verifies that the error leaves out a credential when
+// TestTokenErrorUnreadableReply verifies that the error leaves out a credential when
 // the server repeats it where net/http cannot parse the reply or where the token
 // cannot be decoded.
-func TestRedactUnreadableReply(t *testing.T) {
+func TestTokenErrorUnreadableReply(t *testing.T) {
 	t.Parallel()
 
 	// tests lists replies with a part of the message each one gives.
@@ -232,7 +232,7 @@ func TestRedactUnreadableReply(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			err := Redact(requestToken(t, func(w http.ResponseWriter, r *http.Request) {
+			err := TokenError(requestToken(t, func(w http.ResponseWriter, r *http.Request) {
 				// Closing a connection with unread data can lose the reply.
 				_, _ = io.Copy(io.Discard, r.Body)
 
@@ -251,31 +251,31 @@ func TestRedactUnreadableReply(t *testing.T) {
 	}
 }
 
-// TestRedactRequestError verifies that a failure to send the request or to read
+// TestTokenErrorRequestError verifies that a failure to send the request or to read
 // the reply hides the path of the token URL and keeps its cause. An HTTP client's
 // own token error inside it does not count as the provider's.
-func TestRedactRequestError(t *testing.T) {
+func TestTokenErrorRequestError(t *testing.T) {
 	t.Parallel()
 
-	timeout := Redact(&url.Error{Op: "Post", URL: testTokenURL, Err: context.DeadlineExceeded}, testTokenURL)
+	timeout := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: context.DeadlineExceeded}, testTokenURL)
 	require.EqualError(t, timeout, `Post "https://login.example.com": context deadline exceeded`)
 	require.ErrorIs(t, timeout, context.DeadlineExceeded)
 
-	read := Redact(fmt.Errorf("reading %s failed: %w", testTokenURL, io.ErrUnexpectedEOF), testTokenURL)
+	read := TokenError(fmt.Errorf("reading %s failed: %w", testTokenURL, io.ErrUnexpectedEOF), testTokenURL)
 	require.EqualError(t, read, "reading https://login.example.com failed: unexpected EOF")
 	require.ErrorIs(t, read, io.ErrUnexpectedEOF)
 
-	nested := Redact(&url.Error{Op: "Post", URL: testTokenURL, Err: &oauth2.RetrieveError{ErrorCode: "invalid_client"}}, testTokenURL)
+	nested := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: &oauth2.RetrieveError{ErrorCode: "invalid_client"}}, testTokenURL)
 	require.EqualError(t, nested, `Post "https://login.example.com": oauth2: "invalid_client"`)
 }
 
-// TestRedactNothing verifies that an error without credentials and a nil error
+// TestTokenErrorNothing verifies that an error without credentials and a nil error
 // are returned as they are.
-func TestRedactNothing(t *testing.T) {
+func TestTokenErrorNothing(t *testing.T) {
 	t.Parallel()
 
 	plain := errors.New("oauth2: server response missing access_token")
 
-	assert.Same(t, plain, Redact(plain, testTokenURL))
-	require.NoError(t, Redact(nil, testTokenURL))
+	assert.Same(t, plain, TokenError(plain, testTokenURL))
+	require.NoError(t, TokenError(nil, testTokenURL))
 }

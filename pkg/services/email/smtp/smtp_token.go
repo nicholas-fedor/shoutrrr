@@ -11,7 +11,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 
-	"github.com/nicholas-fedor/shoutrrr/internal/tokenerr"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/oauthredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -387,7 +387,7 @@ func requestToken(
 
 	token, err := source.Token()
 	if err != nil {
-		return nil, fail(FailGetAccessToken, tokenerr.Redact(err, config.TokenURL, config.ClientSecret, refreshToken))
+		return nil, fail(FailGetAccessToken, oauthredact.TokenError(err, config.TokenURL, config.ClientSecret, refreshToken))
 	}
 
 	return token, nil

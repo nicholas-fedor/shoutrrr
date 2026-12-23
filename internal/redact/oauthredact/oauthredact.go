@@ -1,4 +1,4 @@
-package tokenerr
+package oauthredact
 
 import (
 	"encoding/json/v2"
@@ -25,7 +25,7 @@ type refusedError struct {
 	msg string
 }
 
-// Redact removes the credentials that the error of a token request can hold.
+// TokenError removes the credentials that the error of a token request can hold.
 //
 // The error of a refused request shows the provider's OAuth2 error code,
 // description and help link without the token URL's path and the secrets. A reply
@@ -43,7 +43,7 @@ type refusedError struct {
 // Returns:
 //   - error: the redacted error, or err when it is no refusal and there is nothing
 //     to redact.
-func Redact(err error, tokenURL string, secrets ...string) error {
+func TokenError(err error, tokenURL string, secrets ...string) error {
 	// A token error inside another error, such as one from a custom HTTP client,
 	// belongs to a different request.
 	switch tokenErr := err.(type) { //nolint:errorlint // The oauth2 package returns these errors unwrapped.

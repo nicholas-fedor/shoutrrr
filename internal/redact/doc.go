@@ -9,5 +9,5 @@
 // text from the error of a request. [ReadError] removes it from the error of
 // reading a response body. [Secrets] removes known credentials from other text
 // that a server sent. The errors of an OAuth2 token request go through package
-// tokenerr instead.
+// oauthredact instead.
 package redact

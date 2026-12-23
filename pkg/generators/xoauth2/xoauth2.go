@@ -23,7 +23,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
-	"github.com/nicholas-fedor/shoutrrr/internal/tokenerr"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/oauthredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -364,7 +364,7 @@ func runOAuth2Flow(
 
 	token, err := flowConf.Exchange(exchangeCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		err = tokenerr.Redact(err, flowConf.Endpoint.TokenURL, flowConf.ClientSecret, code, verifier)
+		err = oauthredact.TokenError(err, flowConf.Endpoint.TokenURL, flowConf.ClientSecret, code, verifier)
 
 		return nil, fmt.Errorf("%w: %w", ErrTokenExchangeFailed, err)
 	}
