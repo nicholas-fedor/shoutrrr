@@ -11,7 +11,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 
-	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/oauthredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -344,8 +344,9 @@ func (s *Service) tokenHTTPClient() *http.Client {
 // Returns:
 //   - *oauth2.Token: the new token. It keeps refreshToken when the provider
 //     returns no new one.
-//   - error: a [FailGetAccessToken] failure wrapping the request's error, with
-//     the token URL reduced to its scheme and host.
+//   - error: a [FailGetAccessToken] failure wrapping the request's error without
+//     its credentials. errors.As finds an [oauth2.RetrieveError] when the
+//     provider refused the request.
 func requestToken(
 	ctx context.Context,
 	client *http.Client,
@@ -386,9 +387,7 @@ func requestToken(
 
 	token, err := source.Token()
 	if err != nil {
-		// The client's transport error names the token URL, whose path may
-		// identify the account, such as a Microsoft tenant.
-		return nil, fail(FailGetAccessToken, redact.URLError(err))
+		return nil, fail(FailGetAccessToken, oauthredact.TokenError(err, config.TokenURL, config.ClientID, config.ClientSecret, refreshToken))
 	}
 
 	return token, nil

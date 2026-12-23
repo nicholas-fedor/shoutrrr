@@ -574,6 +574,14 @@ func Test_runOAuth2Flow(t *testing.T) {
 			wantErrIs: []error{ErrTokenExchangeFailed},
 		},
 		{
+			name:      "page that repeats the code",
+			host:      "smtp.example.com",
+			input:     testCode + "\n" + testSender + "\n",
+			status:    http.StatusBadGateway,
+			body:      "<html>code=" + testCode + "</html>",
+			wantErrIs: []error{ErrTokenExchangeFailed},
+		},
+		{
 			name:      "no verification code",
 			host:      "smtp.example.com",
 			status:    http.StatusOK,
@@ -670,47 +678,43 @@ func TestTokenExchangeRefusesRedirects(t *testing.T) {
 	assert.Zero(t, redirected.Load(), "the redirect must not be followed")
 }
 
-// TestTokenExchangeMalformedReply verifies that the error leaves out the
-// verification code when the token endpoint repeats it in a reply that net/http
-// cannot parse, whose error quotes the malformed line.
-func TestTokenExchangeMalformedReply(t *testing.T) {
+// TestTokenExchangeLeavesOutRepeatedRequest verifies that the error leaves out the
+// client secret, the code and the PKCE verifier when the provider repeats the
+// request in its error description. It also leaves out the client's credentials in the
+// form of an Authorization header.
+func TestTokenExchangeLeavesOutRepeatedRequest(t *testing.T) {
 	t.Parallel()
 
-	// tests lists replies up to the malformed line, which is a header or a
-	// trailer.
-	tests := map[string]string{
-		"header":  "HTTP/1.1 200 OK\r\n",
-		"trailer": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n",
-	}
+	basic := base64.StdEncoding.EncodeToString([]byte("client-id:client-secret"))
 
-	for name, start := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	var form url.Values
 
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				code := r.FormValue("code")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !assert.NoError(t, r.ParseForm()) {
+			return
+		}
 
-				conn, _, err := http.NewResponseController(w).Hijack()
-				if !assert.NoError(t, err) {
-					return
-				}
+		form = r.PostForm
 
-				_, _ = io.WriteString(conn, start+code+"\r\n\r\n")
-				_ = conn.Close()
-			}))
-			t.Cleanup(server.Close)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"invalid_request","error_description":"`+form.Encode()+` or `+basic+` at http://`+r.Host+r.URL.Path+`"}`)
+	}))
+	t.Cleanup(server.Close)
 
-			conf := newTestConfig(server.URL+"/token", "urn:ietf:wg:oauth:2.0:oob")
+	lines := newLineReader(strings.NewReader(testCode + "\n" + testSender + "\n"))
+	defer lines.stop()
 
-			lines := newLineReader(strings.NewReader(testCode + "\n" + testSender + "\n"))
-			defer lines.stop()
+	conf := newTestConfig(server.URL+"/tenant/token", "urn:ietf:wg:oauth:2.0:oob")
+	_, err := runOAuth2Flow(t.Context(), conf, "smtp.example.com", lines, io.Discard)
 
-			_, err := runOAuth2Flow(t.Context(), conf, "smtp.example.com", lines, io.Discard)
+	require.ErrorIs(t, err, ErrTokenExchangeFailed)
+	require.ErrorContains(t, err, "client_id=client-id")
+	require.ErrorContains(t, err, " or [redacted] at "+server.URL+`"`)
 
-			require.ErrorIs(t, err, ErrTokenExchangeFailed)
-			require.ErrorContains(t, err, "malformed MIME header")
-			assert.NotContains(t, err.Error(), testCode)
-		})
+	for _, name := range []string{"client_secret", "code", "code_verifier"} {
+		require.NotEmpty(t, form.Get(name))
+		assert.NotContains(t, err.Error(), form.Get(name), "%s must not be in the error", name)
 	}
 }
 

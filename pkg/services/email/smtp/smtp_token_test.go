@@ -3,6 +3,7 @@ package smtp
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -487,23 +488,107 @@ func TestSendForgetsRejectedToken(t *testing.T) {
 }
 
 // TestSendFailedRefresh verifies that a failed refresh fails the send before
-// any SMTP connection.
+// any SMTP connection, and that the error keeps the provider's description and
+// help link.
 func TestSendFailedRefresh(t *testing.T) {
 	t.Parallel()
 
+	const helpLink = "https://login.example.com/error?code=70008"
+
 	server := newFakeSMTP("AUTH XOAUTH2")
 	endpoint := newFakeTokenEndpoint(tokenResponse{
-		body:   `{"error":"invalid_grant","error_description":"Token has been expired or revoked."}`,
+		body: `{"error":"invalid_grant","error_description":"Token has been expired or revoked.","error_uri":"` +
+			helpLink + `"}`,
 		status: http.StatusBadRequest,
 	})
 	service := newRefreshingService(t, testRefreshURL, server, endpoint)
 
 	err := service.Send("Hello", nil)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "error getting the OAuth2 access token")
+	require.EqualError(t, err, `error getting the OAuth2 access token: oauth2: "invalid_grant" "Token has been expired or revoked." "`+helpLink+`"`)
 	assert.NotEmpty(t, endpoint.requests())
 	assert.Empty(t, server.received(), "a failed refresh must not connect to the SMTP server")
+}
+
+// TestSendLeavesOutTokenReply verifies that a send's error leaves out the reply
+// of a token endpoint that repeats the request, for both grants, and that
+// errors.As still finds the typed error.
+func TestSendLeavesOutTokenReply(t *testing.T) {
+	t.Parallel()
+
+	// tests maps each grant to its service URL.
+	tests := map[string]string{
+		"refresh token":      testRefreshURL,
+		"client credentials": testClientCredentialsURL,
+	}
+
+	for name, rawURL := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			endpoint := newFakeTokenEndpoint(tokenResponse{
+				body:   "<html>client_secret=secret&refresh_token=refresh</html>",
+				status: http.StatusBadGateway,
+			})
+			service := newRefreshingService(t, rawURL, newFakeSMTP("AUTH XOAUTH2"), endpoint)
+
+			err := service.Send("Hello", nil)
+
+			require.EqualError(t, err, "error getting the OAuth2 access token: oauth2: cannot fetch token: 502 Bad Gateway")
+
+			_, ok := errors.AsType[*oauth2.RetrieveError](err)
+			assert.True(t, ok)
+		})
+	}
+}
+
+// TestSendLeavesOutRepeatedCredentials verifies that a send's error leaves out the
+// credentials and the token URL's path when the provider repeats them in its own
+// error. The provider's help link must stay. The cases cover both grants and a
+// refresh token that the provider returned for an earlier refresh.
+func TestSendLeavesOutRepeatedCredentials(t *testing.T) {
+	t.Parallel()
+
+	const helpLink = "https://login.example.com/error?code=70008"
+
+	basic := base64.StdEncoding.EncodeToString([]byte("client:secret"))
+
+	// tests lists each grant with the refresh token its last request sends.
+	tests := map[string]struct {
+		rawURL       string
+		refreshToken string
+		earlier      []tokenResponse
+	}{
+		"refresh token":         {rawURL: testRefreshURL, refreshToken: "refresh"},
+		"rotated refresh token": {rawURL: testRefreshURL, refreshToken: "rotated", earlier: []tokenResponse{grant("token-1", "1", "rotated")}},
+		"client credentials":    {rawURL: testClientCredentialsURL},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			endpoint := newFakeTokenEndpoint(append(tt.earlier, tokenResponse{
+				body: `{"error":"invalid_client","error_description":"No secret/` + tt.refreshToken +
+					` or ` + basic + ` for https://oauth.example.com/token","error_uri":"` + helpLink + `"}`,
+				status: http.StatusBadRequest,
+			})...)
+			service := newRefreshingService(t, tt.rawURL, newFakeSMTP("AUTH XOAUTH2"), endpoint)
+
+			for range tt.earlier {
+				require.NoError(t, service.Send("Hello", nil))
+			}
+
+			err := service.Send("Hello", nil)
+
+			require.ErrorContains(t, err, `oauth2: "invalid_client" "No [redacted]/`)
+			require.ErrorContains(t, err, ` or [redacted] for https://oauth.example.com" "`+helpLink+`"`)
+
+			if tt.refreshToken != "" {
+				assert.NotContains(t, err.Error(), tt.refreshToken)
+			}
+		})
+	}
 }
 
 // TestSendRejectsInvalidRefreshParams verifies that refresh settings from send

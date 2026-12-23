@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -476,6 +477,179 @@ func TestReadErrorPassesThroughOtherErrors(t *testing.T) {
 
 	assert.Same(t, io.ErrUnexpectedEOF, ReadError(io.ErrUnexpectedEOF))
 	assert.NoError(t, ReadError(nil))
+}
+
+// TestSecrets verifies that known credentials are removed from text whether they are
+// plain or encoded. All other text and URLs must stay.
+func TestSecrets(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// token has characters that a URL and form data must encode.
+		token = "1//SECRET+a"
+		// route is a URL without its scheme.
+		route = "login.example.com/SECRETtenant/token"
+		// label can be a part of a host name.
+		label = "secretlabel"
+	)
+
+	// tests lists texts with the result each one gives.
+	tests := map[string]struct {
+		text string
+		want string
+	}{
+		"nothing to remove": {
+			text: `Token has expired. See https://login.example.com/error?code=70008 or "help".`,
+			want: `Token has expired. See https://login.example.com/error?code=70008 or "help".`,
+		},
+		"as it is": {
+			text: "unknown token " + token + ", again " + token,
+			want: "unknown token [redacted], again [redacted]",
+		},
+		"form data": {
+			text: "bad request grant_type=refresh_token&refresh_token=1%2F%2FSECRET%2Ba",
+			want: "bad request grant_type=refresh_token&refresh_token=[redacted]",
+		},
+		"URL query": {
+			text: "see https://login.example.com/error?refresh_token=" + token + " for help",
+			want: "see https://login.example.com for help",
+		},
+		"URL query in lowercase escapes": {
+			text: "see https://login.example.com/error?refresh_token=1%2f%2fSECRET%2ba for help",
+			want: "see https://login.example.com for help",
+		},
+		"URL path with another scheme and a query": {
+			text: "no route for http://" + route + "?api-version=1.",
+			want: "no route for http://login.example.com",
+		},
+		"URL in another URL": {
+			text: "https://help.example.com/?from=https%3A%2F%2Flogin.example.com%2FSECRETtenant%2Ftoken",
+			want: "https://help.example.com",
+		},
+		"URL host": {
+			text: "https://" + label + ".example.com/ and https://1%2F%2FSECRET%2Ba.example.com/",
+			want: "https://[redacted].example.com and [redacted]",
+		},
+		"URL with a bad escape": {
+			text: "https://login.example.com/error?refresh_token=1%2f%2fSECRET%2ba%zz",
+			want: "https://login.example.com",
+		},
+		"no URL scheme": {
+			text: "no route for " + route + " or LOGIN.example.com/SECRETtenant/token",
+			want: "no route for [redacted] or [redacted]",
+		},
+		"host in another case in another URL": {
+			text: "https://help.example.com/?from=https%3A%2F%2FLOGIN.example.com%2FSECRETtenant%2Ftoken",
+			want: "https://help.example.com",
+		},
+		"path on another host": {
+			text: "/SECRETtenant/token and https://www.example.com/SECRETtenant/token",
+			want: "/SECRETtenant/token and https://www.example.com/SECRETtenant/token",
+		},
+		"credential that starts with another one": {
+			text: "unknown " + label + "-long",
+			want: "unknown [redacted]",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, Secrets(tt.text, "https://"+route, "", token, label, label+"-long"))
+		})
+	}
+}
+
+// TestSecretsRequestURL verifies that the credentials in the request URL's path, query
+// and user information are removed from text. A help link on the same host and a short
+// setting, such as a version number, must stay whole.
+func TestSecretsRequestURL(t *testing.T) {
+	t.Parallel()
+
+	const helpLink = "https://login.example.com/error?code=70008"
+
+	// tests lists request URLs with a text and the result it gives.
+	tests := map[string]struct {
+		requestURL string
+		text       string
+		want       string
+	}{
+		"host in another case": {
+			requestURL: "https://Login.example.com/SECRETtenant/token",
+			text:       "no route for https://LOGIN.example.com/SECRETtenant/token see " + helpLink,
+			want:       "no route for https://LOGIN.example.com see " + helpLink,
+		},
+		"path in another case": {
+			requestURL: "https://login.example.com/Error",
+			text:       helpLink,
+			want:       helpLink,
+		},
+		"encoded outside a URL": {
+			requestURL: "https://login.example.com/SECRETtenant/token",
+			text:       "bad request url=https%3A%2F%2Flogin.example.com%2FSECRETtenant%2Ftoken",
+			want:       "bad request url=https%3A%2F%2F[redacted]",
+		},
+		"query without a path": {
+			requestURL: "https://login.example.com/?key=SECRETkey",
+			text:       "no route for https://login.example.com/?key=SECRETkey see " + helpLink,
+			want:       "no route for https://login.example.com see " + helpLink,
+		},
+		"query without a value": {
+			requestURL: "https://login.example.com?SECRETkey",
+			text:       "no route for https://login.example.com?SECRETkey see " + helpLink,
+			want:       "no route for https://login.example.com see " + helpLink,
+		},
+		"query value alone": {
+			requestURL: "https://login.example.com/token?key=SECRET%2Fkey",
+			text:       "unknown key SECRET/key or SECRET%2Fkey",
+			want:       "unknown key [redacted] or [redacted]",
+		},
+		"query value in a help link": {
+			requestURL: "https://login.example.com?key=SECRETkey",
+			text:       helpLink + "&key=SECRETkey",
+			want:       "https://login.example.com",
+		},
+		"query values of 5 and 6 characters": {
+			requestURL: "https://login.example.com?a=12345&b=SECRET",
+			text:       "error 12345 for SECRET",
+			want:       "error 12345 for [redacted]",
+		},
+		"version number": {
+			requestURL: "https://login.example.com?v=2",
+			text:       "error 70022 for https://login.example.com?v=2 see https://login.example.com/2/error",
+			want:       "error 70022 for https://login.example.com?v=2 see https://login.example.com/2/error",
+		},
+		"password": {
+			requestURL: "https://user:SECRETpassword@login.example.com/",
+			text:       "unknown user:SECRETpassword",
+			want:       "unknown user:[redacted]",
+		},
+		"password in an Authorization header": {
+			requestURL: "https://user:SECRETpassword@login.example.com/",
+			text:       "unknown Basic " + base64.StdEncoding.EncodeToString([]byte("user:SECRETpassword")),
+			want:       "unknown Basic [redacted]",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, Secrets(tt.text, tt.requestURL))
+		})
+	}
+}
+
+// TestSecretsWithoutSecrets verifies that text stays whole when no credential is
+// known.
+func TestSecretsWithoutSecrets(t *testing.T) {
+	t.Parallel()
+
+	const text = "see https://login.example.com/error?code=70008"
+
+	assert.Equal(t, text, Secrets(text, "https://login.example.com/"))
+	assert.Equal(t, text, Secrets(text, "://", ""))
 }
 
 // TestRedactedErrorChainHidesCause verifies that no error reachable through the
