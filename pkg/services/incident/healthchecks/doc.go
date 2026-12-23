@@ -42,15 +42,18 @@
 // A message at the Error level sends a fail ping while neither the URL nor the
 // send params set state.
 //
-// # Ignored Pings
+// # Replies
+//
+// Healthchecks replies "OK" to a ping it records and "Created" when that ping
+// also creates its check. A send succeeds only on these two replies.
 //
 // Healthchecks.io answers a ping for a check UUID it does not know, or one
 // over its rate limit, with a success status. Its reply names the reason, as
 // in "OK (not found)". A send fails on such a reply with [ErrPingIgnored].
 //
-// A success reply that could name such a reason and ends before it can be read
-// fails the send with the read error. It cannot say whether Healthchecks
-// recorded the ping.
+// Any other success reply, such as the sign-in page of a proxy in front of the
+// server, fails the send with [ErrPingUnconfirmed]. One that ends before it can
+// be read fails the send with the read error.
 //
 // # Example
 //

@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 )
 
 // limitedBody is a response body that [Limit] caps and whose Close reads it to
@@ -93,7 +94,8 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 
 // Limit returns a response body that reads at most [MaxSize]+1 bytes of body,
 // the most any read of a response needs to detect an oversized one. A read past
-// them fails with an error wrapping [ErrTooLarge].
+// them fails with an error wrapping [ErrTooLarge]. The error of a failed read
+// leaves out any text that net/http quotes from the server.
 //
 // Its Close reads what is left of a body whose length the response declares,
 // up to [MaxSize], then closes body. The body is then read to its end, which
@@ -185,7 +187,7 @@ func (b *limitedBody) Close() error {
 //   - int: the number of bytes read.
 //   - error: [io.EOF] at the end of the body, an error wrapping [ErrTooLarge]
 //     once one byte more than [MaxSize] has been read, or the body's read
-//     error.
+//     error after [redact.ReadError].
 func (b *limitedBody) Read(buf []byte) (int, error) {
 	if b.left <= 0 {
 		// Whitespace alone does not show that the body is JSON, so an
@@ -216,7 +218,8 @@ func (b *limitedBody) Read(buf []byte) (int, error) {
 		b.done = true
 	default:
 		b.failed = true
+		err = redact.ReadError(err)
 	}
 
-	return read, err //nolint:wrapcheck // The body's own read error, as from any response body.
+	return read, err
 }

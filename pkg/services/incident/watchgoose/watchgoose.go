@@ -130,7 +130,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
-	return s.ping(ctx, target, msgtext.Titled(config.Title, message))
+	return s.ping(ctx, &config, target, msgtext.Titled(config.Title, message))
 }
 
 // SetHTTPClient sets a custom HTTP client for the service. A nil client,
@@ -146,13 +146,14 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
+//   - config: the config for this send.
 //   - target: the ping URL.
 //   - body: the text Watchgoose keeps as the ping's log, or empty for none.
 //
 // Returns:
 //   - error: the request error, or the error of [hcping.CheckStatus] for a
 //     status other than success.
-func (s *Service) ping(ctx context.Context, target, body string) error {
+func (s *Service) ping(ctx context.Context, config *Config, target, body string) error {
 	req, err := hcping.NewRequest(ctx, target, body)
 	if err != nil {
 		return err
@@ -168,7 +169,7 @@ func (s *Service) ping(ctx context.Context, target, body string) error {
 	defer func() { _ = res.Body.Close() }()
 
 	// Watchgoose reports a ping's outcome in the status.
-	if err := hcping.CheckStatus(res); err != nil {
+	if err := hcping.CheckStatus(res, config.Key); err != nil {
 		return err
 	}
 

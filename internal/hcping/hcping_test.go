@@ -357,7 +357,7 @@ func TestSplitPath(t *testing.T) {
 
 // TestCheckStatus verifies how the status of a reply reads. A success status
 // is no error. Its body stays unread. Any other status fails, quoting the
-// reply when it gives a reason.
+// reply when it gives a reason. A reply of a type that gives none stays unread.
 func TestCheckStatus(t *testing.T) {
 	t.Parallel()
 
@@ -368,10 +368,11 @@ func TestCheckStatus(t *testing.T) {
 		body        string
 		wantErr     string
 		statusCode  int
+		wantUnread  bool
 	}{
-		{name: "ok", statusCode: http.StatusOK, contentType: "text/plain", body: "OK"},
-		{name: "created", statusCode: http.StatusCreated, contentType: "text/plain", body: "Created"},
-		{name: "no content", statusCode: http.StatusNoContent},
+		{name: "ok", statusCode: http.StatusOK, contentType: "text/plain", body: "OK", wantUnread: true},
+		{name: "created", statusCode: http.StatusCreated, contentType: "text/plain", body: "Created", wantUnread: true},
+		{name: "no content", statusCode: http.StatusNoContent, wantUnread: true},
 		{
 			name:       "not found",
 			statusCode: http.StatusNotFound, contentType: "text/plain; charset=utf-8", body: "not found",
@@ -380,6 +381,16 @@ func TestCheckStatus(t *testing.T) {
 		{
 			name:       "error page",
 			statusCode: http.StatusNotFound, contentType: "text/html; charset=utf-8", body: "<!DOCTYPE html><html>",
+			wantErr: "server returned unexpected status: 404 Not Found",
+		},
+		{
+			name:       "JSON",
+			statusCode: http.StatusBadGateway, contentType: "application/json", body: `{"error":"bad gateway"}`,
+			wantErr: "server returned unexpected status: 502 Bad Gateway", wantUnread: true,
+		},
+		{
+			name:       "text that holds the key",
+			statusCode: http.StatusNotFound, contentType: "text/plain", body: "no route for /ping/" + testUUID,
 			wantErr: "server returned unexpected status: 404 Not Found",
 		},
 		{
@@ -403,7 +414,7 @@ func TestCheckStatus(t *testing.T) {
 			StatusCode: http.StatusNotFound,
 			Header:     http.Header{"Content-Type": {"text/plain"}},
 			Body:       io.NopCloser(io.MultiReader(strings.NewReader("not"), iotest.ErrReader(errRead))),
-		})
+		}, testUUID)
 
 		require.ErrorIs(t, err, ErrUnexpectedStatus)
 		require.NotErrorIs(t, err, errRead)
@@ -421,11 +432,12 @@ func TestCheckStatus(t *testing.T) {
 				StatusCode: tt.statusCode,
 				Header:     http.Header{"Content-Type": {tt.contentType}},
 				Body:       io.NopCloser(body),
-			})
+			}, testUUID)
+
+			assert.Equal(t, tt.wantUnread, body.count == 0)
 
 			if tt.wantErr == "" {
 				require.NoError(t, err)
-				assert.Zero(t, body.count)
 
 				return
 			}
@@ -533,45 +545,31 @@ func TestNewRequestError(t *testing.T) {
 	assert.NotContains(t, err.Error(), testPingKey)
 }
 
-// TestReadReason verifies which replies give a reason.
-func TestReadReason(t *testing.T) {
+// TestReadReply verifies the text read from a reply. It is the whole reply
+// without the whitespace around it. A longer reply gives none and is read one
+// byte past the limit.
+func TestReadReply(t *testing.T) {
 	t.Parallel()
 
-	// tests lists replies with the reason each one gives.
+	// tests lists bodies with the text each one gives and the bytes read of it.
 	tests := []struct {
-		name        string
-		contentType string
-		body        string
-		want        string
+		name     string
+		body     string
+		want     string
+		wantRead int
 	}{
-		{name: "plain text", contentType: "text/plain; charset=utf-8", body: "not found", want: "not found"},
-		{name: "plain text without a charset", contentType: "text/plain", body: "invalid url format", want: "invalid url format"},
-		{name: "plain text in upper case", contentType: "TEXT/PLAIN", body: " ambiguous slug\r\n", want: "ambiguous slug"},
-		{name: "another charset", contentType: "text/plain; charset=iso-8859-1", body: "OK", want: "OK"},
-		{name: "non-ASCII text", contentType: "text/plain", body: "nicht gefunden: prüfen", want: "nicht gefunden: prüfen"},
-		{name: "at the length limit", contentType: "text/plain", body: strings.Repeat("a", maxReplyLength), want: strings.Repeat("a", maxReplyLength)},
-		{name: "past the length limit", contentType: "text/plain", body: strings.Repeat("a", maxReplyLength+1), want: ""},
-		{name: "whitespace past the length limit", contentType: "text/plain", body: strings.Repeat("a", maxReplyLength) + "\n", want: ""},
-		{name: "empty", contentType: "text/plain", body: "", want: ""},
-		{name: "only whitespace", contentType: "text/plain", body: " \n", want: ""},
-		{name: "several lines", contentType: "text/plain", body: "invalid\nurl format", want: ""},
-		{name: "invalid UTF-8", contentType: "text/plain", body: "invalid \xff", want: ""},
-		{name: "no content type", contentType: "", body: "forbidden", want: ""},
-		{name: "text sent as HTML", contentType: "text/html; charset=utf-8", body: "not found", want: "not found"},
-		{name: "text sent as HTML in another charset", contentType: "Text/HTML; charset=iso-8859-1", body: "ambiguous slug", want: "ambiguous slug"},
-		{name: "HTML with a tag", contentType: "text/html", body: "<h1>Not Found</h1>", want: ""},
-		{name: "HTML with the end of a tag", contentType: "text/html", body: "not found>", want: ""},
-		{name: "plain text with angle brackets", contentType: "text/plain; charset=utf-8", body: "limit <5 a minute>", want: "limit <5 a minute>"},
-		{name: "JSON", contentType: "application/json", body: `{"error":"not found"}`, want: ""},
-		{name: "malformed content type", contentType: "text/plain; charset", body: "not found", want: ""},
-		{name: "tab in the text", contentType: "text/plain", body: "not\tfound", want: ""},
+		{name: "words", body: "not found", want: "not found", wantRead: 9},
+		{name: "whitespace around the words", body: " ambiguous slug\r\n", want: "ambiguous slug", wantRead: 17},
+		{name: "empty", body: "", want: "", wantRead: 0},
+		{name: "only whitespace", body: " \n", want: "", wantRead: 2},
+		{name: "at the length limit", body: strings.Repeat("a", maxReplyLength), want: strings.Repeat("a", maxReplyLength), wantRead: maxReplyLength},
+		{name: "past the length limit", body: strings.Repeat("a", 4096), want: "", wantRead: maxReplyLength + 1},
+		{name: "whitespace past the length limit", body: strings.Repeat("a", maxReplyLength) + "\n", want: "", wantRead: maxReplyLength + 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
-			header := http.Header{"Content-Type": {tt.contentType}}
 
 			// readers lists ways a body can hand over the same bytes. Each
 			// must read the same.
@@ -582,51 +580,22 @@ func TestReadReason(t *testing.T) {
 			}
 
 			for name, reader := range readers {
-				got, err := ReadReason(header, reader)
+				body := &countingReader{reader: reader, count: 0}
+
+				got, err := ReadReply(body)
 
 				require.NoError(t, err, name)
-				assert.Equal(t, tt.want, got, name)
+				assert.Equal(t, tt.want, string(got), name)
+				assert.Equal(t, tt.wantRead, body.count, name)
 			}
 		})
 	}
 }
 
-// TestReadReasonReadsLittle verifies how much of a reply is read. A long reply
-// is read one byte past the longest reason. A reply that is not text is not
-// read at all.
-func TestReadReasonReadsLittle(t *testing.T) {
-	t.Parallel()
-
-	// tests lists content types with the bytes read of a long reply.
-	tests := []struct {
-		name        string
-		contentType string
-		want        int
-	}{
-		{name: "plain text", contentType: "text/plain", want: maxReplyLength + 1},
-		{name: "HTML", contentType: "text/html", want: maxReplyLength + 1},
-		{name: "JSON", contentType: "application/json", want: 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			body := &countingReader{reader: strings.NewReader(strings.Repeat("a", 4096)), count: 0}
-
-			got, err := ReadReason(http.Header{"Content-Type": {tt.contentType}}, body)
-
-			require.NoError(t, err)
-			assert.Empty(t, got)
-			assert.Equal(t, tt.want, body.count)
-		})
-	}
-}
-
-// TestReadReasonReadError verifies that a reply that cannot be read to its end
-// gives the read error and no reason, since the text read so far may be part
-// of another.
-func TestReadReasonReadError(t *testing.T) {
+// TestReadReplyReadError verifies that a reply that cannot be read to its end
+// gives the read error and no text, since the text read so far may be part of
+// another.
+func TestReadReplyReadError(t *testing.T) {
 	t.Parallel()
 
 	// tests lists bodies that fail with the error each read gives.
@@ -650,10 +619,52 @@ func TestReadReasonReadError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := ReadReason(http.Header{"Content-Type": {"text/plain"}}, tt.body)
+			got, err := ReadReply(tt.body)
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Empty(t, got)
+		})
+	}
+}
+
+// TestReason verifies which text of a reply an error may quote.
+func TestReason(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies with the reason each one gives.
+	tests := []struct {
+		name        string
+		contentType string
+		reply       string
+		want        string
+	}{
+		{name: "plain text", contentType: "text/plain; charset=utf-8", reply: "not found", want: "not found"},
+		{name: "plain text without a charset", contentType: "text/plain", reply: "invalid url format", want: "invalid url format"},
+		{name: "plain text in upper case", contentType: "TEXT/PLAIN", reply: "ambiguous slug", want: "ambiguous slug"},
+		{name: "another charset", contentType: "text/plain; charset=iso-8859-1", reply: "OK", want: "OK"},
+		{name: "non-ASCII text", contentType: "text/plain", reply: "nicht gefunden: prüfen", want: "nicht gefunden: prüfen"},
+		{name: "empty", contentType: "text/plain", reply: "", want: ""},
+		{name: "several lines", contentType: "text/plain", reply: "invalid\nurl format", want: ""},
+		{name: "invalid UTF-8", contentType: "text/plain", reply: "invalid \xff", want: ""},
+		{name: "no content type", contentType: "", reply: "forbidden", want: ""},
+		{name: "text sent as HTML", contentType: "text/html; charset=utf-8", reply: "not found", want: "not found"},
+		{name: "text sent as HTML in another charset", contentType: "Text/HTML; charset=iso-8859-1", reply: "ambiguous slug", want: "ambiguous slug"},
+		{name: "HTML with a tag", contentType: "text/html", reply: "<h1>Not Found</h1>", want: ""},
+		{name: "HTML with the end of a tag", contentType: "text/html", reply: "not found>", want: ""},
+		{name: "plain text with angle brackets", contentType: "text/plain; charset=utf-8", reply: "limit <5 a minute>", want: "limit <5 a minute>"},
+		{name: "JSON", contentType: "application/json", reply: `{"error":"not found"}`, want: ""},
+		{name: "malformed content type", contentType: "text/plain; charset", reply: "not found", want: ""},
+		{name: "tab in the text", contentType: "text/plain", reply: "not\tfound", want: ""},
+		{name: "the key", contentType: "text/plain", reply: "Sign in to open /ping/" + testPingKey + "/db", want: ""},
+		{name: "the key in another case", contentType: "text/plain", reply: "Sign in to open /ping/" + strings.ToUpper(testPingKey), want: ""},
+		{name: "the key in an escaped URL", contentType: "text/html", reply: "/login?next=%2Fping%2F" + testPingKey + "%2Fdb", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, Reason(http.Header{"Content-Type": {tt.contentType}}, []byte(tt.reply), testPingKey))
 		})
 	}
 }

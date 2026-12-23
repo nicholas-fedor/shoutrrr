@@ -226,6 +226,7 @@ Every service follows the same rules, so services behave alike for users and for
 - Fail the send when a reply with a success status says the provider did not take the message.
   Slack's `ok` field, the `code` of Lark and Signalgrid, and the `OK (not found)` text of Healthchecks.io report this.
   When only the reply's body tells an accepted message from a refused one, a body that cannot be read fails the send too.
+  A service may also fail a body that gives neither outcome, as Healthchecks does with the sign-in page of a proxy.
 - Count the message as sent when the provider reports refusals by status and the body of a success reply cannot be read or is larger than `httpbody.MaxSize`.
   This includes a provider whose success replies also carry an outcome, such as Pushover.
   The provider already has the message, so an error would make a caller that retries send it twice.
