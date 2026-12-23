@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/processone/ejabberd docker tag to v26.12 by @renovate[bot] in [#2626](https://github.com/nicholas-fedor/shoutrrr/pull/2626)
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1222.183518 by @renovate[bot] in [#2625](https://github.com/nicholas-fedor/shoutrrr/pull/2625)
 - Update nicholas-fedor/go-proxy-pull-action action to v1.1.53 by @renovate[bot] in [#2622](https://github.com/nicholas-fedor/shoutrrr/pull/2622)
 
 ## [0.28.0] - 2026-12-23
