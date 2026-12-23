@@ -472,25 +472,45 @@ func TestSendParamsLeaveConfigUnchanged(t *testing.T) {
 }
 
 // TestSendContextErrors verifies that a send fails with ErrUnexpectedStatus
-// and the response body for an error status, wraps a transport error, rejects
+// for an error status, with the message and the invalid fields of an error reply, wraps a transport error, rejects
 // an invalid param before any request, and stops when the caller's context is
 // canceled.
 func TestSendContextErrors(t *testing.T) {
 	t.Parallel()
 
-	t.Run("error status", func(t *testing.T) {
-		t.Parallel()
+	// replies lists error replies with the end of the error each one gives.
+	replies := map[string]struct {
+		body string
+		want string
+	}{
+		"message": {body: unauthorizedBody, want: ": 401 - Could not authenticate"},
+		"message and invalid fields": {
+			body: `{"message":"Request body is not processable","errors":{"teams":"is unknown","message":"is empty"}}`,
+			want: ": 401 - Request body is not processable; message: is empty; teams: is unknown",
+		},
+		"invalid fields alone": {body: `{"errors":{"message":"is empty"}}`, want: ": 401 - message: is empty"},
+		"credentials": {
+			body: `{"message":"unknown ` + testAPIKey + `","errors":{"key":"` + testAPIKey + `"}}`,
+			want: ": 401 - unknown [redacted]; key: [redacted]",
+		},
+		"another format": {body: `{"detail":"` + testAPIKey + `"}`, want: ": 401"},
+		"page":           {body: "<html>" + testAPIKey + "</html>", want: ": 401"},
+	}
 
-		service := newTestService(t, "opsgenie://api.opsgenie.com/"+testAPIKey)
-		client, _ := newRespondingClient(t, http.StatusUnauthorized, unauthorizedBody)
-		service.SetHTTPClient(client)
+	for name, tt := range replies {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		err := service.SendContext(t.Context(), "message", nil)
+			service := newTestService(t, "opsgenie://api.opsgenie.com/"+testAPIKey)
+			client, _ := newRespondingClient(t, http.StatusUnauthorized, tt.body)
+			service.SetHTTPClient(client)
 
-		require.ErrorIs(t, err, ErrUnexpectedStatus)
-		assert.Contains(t, err.Error(), "401")
-		assert.Contains(t, err.Error(), "Could not authenticate")
-	})
+			err := service.SendContext(t.Context(), "message", nil)
+
+			require.ErrorIs(t, err, ErrUnexpectedStatus)
+			assert.True(t, strings.HasSuffix(err.Error(), tt.want), err.Error())
+		})
+	}
 
 	t.Run("unreadable error body", func(t *testing.T) {
 		t.Parallel()

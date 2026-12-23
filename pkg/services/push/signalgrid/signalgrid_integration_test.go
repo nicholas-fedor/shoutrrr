@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -188,20 +189,20 @@ func TestIntegrationSendForm(t *testing.T) {
 
 // TestIntegrationSendErrorStatus verifies that an error status from the Push
 // API reaches the caller as ErrSendFailed and ErrUnexpectedStatus, with the
-// status and the response body in the message.
+// status and the text of the reply in the message.
 func TestIntegrationSendErrorStatus(t *testing.T) {
 	t.Parallel()
 
-	// tests lists error responses with the status line each should report.
+	// tests lists error responses with the end of the error each should give.
 	tests := []struct {
 		name       string
 		body       string
-		wantStatus string
+		want       string
 		statusCode int
 	}{
-		{name: "bad request", statusCode: http.StatusBadRequest, body: "invalid", wantStatus: "400 Bad Request"},
-		{name: "forbidden", statusCode: http.StatusForbidden, body: "forbidden", wantStatus: "403 Forbidden"},
-		{name: "not found", statusCode: http.StatusNotFound, body: "missing", wantStatus: "404 Not Found"},
+		{name: "bad request", statusCode: http.StatusBadRequest, body: `{"text":"invalid","code":"400"}`, want: `400 Bad Request: "invalid"`},
+		{name: "forbidden", statusCode: http.StatusForbidden, body: `{"text":"forbidden","code":"403"}`, want: `403 Forbidden: "forbidden"`},
+		{name: "not found", statusCode: http.StatusNotFound, body: "missing", want: "404 Not Found"},
 	}
 
 	for _, tt := range tests {
@@ -215,7 +216,7 @@ func TestIntegrationSendErrorStatus(t *testing.T) {
 
 			require.ErrorIs(t, err, signalgrid.ErrSendFailed)
 			require.ErrorIs(t, err, signalgrid.ErrUnexpectedStatus)
-			assert.ErrorContains(t, err, tt.wantStatus+": "+tt.body)
+			assert.True(t, strings.HasSuffix(err.Error(), ": "+tt.want), err.Error())
 		})
 	}
 }

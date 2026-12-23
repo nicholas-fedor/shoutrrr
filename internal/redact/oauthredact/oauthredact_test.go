@@ -94,6 +94,12 @@ func TestTokenErrorReply(t *testing.T) {
 			status: http.StatusBadRequest,
 		},
 		{
+			name:   "code with nothing printable",
+			body:   `{"error":"\u200b","error_description":"unknown ` + testSecret + `"}`,
+			want:   "oauth2: cannot fetch token: 400 Bad Request",
+			status: http.StatusBadRequest,
+		},
+		{
 			name:   "code with a credential",
 			body:   `{"error":"unknown_` + testSecret + `"}`,
 			want:   `oauth2: "unknown_[redacted]"`,
@@ -179,8 +185,9 @@ func TestTokenErrorMissedCode(t *testing.T) {
 }
 
 // TestTokenErrorBasicCredentials verifies that the credentials of the Authorization
-// header stay out of a provider's own error, alone and in a link. The header holds the
-// client's credentials or those in the token URL.
+// header stay out of a provider's own error, whether it repeats them in the code, the
+// description or the help link. The header holds the client's credentials or those in
+// the token URL.
 func TestTokenErrorBasicCredentials(t *testing.T) {
 	t.Parallel()
 
@@ -223,8 +230,8 @@ func TestTokenErrorBasicCredentials(t *testing.T) {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, `{"error":"invalid_client","error_description":"Unknown `+sent+
-					`","error_uri":"https://help.example.com/?auth=`+url.QueryEscape(sent)+`"}`)
+				_, _ = io.WriteString(w, `{"error":"invalid_client `+sent+`","error_description":"Unknown `+sent+
+					` in Authorization: Basic `+sent+`","error_uri":"https://help.example.com/?auth=`+url.QueryEscape("Basic "+sent)+`"}`)
 			}))
 			t.Cleanup(server.Close)
 
@@ -243,7 +250,7 @@ func TestTokenErrorBasicCredentials(t *testing.T) {
 			require.Equal(t, tt.header, string(header))
 
 			require.EqualError(t, TokenError(err, tokenURL, clientID, clientSecret, testSecret),
-				`oauth2: "invalid_client" "Unknown [redacted]" "https://help.example.com"`)
+				`oauth2: "invalid_client [redacted]" "Unknown [redacted] in Authorization: Basic [redacted]" "https://help.example.com"`)
 		})
 	}
 }
@@ -329,6 +336,16 @@ func TestTokenErrorRequestError(t *testing.T) {
 
 	nested := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: &oauth2.RetrieveError{ErrorCode: "invalid_client"}}, testTokenURL, testClientID, testSecret)
 	require.EqualError(t, nested, `Post "https://login.example.com": oauth2: "invalid_client"`)
+}
+
+// TestTokenErrorInvalidURL verifies that the credentials are removed from a provider's
+// error even when the token URL does not parse.
+func TestTokenErrorInvalidURL(t *testing.T) {
+	t.Parallel()
+
+	refused := &oauth2.RetrieveError{ErrorCode: "invalid_client", ErrorDescription: "unknown secret " + testSecret}
+
+	require.EqualError(t, TokenError(refused, "://", testClientID, testSecret), `oauth2: "invalid_client" "unknown secret [redacted]"`)
 }
 
 // TestTokenErrorNothing verifies that an error without credentials and a nil error

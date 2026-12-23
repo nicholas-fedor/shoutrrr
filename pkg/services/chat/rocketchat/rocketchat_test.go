@@ -284,17 +284,31 @@ func TestSendWithoutInitialize(t *testing.T) {
 func TestSendErrors(t *testing.T) {
 	t.Parallel()
 
-	t.Run("non-OK status includes code and body", func(t *testing.T) {
-		t.Parallel()
+	// refusals lists error replies with the error each one gives.
+	refusals := map[string]struct {
+		body string
+		want string
+	}{
+		"error reply":                {body: `{"success":false,"error":"invalid-channel"}`, want: "notification failed: 400 invalid-channel"},
+		"error with the tokens":      {body: `{"success":false,"error":"no hook tokenA/tokenB"}`, want: "notification failed: 400 no hook [redacted]/[redacted]"},
+		"JSON without an error":      {body: `{"success":false}`, want: "notification failed: 400"},
+		"page that is not JSON":      {body: "<html>/hooks/tokenA/tokenB</html>", want: "notification failed: 400"},
+		"error reply without a body": {body: "", want: "notification failed: 400"},
+	}
 
-		var captured capturedRequest
+	for name, tt := range refusals {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		service := newTestService(t, newCapturingClient(t, http.StatusBadRequest, "bad request", &captured))
+			var captured capturedRequest
 
-		err := service.Send("test message", nil)
-		require.ErrorIs(t, err, ErrNotificationFailed)
-		assert.EqualError(t, err, "notification failed: 400 bad request")
-	})
+			service := newTestService(t, newCapturingClient(t, http.StatusBadRequest, tt.body, &captured))
+
+			err := service.Send("test message", nil)
+			require.ErrorIs(t, err, ErrNotificationFailed)
+			assert.EqualError(t, err, tt.want)
+		})
+	}
 
 	t.Run("unreadable error body reports the status code", func(t *testing.T) {
 		t.Parallel()
@@ -309,7 +323,8 @@ func TestSendErrors(t *testing.T) {
 
 		err := service.Send("test message", nil)
 		require.ErrorIs(t, err, ErrNotificationFailed)
-		assert.EqualError(t, err, "notification failed: 500")
+		require.ErrorIs(t, err, errBodyRead)
+		assert.ErrorContains(t, err, "notification failed: 500: ")
 	})
 
 	t.Run("transport failure", func(t *testing.T) {
@@ -377,7 +392,7 @@ func TestSendTLSServer(t *testing.T) {
 		wantErr string
 	}{
 		{name: "accepted", status: http.StatusOK},
-		{name: "rejected", status: http.StatusBadRequest, body: "bad request", wantErr: "notification failed: 400 bad request"},
+		{name: "rejected", status: http.StatusBadRequest, body: `{"success":false,"error":"bad request"}`, wantErr: "notification failed: 400 bad request"},
 	}
 
 	for _, tt := range tests {

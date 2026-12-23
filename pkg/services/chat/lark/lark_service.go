@@ -193,8 +193,6 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - error: a payload error, [ErrLargeMessage] for a request body over
 //     [maxBodySize] bytes, or the send error.
 func (s *Service) doSend(ctx context.Context, config *Config, message string) error {
-	postURL := "https://" + config.Host + hookPath + url.PathEscape(config.Path)
-
 	payload, err := s.preparePayload(message, config)
 	if err != nil {
 		return err
@@ -206,7 +204,7 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 		return ErrLargeMessage
 	}
 
-	return s.sendRequest(ctx, postURL, payload)
+	return s.sendRequest(ctx, config, payload)
 }
 
 // genSign generates a signature for the request using the secret and timestamp.
@@ -287,15 +285,17 @@ func (s *Service) getRequestBody(message string, config *Config) *RequestBody {
 // handleResponse processes the API response and checks for errors.
 //
 // Parameters:
-//   - ctx: the context of the send, passed to its log records.
+//   - req: the request, whose credentials are removed from the server's message.
+//     Its context is passed to the log records.
 //   - resp: the API response. At most [httpbody.MaxSize]+1 bytes of its body
 //     are read.
+//   - token: the webhook token in the URL of the request.
 //
 // Returns:
 //   - error: [ErrSendFailed] for an error status or a nonzero code, or the
 //     error from decoding the body, which wraps [httpbody.ErrTooLarge] for an
 //     oversized body.
-func (s *Service) handleResponse(ctx context.Context, resp *http.Response) error {
+func (s *Service) handleResponse(req *http.Request, resp *http.Response, token string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, resp.Status)
 	}
@@ -310,11 +310,11 @@ func (s *Service) handleResponse(ctx context.Context, resp *http.Response) error
 			"%w: server returned code %d: %s",
 			ErrSendFailed,
 			response.Code,
-			response.Msg,
+			redact.ServerText(response.Msg, req, token),
 		)
 	}
 
-	s.Debug(ctx, "notification sent")
+	s.Debug(req.Context(), "notification sent")
 
 	return nil
 }
@@ -344,12 +344,14 @@ func (s *Service) preparePayload(message string, config *Config) ([]byte, error)
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
-//   - postURL: the webhook URL.
+//   - config: the configuration for this send, with the host and the webhook token.
 //   - payload: the JSON payload.
 //
 // Returns:
 //   - error: the request error, or the error the Lark API reported.
-func (s *Service) sendRequest(ctx context.Context, postURL string, payload []byte) error {
+func (s *Service) sendRequest(ctx context.Context, config *Config, payload []byte) error {
+	postURL := "https://" + config.Host + hookPath + url.PathEscape(config.Path)
+
 	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, postURL, payload)
 	if err != nil {
 		return err
@@ -363,5 +365,5 @@ func (s *Service) sendRequest(ctx context.Context, postURL string, payload []byt
 	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
 	defer func() { _ = resp.Body.Close() }()
 
-	return s.handleResponse(ctx, resp)
+	return s.handleResponse(req, resp, config.Path)
 }

@@ -62,6 +62,10 @@ type fixture struct {
 	// serverKey is the query key that holds the base URL of the server the
 	// service sends to, for a service that does not send to its URL host.
 	serverKey string
+	// refusal is the provider's reply to a message it refuses, in the format that
+	// the provider documents. Each text that the service shows from it is
+	// [refusalText]. It is empty for a service that shows none or only error codes.
+	refusal string
 }
 
 // env holds the injected client, dialer and logger for one contract case.
@@ -249,6 +253,9 @@ const (
 	// checkNoSecretLeaksMalformed repeats the leak check with a server that
 	// repeats each request in a reply net/http cannot parse.
 	checkNoSecretLeaksMalformed = "no_secret_leaks_malformed_reply"
+	// checkNoSecretLeaksEchoed repeats the leak check with a server that repeats
+	// each request in an error page and in the provider's own error format.
+	checkNoSecretLeaksEchoed = "no_secret_leaks_echoed_reply"
 	// checkSendUsesContext verifies that the context passed to the router's
 	// SendContext reaches every request and dial a service makes.
 	checkSendUsesContext = "send_uses_context"
@@ -380,6 +387,7 @@ const (
 	failBodyNotReplayable                       // a request body could not be read again through GetBody
 	failExplicitDefaultLost                     // a key set to its default sent differently once its config's URL was read back
 	failConfigOnlyDiffers                       // a service built with only its config sent differently than the initialized service
+	failRefusalHidden                           // the error of a refused send leaves out what the provider said
 )
 
 // cancelAfter is when the context check cancels the caller's context.
@@ -401,6 +409,14 @@ const sampleText = "contract"
 // roomJIDSample is a valid XMPP room JID, the element the empty_list_elements
 // check gives XMPP's rooms, which the fixtures leave empty.
 const roomJIDSample = "room@conference.example.invalid"
+
+// refusalText is the text in a fixture's refusal that stands for the provider's
+// own words.
+const refusalText = "REFUSAL"
+
+// requestPartCount is the number of parts of a request that the
+// no_secret_leaks_echoed_reply check repeats, each in a reply of its own.
+const requestPartCount = 5
 
 // pathSegmentSuffixes follow a field's plain value in the values the
 // path_segments check sends. Each would leave its segment of a request path
@@ -477,18 +493,20 @@ var serverHostSchemes = []string{
 
 // fixtures covers every scheme returned by router.SupportedSchemas.
 // Configurable hosts use the reserved .invalid TLD.
-var fixtures = []fixture{
+var fixtures = []*fixture{
 	{
 		scheme:  "bark",
 		url:     "bark://:SECRETbarkDEVICEKEY@bark.example.invalid",
 		secrets: []string{"SECRETbarkDEVICEKEY"},
 		body:    `{"code":200,"message":"success"}`,
+		refusal: `{"code":400,"message":"REFUSAL","timestamp":1}`,
 	},
 	{
 		scheme:  "discord",
 		url:     "discord://SECRETdiscordTOKEN@123456789012345678",
 		secrets: []string{"SECRETdiscordTOKEN"},
 		status:  http.StatusNoContent,
+		refusal: `{"code":10015,"message":"REFUSAL"}`,
 	},
 	{
 		// A webhook of a self-hosted instance, as the Fluxer app shows it.
@@ -524,6 +542,7 @@ var fixtures = []fixture{
 		url:     "gotify://gotify.example.invalid/ASECRETgotifyTK?useheader=no",
 		secrets: []string{"ASECRETgotifyTK"},
 		body:    `{"id":1}`,
+		refusal: `{"error":"REFUSAL","errorCode":400,"errorDescription":"REFUSAL"}`,
 	},
 	{
 		scheme:  "hangouts",
@@ -554,6 +573,7 @@ var fixtures = []fixture{
 		url:     "homeassistant://SECREThassTOKEN@ha.example.invalid",
 		secrets: []string{"SECREThassTOKEN"},
 		body:    `[]`,
+		refusal: `{"message":"REFUSAL"}`,
 	},
 	{
 		scheme:  "ifttt",
@@ -566,12 +586,14 @@ var fixtures = []fixture{
 		url:     "join://:SECRETjoinAPIKEY@join/?devices=device",
 		secrets: []string{"SECRETjoinAPIKEY"},
 		body:    `{"success":true}`,
+		refusal: `{"success":false,"errorMessage":"REFUSAL"}`,
 	},
 	{
 		scheme:  "lark",
 		url:     "lark://open.larksuite.com/SECRETlarkTOKEN?secret=SECRETlarkSIGN",
 		secrets: []string{"SECRETlarkTOKEN", "SECRETlarkSIGN"},
 		body:    `{"code":0,"msg":"success"}`,
+		refusal: `{"code":19001,"msg":"REFUSAL"}`,
 	},
 	{
 		scheme:  "logger",
@@ -584,7 +606,8 @@ var fixtures = []fixture{
 		url:     "matrix://:SECRETmatrixTOKEN@matrix.example.invalid/?rooms=!ops:example.invalid",
 		secrets: []string{"SECRETmatrixTOKEN"},
 		// The join reads room_id and the message reads event_id.
-		body: `{"room_id":"!ops:example.invalid","event_id":"$contract"}`,
+		body:    `{"room_id":"!ops:example.invalid","event_id":"$contract"}`,
+		refusal: `{"errcode":"M_FORBIDDEN","error":"REFUSAL"}`,
 	},
 	{
 		scheme:  "mattermost",
@@ -612,45 +635,53 @@ var fixtures = []fixture{
 		scheme:  "ntfy",
 		url:     "ntfy://contract:SECRETntfyPASSWORD@ntfy.example.invalid/topic",
 		secrets: []string{"SECRETntfyPASSWORD"},
+		refusal: `{"code":40301,"http":403,"error":"REFUSAL","link":"REFUSAL"}`,
 	},
 	{
 		scheme:  "opsgenie",
 		url:     "opsgenie://opsgenie.example.invalid/SECRETopsgenieKEY?responders=user:dummy",
 		secrets: []string{"SECRETopsgenieKEY"},
+		refusal: `{"message":"REFUSAL","took":0.1,"requestId":"contract","errors":{"message":"REFUSAL"}}`,
 	},
 	{
 		scheme:  "pagerduty",
 		url:     "pagerduty://events.example.invalid/5ec7e75ec7e75ec7e75ec7e75ec7e700",
 		secrets: []string{"5ec7e75ec7e75ec7e75ec7e75ec7e700"},
 		status:  http.StatusAccepted,
+		refusal: `{"status":"invalid event","message":"REFUSAL","errors":["REFUSAL"]}`,
 	},
 	{
 		scheme:  "pushbullet",
 		url:     "pushbullet://SECRETpushbulletTOKENxxxxxxxxxxxxx",
 		secrets: []string{"SECRETpushbulletTOKENxxxxxxxxxxxxx"},
+		refusal: `{"error":{"type":"invalid_request","message":"REFUSAL"}}`,
 	},
 	{
 		scheme:  "pushover",
 		url:     "pushover://:SECRETpushoverTOKEN@SECRETpushoverUSER/?devices=device",
 		secrets: []string{"SECRETpushoverTOKEN", "SECRETpushoverUSER"},
 		body:    `{"status":1}`,
+		refusal: `{"status":0,"errors":["REFUSAL"]}`,
 	},
 	{
 		scheme:  "rocketchat",
-		url:     "rocketchat://rocketchat.example.invalid/SECRETrocketTOKEN/channel",
-		secrets: []string{"SECRETrocketTOKEN"},
+		url:     "rocketchat://rocketchat.example.invalid/SECRETrocketTOKENA/SECRETrocketTOKENB",
+		secrets: []string{"SECRETrocketTOKENA", "SECRETrocketTOKENB"},
+		refusal: `{"success":false,"error":"REFUSAL"}`,
 	},
 	{
 		scheme:  "signal",
 		url:     "signal://signal.example.invalid:8080/+15551234567/+15559876543?token=SECRETsignalTOKEN",
 		secrets: []string{"SECRETsignalTOKEN"},
 		body:    `{"timestamp":1}`,
+		refusal: `{"error":"REFUSAL","account":"REFUSAL","challenge_tokens":["REFUSAL"]}`,
 	},
 	{
 		scheme:  "signalgrid",
 		url:     "signalgrid://SECRETsignalgridKEY@SECRETsignalgridCHANNEL",
 		secrets: []string{"SECRETsignalgridKEY", "SECRETsignalgridCHANNEL"},
 		body:    `{"text":"OK","code":"200"}`,
+		refusal: `{"text":"REFUSAL","code":"REFUSAL"}`,
 	},
 	{
 		scheme:  "slack",
@@ -674,6 +705,7 @@ var fixtures = []fixture{
 		kind:    netTCP,
 		secrets: []string{"SECRETsmtpCLIENTSECRET", "SECRETsmtpREFRESHTOKEN"},
 		body:    `{"access_token":"contract-access-token","token_type":"Bearer","expires_in":3600}`,
+		refusal: `{"error":"invalid_request","error_description":"REFUSAL"}`,
 	},
 	{
 		// OAuth2 with the client credentials grant makes a token request
@@ -685,6 +717,7 @@ var fixtures = []fixture{
 		kind:    netTCP,
 		secrets: []string{"SECRETsmtpCLIENTSECRET"},
 		body:    `{"access_token":"contract-access-token","token_type":"Bearer","expires_in":3600}`,
+		refusal: `{"error":"invalid_request","error_description":"REFUSAL"}`,
 	},
 	{
 		scheme: "teams",
@@ -700,6 +733,7 @@ var fixtures = []fixture{
 		secrets:   []string{"SECRETtelegramTOKENxxxxxxxxxxxxxxxx"},
 		body:      `{"ok":true,"result":{"message_id":1}}`,
 		serverKey: "apiurl",
+		refusal:   `{"ok":false,"error_code":400,"description":"REFUSAL"}`,
 	},
 	{
 		scheme:  "twilio",
@@ -707,6 +741,7 @@ var fixtures = []fixture{
 		secrets: []string{"SECRETtwilioTOKEN"},
 		status:  http.StatusCreated,
 		body:    `{"sid":"SM123"}`,
+		refusal: `{"code":21211,"message":"REFUSAL","status":400}`,
 	},
 	{
 		// Every option is set, so the checks have a value of each to vary.
@@ -729,6 +764,7 @@ var fixtures = []fixture{
 		url:     "wecom://SECRETwecomKEY",
 		secrets: []string{"SECRETwecomKEY"},
 		body:    `{"errcode":0,"errmsg":"ok"}`,
+		refusal: `{"errcode":93000,"errmsg":"REFUSAL"}`,
 	},
 	{
 		scheme:  "xmpp",
@@ -746,6 +782,7 @@ var fixtures = []fixture{
 		scheme:  "zulip",
 		url:     "zulip://bot%40example.invalid:SECRETzulipKEY@zulip.example.invalid/?stream=foo&topic=bar",
 		secrets: []string{"SECRETzulipKEY"},
+		refusal: `{"result":"error","msg":"REFUSAL","code":"REFUSAL"}`,
 	},
 }
 
@@ -868,6 +905,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkNoSecretLeaks, runNoSecretLeaks},
 		{checkNoSecretLeaksDefault, runNoSecretLeaksDefault},
 		{checkNoSecretLeaksMalformed, runNoSecretLeaksMalformed},
+		{checkNoSecretLeaksEchoed, runNoSecretLeaksEchoed},
 		{checkSendUsesContext, runSendUsesContext},
 		{checkStandardKeyNames, runStandardKeyNames},
 		{checkKeyDescriptions, runKeyDescriptions},
@@ -893,9 +931,7 @@ func TestIntegrationContract(t *testing.T) {
 
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
-			for i := range fixtures {
-				fx := &fixtures[i]
-
+			for _, fx := range fixtures {
 				t.Run(fx.scheme, func(t *testing.T) {
 					result := check.run(t, fx)
 					assertContract(t, check.name, fx.scheme, result)
@@ -914,7 +950,7 @@ func TestIntegrationIPv6Hosts(t *testing.T) {
 	t.Parallel()
 
 	for _, scheme := range serverHostSchemes {
-		fixtureURL := fixtureURLFor(t, scheme)
+		fixtureURL := fixtureFor(t, scheme).url
 
 		for _, host := range []string{"[2001:db8::1]", "[2001:db8::1]:8443"} {
 			t.Run(scheme+" "+host, func(t *testing.T) {
@@ -968,7 +1004,7 @@ func TestIntegrationURLPortRange(t *testing.T) {
 		t.Run(scheme, func(t *testing.T) {
 			t.Parallel()
 
-			fixtureURL := fixtureURLFor(t, scheme)
+			fixtureURL := fixtureFor(t, scheme).url
 
 			parsed, err := url.Parse(fixtureURL)
 			require.NoError(t, err)
@@ -1008,7 +1044,7 @@ func TestIntegrationMissingHost(t *testing.T) {
 			serviceRouter, err := router.NewWithOptions(log.New(io.Discard, "", 0), types.SenderOptions{})
 			require.NoError(t, err)
 
-			service, err := serviceRouter.Locate(withURLHost(t, fixtureURLFor(t, scheme), ""))
+			service, err := serviceRouter.Locate(withURLHost(t, fixtureFor(t, scheme).url, ""))
 			closeService(t, service)
 			require.NoError(t, err)
 
@@ -1032,7 +1068,7 @@ func TestIntegrationMissingHost(t *testing.T) {
 			serviceRouter, err := router.NewWithOptions(log.New(io.Discard, "", 0), types.SenderOptions{})
 			require.NoError(t, err)
 
-			service, err := serviceRouter.Locate(withURLHost(t, fixtureURLFor(t, scheme), ""))
+			service, err := serviceRouter.Locate(withURLHost(t, fixtureFor(t, scheme).url, ""))
 			closeService(t, service)
 			require.Error(t, err)
 		})
@@ -1202,7 +1238,7 @@ func TestIntegrationResponsesReadToEnd(t *testing.T) {
 					bodies []*endTrackedBody
 				)
 
-				answered := fx
+				answered := *fx
 				answered.status = status
 				answer := respond(&answered, false)
 
@@ -1288,7 +1324,7 @@ func TestIntegrationResponseBodyLimit(t *testing.T) {
 					sendErr error
 				)
 
-				answered := fx
+				answered := *fx
 				answered.status = status
 				answer := respond(&answered, false)
 
@@ -1356,15 +1392,12 @@ func TestIntegrationResponseBodyLimit(t *testing.T) {
 // [format.ConsoleTreeRenderer.MaskSensitive], as the CLI's verify command does,
 // shows none of the fixture's secrets, and that each secret is still shown
 // without masking. A secret that survives masking is held by a field without a
-// `sensitive:"true"` tag.
+// `sensitive:"true"` tag. The fixture must list the value of each field that has the
+// tag, because the leak checks look only for the secrets it lists.
 func TestIntegrationMaskedConfig(t *testing.T) {
 	t.Parallel()
 
 	for _, fx := range fixtures {
-		if len(fx.secrets) == 0 {
-			continue
-		}
-
 		t.Run(fx.scheme, func(t *testing.T) {
 			t.Parallel()
 
@@ -1387,6 +1420,16 @@ func TestIntegrationMaskedConfig(t *testing.T) {
 				if fx.scheme != "generic" {
 					assert.Contains(t, plain, secret, "the unmasked config hides a secret")
 				}
+			}
+
+			for _, item := range node.Items {
+				value, ok := item.(*format.ValueNode)
+				if !ok || !value.Sensitive || value.Value == "" {
+					continue
+				}
+
+				listed := func(secret string) bool { return strings.Contains(value.Value, secret) }
+				assert.True(t, slices.ContainsFunc(fx.secrets, listed), "the fixture lists no secret for %s", value.Name)
 			}
 		})
 	}
@@ -1662,8 +1705,7 @@ func skipVerifyFixtures(t *testing.T) []*fixture {
 
 	seen := map[string]bool{}
 
-	for i := range fixtures {
-		fx := &fixtures[i]
+	for _, fx := range fixtures {
 		if seen[fx.scheme] {
 			continue
 		}
@@ -1685,28 +1727,6 @@ func skipVerifyFixtures(t *testing.T) []*fixture {
 	return selected
 }
 
-// fixtureURLFor returns the contract fixture URL for scheme.
-//
-// Parameters:
-//   - t: the test.
-//   - scheme: the service scheme.
-//
-// Returns:
-//   - string: the fixture's service URL.
-func fixtureURLFor(t *testing.T, scheme string) string {
-	t.Helper()
-
-	for _, fx := range fixtures {
-		if fx.scheme == scheme {
-			return fx.url
-		}
-	}
-
-	t.Fatalf("no fixture for scheme %q", scheme)
-
-	return ""
-}
-
 // fixtureFor returns the first contract fixture for scheme.
 //
 // Parameters:
@@ -1718,9 +1738,9 @@ func fixtureURLFor(t *testing.T, scheme string) string {
 func fixtureFor(t *testing.T, scheme string) *fixture {
 	t.Helper()
 
-	for i := range fixtures {
-		if fixtures[i].scheme == scheme {
-			return &fixtures[i]
+	for _, fx := range fixtures {
+		if fx.scheme == scheme {
+			return fx
 		}
 	}
 
@@ -3871,6 +3891,149 @@ func runNoSecretLeaksMalformed(t *testing.T, fx *fixture) failure {
 	}
 
 	return failure{}
+}
+
+// runNoSecretLeaksEchoed verifies that secrets never appear in errors or logs when a
+// server repeats the request in a reply that can be read. The reply is first a page
+// that is not the provider's, as a gateway sends one. It is then the fixture's
+// refusal, whose text repeats one part of the request at a time. Each of those texts
+// must still reach the error for one of the statuses. The check could otherwise pass
+// on a reply the service ignores.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failSecretLeak, failNotInjected, failRefusalHidden, or failPanic
+//     failure, or the zero value.
+func runNoSecretLeaksEchoed(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	// SMTP sends an HTTP request only for an OAuth2 token, whose reply the fixture
+	// then holds.
+	if fx.kind != netHTTP && fx.refusal == "" {
+		return failure{}
+	}
+
+	pages := []func(parts [requestPartCount]string) string{
+		func(parts [requestPartCount]string) string {
+			return "<html><body>" + strings.Join(parts[:], " ") + "</body></html>"
+		},
+		func(parts [requestPartCount]string) string {
+			return `{"request":` + quoteJSON(strings.Join(parts[:], " ")) + `}`
+		},
+		func(parts [requestPartCount]string) string { return strings.Join(parts[:], " ") },
+	}
+
+	var refusals []func(parts [requestPartCount]string) string
+
+	if fx.refusal != "" {
+		for part := range requestPartCount {
+			refusals = append(refusals, func(parts [requestPartCount]string) string {
+				return strings.ReplaceAll(fx.refusal, `"`+refusalText+`"`, quoteJSON(refusalText+" "+parts[part]))
+			})
+		}
+	}
+
+	for i, reply := range slices.Concat(pages, refusals) {
+		// Only a refusal is the provider's own reply, so no error has to show a page.
+		shown := i < len(pages)
+
+		for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+			var (
+				result   failure
+				answered atomic.Bool
+			)
+
+			// The client answers each request with the reply that repeats it.
+			client := httpClientFunc(func(req *http.Request) (*http.Response, error) {
+				var body []byte
+
+				if req.Body != nil {
+					var err error
+					if body, err = io.ReadAll(req.Body); err != nil {
+						return nil, err
+					}
+				}
+
+				answered.Store(true)
+
+				answer := *fx
+				answer.status = status
+				answer.body = reply(requestParts(req, body))
+				answer.contentType = http.DetectContentType([]byte(answer.body))
+
+				return respond(&answer, false)(req)
+			})
+
+			synctest.Test(t, func(t *testing.T) {
+				env := newEnv(t, fx, false)
+
+				service, err := env.locateWith(t, types.SenderOptions{HTTPClient: client, DialContext: env.dial})
+				result = env.checkLeaks(service, err)
+				shown = shown || env.sendErr != nil && strings.Contains(env.sendErr.Error(), refusalText)
+			})
+
+			switch {
+			case result.kind != failNone:
+				return result
+			case !answered.Load():
+				return fail(failNotInjected, "Send made no request through the injected client")
+			default:
+			}
+		}
+
+		if !shown {
+			return fail(failRefusalHidden, "no error shows what the provider said before part %d of the request", i-len(pages)+1)
+		}
+	}
+
+	return failure{}
+}
+
+// requestParts returns the parts of a request that a server can repeat, each as
+// text.
+//
+// Parameters:
+//   - req: the request.
+//   - body: the request's body.
+//
+// Returns:
+//   - [requestPartCount]string: the URL, the path and query without the host, the
+//     headers, the body, and the body decoded as form data.
+func requestParts(req *http.Request, body []byte) [requestPartCount]string {
+	sent := req.Clone(req.Context())
+
+	// net/http sends the user information of the URL as Basic credentials.
+	if user := sent.URL.User; user != nil && sent.Header.Get("Authorization") == "" {
+		password, _ := user.Password()
+		sent.SetBasicAuth(user.Username(), password)
+	}
+
+	var headers strings.Builder
+
+	_ = sent.Header.Write(&headers)
+
+	form, err := url.QueryUnescape(string(body))
+	if err != nil {
+		form = string(body)
+	}
+
+	return [requestPartCount]string{req.URL.String(), req.URL.RequestURI(), headers.String(), string(body), form}
+}
+
+// quoteJSON returns text as a JSON string.
+//
+// Parameters:
+//   - text: the text, which is valid UTF-8.
+//
+// Returns:
+//   - string: the JSON string with its quotes.
+func quoteJSON(text string) string {
+	quoted, _ := json.Marshal(text) //nolint:errchkjson // A string always encodes.
+
+	return string(quoted)
 }
 
 // malformedReplies returns an HTTP client whose connections all lead to a server

@@ -87,20 +87,21 @@ func newRespondingClient(t *testing.T, status string, statusCode int, body strin
 }
 
 // newCutOffClient returns a mock HTTP client that expects one request and
-// answers with the given status and a body that breaks off after its first
-// bytes, as when the connection drops in the middle of a reply.
+// answers with the given status and a body that breaks off after the given
+// text, as when the connection drops in the middle of a reply.
 //
 // Parameters:
 //   - t: the test that owns the mock.
 //   - status: the response status line, such as "200 OK".
 //   - statusCode: the response status code.
+//   - text: what arrives of the body.
 //
 // Returns:
 //   - *mocks.MockHTTPClient: the client.
-func newCutOffClient(t *testing.T, status string, statusCode int) *mocks.MockHTTPClient {
+func newCutOffClient(t *testing.T, status string, statusCode int, text string) *mocks.MockHTTPClient {
 	t.Helper()
 
-	body := io.MultiReader(strings.NewReader(`[{"entity_id":`), iotest.ErrReader(io.ErrUnexpectedEOF))
+	body := io.MultiReader(strings.NewReader(text), iotest.ErrReader(io.ErrUnexpectedEOF))
 	client := mocks.NewMockHTTPClient(t)
 	client.EXPECT().Do(mock.Anything).Return(&http.Response{
 		Status:     status,
@@ -303,7 +304,7 @@ func TestSendCutOffReply(t *testing.T) {
 		t.Parallel()
 
 		service := newTestService(t, "homeassistant://s3cret@ha.example.com")
-		service.SetHTTPClient(newCutOffClient(t, "200 OK", http.StatusOK))
+		service.SetHTTPClient(newCutOffClient(t, "200 OK", http.StatusOK, `[{"entity_id":`))
 
 		require.NoError(t, service.Send("cut off", nil))
 	})
@@ -312,7 +313,7 @@ func TestSendCutOffReply(t *testing.T) {
 		t.Parallel()
 
 		service := newTestService(t, "homeassistant://s3cret@ha.example.com")
-		service.SetHTTPClient(newCutOffClient(t, "500 Internal Server Error", http.StatusInternalServerError))
+		service.SetHTTPClient(newCutOffClient(t, "500 Internal Server Error", http.StatusInternalServerError, `{"message":`))
 
 		err := service.Send("cut off", nil)
 
@@ -325,8 +326,7 @@ func TestSendCutOffReply(t *testing.T) {
 
 // TestSendOversizedBody verifies that a response body over [httpbody.MaxSize]
 // does not change the outcome of a send. A success status still succeeds. An
-// error status still fails, and the error carries only the first
-// [httpbody.MaxSize] bytes of the body.
+// error status still fails, and the error shows none of the body.
 func TestSendOversizedBody(t *testing.T) {
 	t.Parallel()
 
@@ -351,7 +351,7 @@ func TestSendOversizedBody(t *testing.T) {
 		err := service.Send("oversized", nil)
 
 		require.ErrorIs(t, err, ErrUnexpectedStatus)
-		assert.Equal(t, httpbody.MaxSize, strings.Count(err.Error(), "#"))
+		assert.NotContains(t, err.Error(), "#")
 	})
 }
 
@@ -465,15 +465,23 @@ func TestSendContextErrors(t *testing.T) {
 		})
 	}
 
-	// statusTests lists error responses the REST API documents.
+	// statusTests lists error responses with the text that follows the status in
+	// the error. Home Assistant answers some requests with plain text, which only
+	// repeats the status.
 	statusTests := []struct {
 		name       string
 		status     string
 		body       string
+		want       string
 		statusCode int
 	}{
 		{name: "unauthorized", status: "401 Unauthorized", statusCode: http.StatusUnauthorized, body: "401: Unauthorized"},
-		{name: "bad request", status: "400 Bad Request", statusCode: http.StatusBadRequest, body: `{"message":"Invalid JSON specified."}`},
+		{name: "bad request", status: "400 Bad Request", statusCode: http.StatusBadRequest, body: `{"message":"Invalid JSON specified."}`, want: ": Invalid JSON specified."},
+		{
+			name: "message with the token", status: "400 Bad Request", statusCode: http.StatusBadRequest,
+			body: `{"message":"unknown token s3cret"}`, want: ": unknown token [redacted]",
+		},
+		{name: "page of a proxy", status: "502 Bad Gateway", statusCode: http.StatusBadGateway, body: "<html>Bearer s3cret</html>"},
 		{name: "not found", status: "404 Not Found", statusCode: http.StatusNotFound, body: "404: Not Found"},
 	}
 
@@ -489,8 +497,7 @@ func TestSendContextErrors(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrSendFailed)
 			require.ErrorIs(t, err, ErrUnexpectedStatus)
-			assert.Contains(t, err.Error(), tt.status)
-			assert.Contains(t, err.Error(), tt.body)
+			assert.True(t, strings.HasSuffix(err.Error(), ": "+tt.status+tt.want), err.Error())
 		})
 	}
 

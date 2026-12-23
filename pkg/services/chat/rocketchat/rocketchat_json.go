@@ -19,6 +19,12 @@ type JSON struct {
 	Channel string `json:"channel,omitempty"`
 }
 
+// errorReply is the JSON that Rocket.Chat answers a refused webhook request with.
+type errorReply struct {
+	// Error says what is wrong.
+	Error string `json:"error"`
+}
+
 // CreateJSONPayload generates a JSON payload compatible with the Rocket.Chat webhook API.
 //
 // Parameters:

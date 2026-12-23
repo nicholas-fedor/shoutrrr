@@ -50,43 +50,41 @@ const (
 var (
 	// ErrReadFailed reports a JSON response body that was not read to its end,
 	// because the connection dropped, the context ended, or the body is over
-	// the read limit. [DecodeJSON] returns it. A body that is not JSON, or that
-	// holds only whitespace up to the limit, does not give it. [Read] returns
-	// the plain read error or [ErrTooLarge] instead, because callers read error
-	// replies with it and accept this error only for a success reply.
+	// the read limit. [DecodeJSON] and [DecodeErrorReply] return it. A body that
+	// is not JSON, or that holds only whitespace up to the limit, does not give
+	// it. [Read] cannot tell whether the body is JSON, so it returns the plain
+	// read error or [ErrTooLarge] instead.
 	ErrReadFailed = errors.New("response body could not be read")
 
 	// ErrTooLarge reports a response body larger than the read limit.
 	ErrTooLarge = errors.New("response body is too large")
 )
 
-// Read reads r until EOF or until it holds more than limit bytes.
+// Read reads r until EOF or until it holds more than [MaxSize] bytes.
 //
-// It reads at most limit+1 bytes, so an oversized body is detected without
-// buffering it. The bytes read before an error are returned with it, so callers
-// that only show the body, such as in an error message, can still use the
-// first limit bytes of an oversized one.
+// It reads at most [MaxSize]+1 bytes, so an oversized body is detected without
+// buffering it. The bytes read before an error are returned with it, because
+// the start of a reply can already tell a caller what the provider answered.
 //
 // Parameters:
 //   - r: the response body.
-//   - limit: the most bytes to return. It must not be negative.
 //
 // Returns:
-//   - []byte: the body, or its first limit bytes when it is larger. It never
-//     holds more than limit bytes, also when returned with a read error.
+//   - []byte: the body, or its first [MaxSize] bytes when it is larger. It
+//     never holds more, also when returned with a read error.
 //   - error: an error wrapping [ErrTooLarge] when the body holds more than
-//     limit bytes, or the read error without any text that net/http quotes
+//     [MaxSize] bytes, or the read error without any text that net/http quotes
 //     from the server.
-func Read(r io.Reader, limit int64) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+func Read(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, MaxSize+1))
 	if err != nil {
 		// A reader can return its last bytes with the error, so the bytes read
 		// can already be one past the limit.
-		return body[:min(int64(len(body)), limit)], redact.ReadError(err)
+		return body[:min(len(body), MaxSize)], redact.ReadError(err)
 	}
 
-	if int64(len(body)) > limit {
-		return body[:limit], fmt.Errorf(tooLargeFormat, ErrTooLarge, limit)
+	if len(body) > MaxSize {
+		return body[:MaxSize], fmt.Errorf(tooLargeFormat, ErrTooLarge, MaxSize)
 	}
 
 	return body, nil
@@ -162,6 +160,35 @@ func DecodeJSON(body io.Reader, out any) error {
 	}
 
 	return err //nolint:wrapcheck // Callers wrap decoding errors with their own context.
+}
+
+// DecodeErrorReply decodes the provider's error reply from the body of a
+// response whose status is not a success.
+//
+// Only a reply that decodes whole counts. Any other body, such as the page of a
+// proxy, gives the zero value, for which a service shows the HTTP status alone.
+// The body is read as [DecodeJSON] reads it.
+//
+// Parameters:
+//   - body: the response body, preferably as [Limit] returns it.
+//
+// Returns:
+//   - T: the reply, or the zero value.
+//   - error: an error wrapping [ErrReadFailed] for a JSON body that was not
+//     read to its end. A body in another format gives none.
+func DecodeErrorReply[T any](body io.Reader) (T, error) {
+	var reply, none T
+
+	err := DecodeJSON(body, &reply)
+
+	switch {
+	case err == nil:
+		return reply, nil
+	case errors.Is(err, ErrReadFailed):
+		return none, err
+	default:
+		return none, nil
+	}
 }
 
 // Close reads what is left of the limited body when its length is known and

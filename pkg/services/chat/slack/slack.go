@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,10 @@ const (
 	apiPostMessage = "https://slack.com/api/chat.postMessage"
 	// webhookAccepted is the body of a webhook's reply to a posted message.
 	webhookAccepted = "ok"
+	// maxErrorCode is the most bytes of a webhook's reply that are taken for an
+	// error code. The longest that Slack documents,
+	// posting_to_general_channel_denied, has 33.
+	maxErrorCode = 64
 )
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -176,15 +181,18 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 	}
 
 	if !response.Ok {
-		if response.Error != "" {
-			return fmt.Errorf("%w: %v", ErrAPIResponseFailure, response.Error)
+		if reason := redact.ServerText(response.Error, req); reason != "" {
+			return fmt.Errorf("%w: %s", ErrAPIResponseFailure, reason)
 		}
 
 		return ErrUnknownAPIError
 	}
 
-	if response.Warning != "" {
-		s.LogAttrs(ctx, slog.LevelWarn, "API returned a warning", slog.String(logging.KeyWarning, response.Warning))
+	// The reply to an accepted message can hold a warning. It is prepared only for
+	// a logger that records it.
+	if response.Warning != "" && s.Slog().Enabled(ctx, slog.LevelWarn) {
+		s.LogAttrs(ctx, slog.LevelWarn, "API returned a warning",
+			slog.String(logging.KeyWarning, redact.ServerText(response.Warning, req)))
 	}
 
 	return nil
@@ -200,11 +208,12 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 //   - payload: the message payload.
 //
 // Returns:
-//   - error: the request error, the error the webhook reported with up to
-//     [httpbody.MaxSize] bytes of its response, or [ErrWebhookStatusFailure].
-//     The last is for a redirect, and for any other status than 200 whose body
-//     reports no error or breaks off. It also wraps the read error of a body
-//     that breaks off.
+//   - error: the request error, or [ErrWebhookResponseFailure] with the error
+//     code that the webhook reported. A 200 reply that is neither "ok" nor an
+//     error code gives [ErrWebhookResponseFailure] too, without its text. A
+//     redirect gives [ErrWebhookStatusFailure]. So does any other status than
+//     200 whose body holds no error code or breaks off. It also wraps the read
+//     error of a body that breaks off.
 func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *MessagePayload) error {
 	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.Token.WebhookURL(), payload)
 	if err != nil {
@@ -218,12 +227,12 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 
 	defer func() { _ = res.Body.Close() }()
 
-	// An oversized body is never "ok", so its first bytes are reported as the
-	// webhook's error.
-	resBytes, err := httpbody.Read(res.Body, httpbody.MaxSize)
+	// An oversized body is never "ok". Its first bytes can still hold an error
+	// code.
+	resBytes, err := httpbody.Read(res.Body)
 	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
 		if res.StatusCode != http.StatusOK {
-			return fmt.Errorf("%w: %v: failed to read response body: %w", ErrWebhookStatusFailure, res.Status, err)
+			return fmt.Errorf("%w: %s: failed to read response body: %w", ErrWebhookStatusFailure, redact.Status(res.StatusCode), err)
 		}
 
 		if strings.HasPrefix(webhookAccepted, string(resBytes)) {
@@ -237,15 +246,35 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 	// body, such as a proxy's HTML page or "ok", is not Slack's reply.
 	redirected := res.StatusCode >= http.StatusMultipleChoices && res.StatusCode < http.StatusBadRequest
 
+	reply := bytes.TrimSpace(resBytes)
+	accepted := len(resBytes) == 0 || string(resBytes) == webhookAccepted
+
 	// Slack answers a posted message with 200 and "ok", and a failure with an
-	// error code such as invalid_payload as the body.
-	if !redirected && len(resBytes) != 0 && string(resBytes) != webhookAccepted {
-		return fmt.Errorf("%w: %s", ErrWebhookResponseFailure, resBytes)
+	// error code such as invalid_payload as the body. Any other text is not
+	// Slack's, such as the page of a proxy, and can repeat the webhook's URL.
+	switch {
+	case !redirected && !accepted && isErrorCode(reply):
+		return fmt.Errorf("%w: %s", ErrWebhookResponseFailure, reply)
+	case res.StatusCode != http.StatusOK:
+		return fmt.Errorf("%w: %s", ErrWebhookStatusFailure, redact.Status(res.StatusCode))
+	case !accepted:
+		return fmt.Errorf("%w: the reply is not an error code", ErrWebhookResponseFailure)
+	default:
+		return nil
 	}
+}
 
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: %v", ErrWebhookStatusFailure, res.Status)
-	}
+// isErrorCode reports whether the reply of a webhook is an error code, such as
+// invalid_payload.
+//
+// Parameters:
+//   - reply: the body of the reply, without the space around it.
+//
+// Returns:
+//   - bool: whether it has 1 to 64 characters that are all lowercase letters or
+//     underscores.
+func isErrorCode(reply []byte) bool {
+	foreign := func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') }
 
-	return nil
+	return len(reply) > 0 && len(reply) <= maxErrorCode && !bytes.ContainsFunc(reply, foreign)
 }

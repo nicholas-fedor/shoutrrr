@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
@@ -89,6 +90,7 @@ func (c *apiClient) getUpdates(
 // that reported a failure.
 //
 // Parameters:
+//   - req: the request, whose credentials are removed from the description.
 //   - err: the error from the JSON client, which may be nil.
 //   - errorCode: the error code decoded from a successful HTTP response.
 //   - description: the error description decoded from a successful HTTP response.
@@ -96,12 +98,13 @@ func (c *apiClient) getUpdates(
 // Returns:
 //   - error: err wrapped with the Telegram error when there are both. Otherwise
 //     the one there is, or [ErrUnexpectedResponse] when there is neither.
-func responseErr(err error, errorCode int, description string) error {
+func (c *apiClient) responseErr(req *http.Request, err error, errorCode int, description string) error {
 	apiErr := &responseError{}
 	if !jsonclient.ErrorResponse(err, apiErr) {
 		apiErr = &responseError{ErrorCode: errorCode, Description: description}
 	}
 
+	apiErr.Description = redact.ServerText(apiErr.Description, req, c.token)
 	hasAPIErr := apiErr.ErrorCode != 0 || apiErr.Description != ""
 
 	switch {
@@ -136,7 +139,7 @@ func call[T any](ctx context.Context, client *apiClient, method, url string, req
 	}
 
 	if err := jsonclient.Do(client.httpClient, req, reply); err != nil || reply.OK == nil || !*reply.OK {
-		return responseErr(err, reply.ErrorCode, reply.Description)
+		return client.responseErr(req, err, reply.ErrorCode, reply.Description)
 	}
 
 	return nil

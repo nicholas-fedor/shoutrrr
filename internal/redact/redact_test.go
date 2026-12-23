@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -409,9 +410,9 @@ func TestURLErrorMalformedHTTP2Reply(t *testing.T) {
 	assert.NotContains(t, err.Error(), testSecret)
 }
 
-// TestServerText verifies that the text net/http quotes from a server is removed
-// from a read error and from a request error, whose sentinel still matches.
-func TestServerText(t *testing.T) {
+// TestQuotedServerText verifies that the text net/http quotes from a server is
+// removed from a read error and from a request error, whose sentinel still matches.
+func TestQuotedServerText(t *testing.T) {
 	t.Parallel()
 
 	// tests lists errors as net/http words them, with the message each one is
@@ -479,18 +480,50 @@ func TestReadErrorPassesThroughOtherErrors(t *testing.T) {
 	assert.NoError(t, ReadError(nil))
 }
 
-// TestSecrets verifies that known credentials are removed from text whether they are
-// plain or encoded. All other text and URLs must stay.
-func TestSecrets(t *testing.T) {
+// TestStatus verifies the text of a status code with a standard phrase and of one
+// without.
+func TestStatus(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "404 Not Found", Status(http.StatusNotFound))
+	assert.Equal(t, "599", Status(599))
+}
+
+// newRequest returns a request to a URL.
+//
+// Parameters:
+//   - t: the test.
+//   - rawURL: the URL.
+//
+// Returns:
+//   - *http.Request: the request, without an Authorization header.
+func newRequest(t *testing.T, rawURL string) *http.Request {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, rawURL, http.NoBody)
+	require.NoError(t, err)
+
+	return req
+}
+
+// TestServerText verifies that the credentials a caller passes are removed from text
+// whether they are plain or encoded. All other text and URLs must stay.
+func TestServerText(t *testing.T) {
 	t.Parallel()
 
 	const (
 		// token has characters that a URL and form data must encode.
 		token = "1//SECRET+a"
+		// phrase has characters that each encoding writes in its own way.
+		phrase = `SECRET "a\ b`
 		// route is a URL without its scheme.
 		route = "login.example.com/SECRETtenant/token"
 		// label can be a part of a host name.
 		label = "secretlabel"
+		// split has a character that ends the host of a URL.
+		split = "SECRET#a"
+		// digits starts with two hexadecimal digits, as a percent escape has them.
+		digits = "deadSECRET"
 	)
 
 	// tests lists texts with the result each one gives.
@@ -510,6 +543,34 @@ func TestSecrets(t *testing.T) {
 			text: "bad request grant_type=refresh_token&refresh_token=1%2F%2FSECRET%2Ba",
 			want: "bad request grant_type=refresh_token&refresh_token=[redacted]",
 		},
+		"encoded for form data, a path and JSON": {
+			text: `SECRET+%22a%5C+b, SECRET%20%22a%5C%20b, SECRET \"a\\ b`,
+			want: "[redacted], [redacted], [redacted]",
+		},
+		"encoded with lower-case escapes": {
+			text: `1%2f%2fSECRET%2ba, SECRET+%22a%5c+b, SECRET%20%22a%5c%20b`,
+			want: "[redacted], [redacted], [redacted]",
+		},
+		"encoded with escapes in both cases": {
+			text: `refresh_token=1%2f%2FSECRET%2ba, SECRET+%22a%5c+b, SECRET%20%22a%5C%20b`,
+			want: "refresh_token=[redacted], [redacted], [redacted]",
+		},
+		"credential after a percent sign": {
+			text: "100%" + digits + " and 1%2f%2FSECRET%2ba",
+			want: "100%[redacted] and [redacted]",
+		},
+		"other text with escapes in both cases": {
+			text: "bad escape %zz in 1%2f%2FSECRET%2Bb, 1%2f%2Fsecret%2ba and 100%de",
+			want: "bad escape %zz in 1%2f%2FSECRET%2Bb, 1%2f%2Fsecret%2ba and 100%de",
+		},
+		"encoded twice in a URL with escapes in both cases": {
+			text: "https://help.example.com/?from=https%3A%2F%2Fwww.example.com%2F%3Ft%3D1%252f%252FSECRET%252ba",
+			want: "https://help.example.com",
+		},
+		"encoded twice in a URL": {
+			text: "https://help.example.com/?from=https%3A%2F%2Fwww.example.com%2F%3Ft%3D1%252F%252FSECRET%252Ba",
+			want: "https://help.example.com",
+		},
 		"URL query": {
 			text: "see https://login.example.com/error?refresh_token=" + token + " for help",
 			want: "see https://login.example.com for help",
@@ -528,7 +589,15 @@ func TestSecrets(t *testing.T) {
 		},
 		"URL host": {
 			text: "https://" + label + ".example.com/ and https://1%2F%2FSECRET%2Ba.example.com/",
-			want: "https://[redacted].example.com and [redacted]",
+			want: "[redacted] and [redacted]",
+		},
+		"URL that starts with a credential": {
+			text: "no route for https://" + token + "/error",
+			want: "no route for [redacted]",
+		},
+		"URL host with the start of a credential": {
+			text: "no route for https://" + split + " or https://user@" + split,
+			want: "no route for [redacted] or [redacted]",
 		},
 		"URL with a bad escape": {
 			text: "https://login.example.com/error?refresh_token=1%2f%2fSECRET%2ba%zz",
@@ -536,11 +605,15 @@ func TestSecrets(t *testing.T) {
 		},
 		"no URL scheme": {
 			text: "no route for " + route + " or LOGIN.example.com/SECRETtenant/token",
-			want: "no route for [redacted] or [redacted]",
+			want: "no route for login.example.com/[redacted] or LOGIN.example.com/[redacted]",
 		},
 		"host in another case in another URL": {
 			text: "https://help.example.com/?from=https%3A%2F%2FLOGIN.example.com%2FSECRETtenant%2Ftoken",
 			want: "https://help.example.com",
+		},
+		"credential that runs into a URL": {
+			text: "unknown " + label + "https://login.example.com?code=%zz",
+			want: "unknown [redacted]https://login.example.com",
 		},
 		"path on another host": {
 			text: "/SECRETtenant/token and https://www.example.com/SECRETtenant/token",
@@ -556,15 +629,15 @@ func TestSecrets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, Secrets(tt.text, "https://"+route, "", token, label, label+"-long"))
+			assert.Equal(t, tt.want, ServerText(tt.text, newRequest(t, "https://"+route), "", token, phrase, label, label+"-long", split, digits))
 		})
 	}
 }
 
-// TestSecretsRequestURL verifies that the credentials in the request URL's path, query
+// TestServerTextRequestURL verifies that the credentials in the request URL's path, query
 // and user information are removed from text. A help link on the same host and a short
 // setting, such as a version number, must stay whole.
-func TestSecretsRequestURL(t *testing.T) {
+func TestServerTextRequestURL(t *testing.T) {
 	t.Parallel()
 
 	const helpLink = "https://login.example.com/error?code=70008"
@@ -588,7 +661,7 @@ func TestSecretsRequestURL(t *testing.T) {
 		"encoded outside a URL": {
 			requestURL: "https://login.example.com/SECRETtenant/token",
 			text:       "bad request url=https%3A%2F%2Flogin.example.com%2FSECRETtenant%2Ftoken",
-			want:       "bad request url=https%3A%2F%2F[redacted]",
+			want:       "bad request url=https%3A%2F%2Flogin.example.com/[redacted]",
 		},
 		"query without a path": {
 			requestURL: "https://login.example.com/?key=SECRETkey",
@@ -625,6 +698,16 @@ func TestSecretsRequestURL(t *testing.T) {
 			text:       "unknown user:SECRETpassword",
 			want:       "unknown user:[redacted]",
 		},
+		"short password": {
+			requestURL: "https://u:abc@login.example.com/",
+			text:       "unknown u:abc or " + base64.StdEncoding.EncodeToString([]byte("u:abc")),
+			want:       "unknown u:[redacted] or [redacted]",
+		},
+		"password that is a part of the host": {
+			requestURL: "https://user:SecretLabel@secretlabel.example.com/api/hook",
+			text:       "no route for https://secretlabel.example.com/api/hook or SecretLabel.example.com/api/hook or https://SecretLabel.example.com/",
+			want:       "no route for [redacted] or [redacted] or [redacted]",
+		},
 		"password in an Authorization header": {
 			requestURL: "https://user:SECRETpassword@login.example.com/",
 			text:       "unknown Basic " + base64.StdEncoding.EncodeToString([]byte("user:SECRETpassword")),
@@ -636,20 +719,111 @@ func TestSecretsRequestURL(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, Secrets(tt.text, tt.requestURL))
+			assert.Equal(t, tt.want, ServerText(tt.text, newRequest(t, tt.requestURL)))
 		})
 	}
 }
 
-// TestSecretsWithoutSecrets verifies that text stays whole when no credential is
-// known.
-func TestSecretsWithoutSecrets(t *testing.T) {
+// TestServerTextAuthorization verifies that the credentials in the Authorization header
+// are removed from text. A password is removed on its own too, whatever its length.
+func TestServerTextAuthorization(t *testing.T) {
+	t.Parallel()
+
+	basic := func(password string) string {
+		return base64.StdEncoding.EncodeToString([]byte("user:" + password))
+	}
+
+	// tests lists header values with a text and the result it gives.
+	tests := map[string]struct {
+		header string
+		text   string
+		want   string
+	}{
+		"bearer token": {
+			header: "Bearer SECRETtoken",
+			text:   "unknown Bearer SECRETtoken",
+			want:   "unknown Bearer [redacted]",
+		},
+		"key with another scheme": {
+			header: "GenieKey SECRETkey",
+			text:   "key SECRETkey is disabled",
+			want:   "key [redacted] is disabled",
+		},
+		"basic credentials": {
+			header: "Basic " + basic("SECRETpassword"),
+			text:   "unknown " + basic("SECRETpassword") + " or user:SECRETpassword",
+			want:   "unknown [redacted] or user:[redacted]",
+		},
+		"token that is a part of the host": {
+			header: "Bearer secretlabel",
+			text:   "no route for https://secretlabel.example.com/api/hook or secretlabel.example.com/api/hook",
+			want:   "no route for [redacted] or [redacted]",
+		},
+		"basic credentials with a short password": {
+			header: "Basic " + basic("abc"),
+			text:   "unknown user:abc or " + basic("abc"),
+			want:   "unknown user:[redacted] or [redacted]",
+		},
+		"basic credentials without a password": {
+			header: "Basic " + basic(""),
+			text:   "unknown user: or " + basic(""),
+			want:   "unknown user: or [redacted]",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			req := newRequest(t, "https://secretlabel.example.com/api/hook")
+			req.Header.Set("Authorization", tt.header)
+
+			assert.Equal(t, tt.want, ServerText(tt.text, req))
+		})
+	}
+}
+
+// TestServerTextForm verifies that text is put on one line and cut to 500 characters.
+// The cut must come after the redaction, because a credential that is cut would not be
+// found.
+func TestServerTextForm(t *testing.T) {
+	t.Parallel()
+
+	// tests lists texts with the result each one gives.
+	tests := map[string]struct {
+		text string
+		want string
+	}{
+		"empty":                     {text: "", want: ""},
+		"nothing printable":         {text: " \n\t\x07 ", want: ""},
+		"line breaks and tabs":      {text: "Invalid\r\nForm\tBody\n", want: "Invalid Form Body"},
+		"space around the text":     {text: "\n  Invalid Form Body  \n", want: "Invalid Form Body"},
+		"bidirectional override":    {text: "Unknown\u202eWebhook", want: "Unknown Webhook"},
+		"at the limit":              {text: strings.Repeat("é", 500), want: strings.Repeat("é", 500)},
+		"over the limit":            {text: strings.Repeat("é", 501), want: strings.Repeat("é", 494) + " [...]"},
+		"far over the limit":        {text: strings.Repeat("é", 5000), want: strings.Repeat("é", 494) + " [...]"},
+		"credential at the limit":   {text: strings.Repeat("a", 480) + testSecret, want: strings.Repeat("a", 480) + "[redacted]"},
+		"credential past the limit": {text: strings.Repeat("a", 490) + testSecret, want: strings.Repeat("a", 490) + "[redacted]"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, ServerText(tt.text, newRequest(t, "https://example.com/"), testSecret))
+		})
+	}
+}
+
+// TestServerTextWithoutCredentials verifies that text stays whole when no credential is
+// known. Neither may a request without a URL or a header fail.
+func TestServerTextWithoutCredentials(t *testing.T) {
 	t.Parallel()
 
 	const text = "see https://login.example.com/error?code=70008"
 
-	assert.Equal(t, text, Secrets(text, "https://login.example.com/"))
-	assert.Equal(t, text, Secrets(text, "://", ""))
+	assert.Equal(t, text, ServerText(text, newRequest(t, "https://login.example.com/")))
+	assert.Equal(t, text, ServerText(text, &http.Request{URL: &url.URL{}}, ""))
 }
 
 // TestRedactedErrorChainHidesCause verifies that no error reachable through the

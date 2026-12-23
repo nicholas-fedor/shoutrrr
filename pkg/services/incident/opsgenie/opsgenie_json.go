@@ -1,5 +1,11 @@
 package opsgenie
 
+import (
+	"maps"
+	"slices"
+	"strings"
+)
+
 // AlertPayload is the body of a Create alert request, which OpsGenie and Jira
 // Service Management both take.
 //
@@ -47,4 +53,31 @@ type AlertPayload struct {
 	Actions []string `json:"actions,omitempty"`
 	// Tags lists the alert's tags.
 	Tags []string `json:"tags,omitempty"`
+}
+
+// errorReply is the JSON that OpsGenie answers a refused request with.
+type errorReply struct {
+	// Errors describes what is wrong with each invalid field of the request.
+	Errors map[string]string `json:"errors"`
+	// Message says what is wrong with the request.
+	Message string `json:"message"`
+}
+
+// reason returns the message and the invalid fields for an error to show.
+//
+// Returns:
+//   - string: the message, followed by each invalid field in alphabetical order, such
+//     as "Request body is not processable; message: must not be empty". It is empty
+//     when the reply has neither.
+func (r *errorReply) reason() string {
+	parts := make([]string, 0, 1+len(r.Errors))
+	if r.Message != "" {
+		parts = append(parts, r.Message)
+	}
+
+	for _, field := range slices.Sorted(maps.Keys(r.Errors)) {
+		parts = append(parts, field+": "+r.Errors[field])
+	}
+
+	return strings.Join(parts, "; ")
 }

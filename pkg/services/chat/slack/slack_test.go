@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -52,7 +53,8 @@ const (
 var errTransport = errors.New("connection refused")
 
 // newRecordingClient returns a client that records each request and answers
-// it with status and body.
+// it with status and body. The status text ends with the webhook's URL, because a
+// server can put anything there.
 //
 // Parameters:
 //   - t: the test.
@@ -78,7 +80,7 @@ func newRecordingClient(t *testing.T, status int, body string) (*mocks.MockHTTPC
 
 		return &http.Response{
 			StatusCode: status,
-			Status:     http.StatusText(status),
+			Status:     fmt.Sprintf("%d %s %s", status, http.StatusText(status), testWebhookURL),
 			Header:     http.Header{"Content-Type": {"application/json"}},
 			Body:       io.NopCloser(strings.NewReader(body)),
 			Request:    req,
@@ -89,7 +91,8 @@ func newRecordingClient(t *testing.T, status int, body string) (*mocks.MockHTTPC
 }
 
 // newCutOffClient returns a client that expects one request and answers it with
-// status and a body that breaks off.
+// status and a body that breaks off. The status text ends with the webhook's URL,
+// because a server can put anything there.
 //
 // Parameters:
 //   - t: the test.
@@ -104,7 +107,7 @@ func newCutOffClient(t *testing.T, status int, body string) *mocks.MockHTTPClien
 	client := mocks.NewMockHTTPClient(t)
 	client.EXPECT().Do(mock.Anything).Return(&http.Response{
 		StatusCode: status,
-		Status:     http.StatusText(status),
+		Status:     fmt.Sprintf("%d %s %s", status, http.StatusText(status), testWebhookURL),
 		Body:       io.NopCloser(io.MultiReader(strings.NewReader(body), iotest.ErrReader(io.ErrUnexpectedEOF))),
 	}, nil).Once()
 
@@ -225,7 +228,9 @@ func TestSendWebhook(t *testing.T) {
 // TestSendWebhookErrors verifies how a webhook send fails:
 //   - It reports the error code the webhook returns, even in a body over
 //     [httpbody.MaxSize].
-//   - It reports the status of a response other than 200 without one.
+//   - It reports the status of a response other than 200 without one. The text
+//     of such a response stays out of the error.
+//   - It fails any other text with a 200 status, without quoting it.
 //   - It fails a reply of "ok" with any status but 200.
 //   - It reports the status of a redirect, whatever its body.
 //   - It reports the transport error without the webhook secret.
@@ -242,16 +247,47 @@ func TestSendWebhookErrors(t *testing.T) {
 	}{
 		{name: "error code", status: http.StatusBadRequest, body: "invalid_payload", wantErr: ErrWebhookResponseFailure, wantText: "invalid_payload"},
 		{name: "error code with OK status", status: http.StatusOK, body: "no_text", wantErr: ErrWebhookResponseFailure, wantText: "no_text"},
-		{name: "empty error response", status: http.StatusInternalServerError, body: "", wantErr: ErrWebhookStatusFailure, wantText: "Internal Server Error"},
-		{name: "ok with an error status", status: http.StatusInternalServerError, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "Internal Server Error"},
-		{name: "ok with a redirect status", status: http.StatusTemporaryRedirect, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "Temporary Redirect"},
-		{name: "empty redirect response", status: http.StatusFound, body: "", wantErr: ErrWebhookStatusFailure, wantText: "Found"},
+		{
+			name:     "page with an error status",
+			status:   http.StatusBadGateway,
+			body:     "<html>" + testWebhookURL + "</html>",
+			wantErr:  ErrWebhookStatusFailure,
+			wantText: "502 Bad Gateway",
+		},
+		{
+			name:     "page with OK status",
+			status:   http.StatusOK,
+			body:     "<html>" + testWebhookURL + "</html>",
+			wantErr:  ErrWebhookResponseFailure,
+			wantText: "the reply is not an error code",
+		},
+		{name: "short page", status: http.StatusBadGateway, body: "<p>T0</p>", wantErr: ErrWebhookStatusFailure, wantText: "502 Bad Gateway"},
+		{name: "token", status: http.StatusBadRequest, body: "a1b2c3", wantErr: ErrWebhookStatusFailure, wantText: "400 Bad Request"},
+		{
+			name:     "code of 64 characters",
+			status:   http.StatusBadRequest,
+			body:     strings.Repeat("a", 64),
+			wantErr:  ErrWebhookResponseFailure,
+			wantText: strings.Repeat("a", 64),
+		},
+		{
+			name:     "word of 65 characters",
+			status:   http.StatusBadRequest,
+			body:     strings.Repeat("a", 65),
+			wantErr:  ErrWebhookStatusFailure,
+			wantText: "400 Bad Request",
+		},
+		{name: "spaces with an error status", status: http.StatusBadRequest, body: "  ", wantErr: ErrWebhookStatusFailure, wantText: "400 Bad Request"},
+		{name: "empty error response", status: http.StatusInternalServerError, body: "", wantErr: ErrWebhookStatusFailure, wantText: "500 Internal Server Error"},
+		{name: "ok with an error status", status: http.StatusInternalServerError, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "500 Internal Server Error"},
+		{name: "ok with a redirect status", status: http.StatusTemporaryRedirect, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "307 Temporary Redirect"},
+		{name: "empty redirect response", status: http.StatusFound, body: "", wantErr: ErrWebhookStatusFailure, wantText: "302 Found"},
 		{
 			name:     "redirect with an HTML page",
 			status:   http.StatusMovedPermanently,
 			body:     "<html><title>301 Moved Permanently</title></html>",
 			wantErr:  ErrWebhookStatusFailure,
-			wantText: "Moved Permanently",
+			wantText: "301 Moved Permanently",
 		},
 		{
 			name:     "oversized error code",
@@ -271,7 +307,7 @@ func TestSendWebhookErrors(t *testing.T) {
 			err := newTestService(t, testWebhookServiceURL, client, io.Discard).Send("Message", nil)
 
 			require.ErrorIs(t, err, tt.wantErr)
-			require.ErrorContains(t, err, tt.wantText)
+			assert.True(t, strings.HasSuffix(err.Error(), ": "+tt.wantText), err.Error())
 		})
 	}
 
@@ -339,6 +375,20 @@ func TestSendAPI(t *testing.T) {
 	assert.Equal(t, "WARN API returned a warning warning=missing_charset\n", logs.String())
 }
 
+// TestSendAPIWarningWithToken verifies that the bot token is removed from the warning
+// that the API returns.
+func TestSendAPIWarningWithToken(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+
+	client, _ := newRecordingClient(t, http.StatusOK, `{"ok":true,"warning":"old xoxb-123456789012-1234567890123-4mt0t4l1YL3g1T5L4cK70k3N"}`)
+
+	require.NoError(t, newTestService(t, testAPIServiceURL, client, &logs).Send("Message", nil))
+	assert.Contains(t, logs.String(), "old [redacted]")
+	assert.NotContains(t, logs.String(), "4mt0t4l1YL3g1T5L4cK70k3N")
+}
+
 // TestSendAPIErrors verifies that an API send fails with the error code the
 // API returns, an unknown error when it returns none, the HTTP status of a
 // failed request, and the transport error.
@@ -354,6 +404,11 @@ func TestSendAPIErrors(t *testing.T) {
 		status   int
 	}{
 		{name: "error code", status: http.StatusOK, body: `{"ok":false,"error":"channel_not_found"}`, wantErr: ErrAPIResponseFailure, wantText: "channel_not_found"},
+		{
+			name: "error with the token", status: http.StatusOK,
+			body:    `{"ok":false,"error":"unknown xoxb-123456789012-1234567890123-4mt0t4l1YL3g1T5L4cK70k3N"}`,
+			wantErr: ErrAPIResponseFailure, wantText: "unknown [redacted]",
+		},
 		{name: "no error code", status: http.StatusOK, body: `{"ok":false}`, wantErr: ErrUnknownAPIError},
 		{
 			name: "HTTP error", status: http.StatusTooManyRequests, body: `{"ok":false,"error":"ratelimited"}`,
@@ -505,7 +560,7 @@ func TestSendWebhookCutOffErrorReply(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrWebhookStatusFailure)
 			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-			require.ErrorContains(t, err, http.StatusText(tt.status))
+			require.ErrorContains(t, err, fmt.Sprintf(": %d %s: ", tt.status, http.StatusText(tt.status)))
 		})
 	}
 }

@@ -587,20 +587,22 @@ func TestSendErrors(t *testing.T) {
 		})
 	}
 
-	t.Run("truncated error body", func(t *testing.T) {
+	t.Run("recipient failure with the token", func(t *testing.T) {
 		t.Parallel()
 
 		service := newTestService(t, testServiceURL)
+		service.Config.Token = "SECRETtoken"
+
 		client, _ := newRecordingClient(t, cannedResponse{
-			statusCode: http.StatusBadGateway,
-			body:       strings.Repeat("a", maxErrorBodySize) + "SECRETtail",
+			statusCode: http.StatusCreated,
+			body:       `{"errors":{"recipients":[{"number":"+15551234567","reason":"no SECRETtoken"}]}}`,
 		})
 		service.SetHTTPClient(client)
 
 		err := service.SendContext(t.Context(), "Hello", nil)
 
-		require.ErrorIs(t, err, ErrSendFailed)
-		assert.EqualError(t, err, "failed to send Signal message: server returned status 502: "+strings.Repeat("a", maxErrorBodySize)+" [truncated]")
+		require.ErrorIs(t, err, ErrRecipientsFailed)
+		require.ErrorContains(t, err, "+15551234567 (no [redacted])")
 	})
 }
 

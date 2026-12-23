@@ -78,6 +78,16 @@ type Image struct {
 	Alt string `json:"alt,omitempty"`
 }
 
+// errorReply is the JSON that the Events API answers a refused event with.
+type errorReply struct {
+	// Message says what is wrong.
+	Message string `json:"message"`
+	// Error says what is wrong in a reply without a message.
+	Error string `json:"error"`
+	// Errors lists each problem with the event.
+	Errors []string `json:"errors"`
+}
+
 // messageDetails holds the custom details of a trigger event whose details
 // prop is empty and whose message is not the summary.
 type messageDetails struct {

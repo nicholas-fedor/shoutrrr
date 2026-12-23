@@ -3,6 +3,7 @@ package fluxer
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -154,7 +155,8 @@ func TestStatusError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := statusError(&http.Response{Status: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))})
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPostURL, http.NoBody)
+			err := statusError(req, &http.Response{Status: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))})
 
 			require.ErrorIs(t, err, ErrUnexpectedStatus)
 			assert.EqualError(t, err, tt.want)
@@ -169,7 +171,8 @@ func TestStatusErrorUnreadableReply(t *testing.T) {
 
 	body := io.MultiReader(strings.NewReader(`{"code":"UNKNOWN_WEBHOOK"`), iotest.ErrReader(errTransport))
 
-	err := statusError(&http.Response{Status: "404 Not Found", Body: io.NopCloser(body)})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPostURL, http.NoBody)
+	err := statusError(req, &http.Response{Status: "404 Not Found", Body: io.NopCloser(body)})
 
 	require.ErrorIs(t, err, ErrUnexpectedStatus)
 	require.NotErrorIs(t, err, errTransport)

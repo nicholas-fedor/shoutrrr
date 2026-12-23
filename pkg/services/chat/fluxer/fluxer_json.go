@@ -9,6 +9,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 )
 
 // webhookPayload is the body of a request that executes a webhook.
@@ -165,19 +166,23 @@ func (b *errorBody) reason() string {
 // statusError returns the error for a reply whose status is not a success.
 //
 // Parameters:
+//   - req: the request to the webhook URL, whose path ends with the token.
 //   - res: the reply. Its body is read for Fluxer's error.
 //
 // Returns:
 //   - error: an error wrapping [ErrUnexpectedStatus] that names the status and
-//     the reason the reply gives. A reply that is not Fluxer's error JSON, or
-//     that cannot be read, gives the status alone.
-func statusError(res *http.Response) error {
+//     the reason the reply gives, without the credentials of the request. A
+//     reply that is not Fluxer's error JSON, or that cannot be read, gives the
+//     status alone.
+func statusError(req *http.Request, res *http.Response) error {
 	var body errorBody
 
 	// The status decides the outcome. A reply that cannot be decoded changes
 	// only what the error can quote.
 	if httpbody.DecodeJSON(res.Body, &body) == nil {
-		if reason := body.reason(); reason != "" {
+		// A webhook token has the form of a code, so a reply can repeat it as one.
+		_, token, _ := strings.CutLast(req.URL.Path, "/")
+		if reason := redact.ServerText(body.reason(), req, token); reason != "" {
 			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
 		}
 	}

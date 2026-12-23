@@ -2,7 +2,6 @@ package homeassistant
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -46,6 +45,12 @@ type requestPayload struct {
 	NotificationID string `json:"notification_id,omitempty"`
 	// Targets lists the notify service targets, left out when empty.
 	Targets []string `json:"target,omitempty"`
+}
+
+// errorReply is the JSON that the REST API answers a failed request with.
+type errorReply struct {
+	// Message says what is wrong.
+	Message string `json:"message"`
 }
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -167,7 +172,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //
 // Returns:
 //   - error: the request error, or [ErrUnexpectedStatus] for a status other
-//     than 200 or 201.
+//     than 200 or 201, with the message of Home Assistant's error reply.
 func (s *Service) send(ctx context.Context, message string, config *Config) error {
 	payload, postURL, err := buildRequest(message, config)
 	if err != nil {
@@ -191,12 +196,16 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
-		responseBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
-		if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-			return fmt.Errorf("%w: %s: reading response body: %w", ErrUnexpectedStatus, res.Status, err)
+		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
+		if err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, res.Status, err)
 		}
 
-		return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, string(responseBody))
+		if message := redact.ServerText(reply.Message, req); message != "" {
+			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, message)
+		}
+
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
 	}
 
 	return nil

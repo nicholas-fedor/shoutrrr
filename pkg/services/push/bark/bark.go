@@ -311,6 +311,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 	}
 
 	if decodeErr == nil && response.Code != http.StatusOK {
+		response.Message = redact.ServerText(response.Message, httpReq, config.DeviceKey)
 		if response.Message != "" {
 			return &response
 		}

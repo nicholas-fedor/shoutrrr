@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -170,6 +171,18 @@ func TestParseAPIError(t *testing.T) {
 			body:   strings.NewReader(invalidToBody),
 			want:   []string{"The 'To' number +15559876543 is not a valid phone number.", "code 21211"},
 		},
+		{
+			name:   "Twilio error with the auth token",
+			status: "401 Unauthorized",
+			body:   strings.NewReader(`{"message":"unknown SECRETtoken","code":20003}`),
+			want:   []string{"unknown [redacted] (code 20003)"},
+		},
+		{
+			name:   "Twilio error with the Authorization header",
+			status: "401 Unauthorized",
+			body:   strings.NewReader(`{"message":"unknown ` + basicAuthorization(testAccountSID, "SECRETtoken") + `","code":20003}`),
+			want:   []string{"unknown Basic [redacted] (code 20003)"},
+		},
 		{name: "JSON without a message", status: "400 Bad Request", body: strings.NewReader(`{"code":0}`), want: []string{`"400 Bad Request"`}},
 		{name: "not JSON", status: "500 Internal Server Error", body: strings.NewReader("Internal Server Error"), want: []string{`"500 Internal Server Error"`}},
 		{name: "empty body", status: "400 Bad Request", body: strings.NewReader(""), want: []string{`"400 Bad Request"`}},
@@ -180,7 +193,10 @@ func TestParseAPIError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := parseAPIError(&http.Response{Status: tt.status, Body: io.NopCloser(tt.body)})
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://api.twilio.com/", http.NoBody)
+			req.SetBasicAuth(testAccountSID, "SECRETtoken")
+
+			err := parseAPIError(req, &http.Response{Status: tt.status, Body: io.NopCloser(tt.body)})
 
 			require.ErrorIs(t, err, ErrSendFailed)
 

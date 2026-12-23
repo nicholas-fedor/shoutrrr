@@ -242,14 +242,25 @@ Every service follows the same rules, so services behave alike for users and for
 - Pass the error of building or sending a request through `redact.URLError` from `internal/redact`.
   Pass the error of an OAuth2 token request through `oauthredact.TokenError` from `internal/redact/oauthredact` instead, with the token URL, the client ID and every secret the request carried.
   Both keep credentials from the request out of the error.
+- Show only the provider's own error message from a reply, such as the `message` in its error JSON.
+  Decode it from the JSON that the provider documents with `httpbody.DecodeErrorReply`, or with `jsonclient.ErrorResponse` after a `jsonclient` request.
+  Pass it through `redact.ServerText` with the request.
+  Pass every credential that is not in the request's URL query, user information or `Authorization` header as well, such as a token in the path or in the body.
+  Pass a credential in the query too when it can be shorter than 6 characters, because `redact.ServerText` keeps a value that short.
+  The same applies to text that a reply adds to a log record.
+- Some providers document plain text instead of JSON, such as `invalid_payload` and the other error codes of Slack's webhooks.
+  Read such a reply with `httpbody.Read` and show it only when it has the documented form.
+  Pass it through `redact.ServerText` as well when a credential can have that form.
+- Show the HTTP status alone for a reply in any other format, such as an error page.
+  `httpbody.DecodeErrorReply` returns an empty reply for it, because such a page can repeat the request with its credentials.
 - Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body gives `httpbody.ErrTooLarge` instead of being read on.
 - Within that limit, read each response body to its end before closing it, so the next request or send can reuse the connection.
   `httpbody.Read` and decoding a reply read it to its end.
   Wrapping the body with `httpbody.Limit` right after the request caps every read, and its close reads the rest of a body whose declared length is within the limit.
   A body of unknown length is left to the transport, which reads what it can in the background, so reuse is best effort.
 - Decode a JSON reply with `httpbody.DecodeJSON` on the limited body, which decodes it without copying it into memory first.
-  Read the body with `httpbody.Read` instead when the service shows the body in an error, or decodes a provider error from the first `httpbody.MaxSize` bytes even of an oversized body.
-  Read it the same way when the service checks the raw bytes, such as whether a reply is JSON at all.
+  Read the body with `httpbody.Read` instead when the service checks the raw bytes, such as whether a reply is JSON at all.
+  Read it the same way when the service decodes an error reply even from the first `httpbody.MaxSize` bytes of an oversized body.
 - Restore the default client when `SetHTTPClient` receives nil.
   The holder uses a nil value of another client type as given, and turns a runtime panic from it into `types.ErrNilHTTPClient`.
 - Export no client fields, client interfaces, or client constructors.
@@ -435,6 +446,15 @@ Every service follows the same rules, so services behave alike for users and for
 - The `cut_off_error_reply` contract check does the same with a 400, a 429 and a 500.
   A service passes only when each send fails with an error that names the status.
   A service that retries must name it once its attempts run out.
+- The `no_secret_leaks_echoed_reply` contract check answers every request of an HTTP service with pages that repeat the request and with the provider's error reply around each part of it.
+  A service passes only when neither its errors nor its logs show a credential and the provider's own message still reaches the error for each of those parts.
+  Set `refusal` in the service's fixture to the error reply that the provider documents, with `"REFUSAL"` as the value of each text that the service shows.
+  The check adds a part of the request to each of these values and looks for `REFUSAL` in the error.
+  Leave `refusal` empty for a service that shows only error codes, such as Fluxer or Slack's webhooks, because the marker does not have the form of a code.
+  Test in the service's own package that its error shows a code and leaves out a reply that repeats a credential.
+- The `no_secret_leaks` contract checks look only for the values in the fixture's `secrets`.
+  List every credential in the fixture's URL there.
+  `TestIntegrationMaskedConfig` fails when the list leaves out the value of a config field that has the `sensitive` tag.
 - The `request_body_replayable` contract check reads the body of every request an HTTP service sends.
   Each body must declare its length, and its `GetBody` must give the same bytes again.
 - The `explicit_defaults` contract check sets each config key to its default in the URL, or to an empty value when it has none.

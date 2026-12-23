@@ -3,7 +3,6 @@ package zulip
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -52,6 +51,14 @@ type registerResponse struct {
 	// MaxTopicLength is the maximum topic length in characters, or zero when
 	// the response omits it.
 	MaxTopicLength int `json:"max_topic_length"`
+}
+
+// errorReply is the JSON that Zulip answers a refused request with.
+type errorReply struct {
+	// Msg says what is wrong.
+	Msg string `json:"msg"`
+	// Code identifies the error, such as BAD_REQUEST.
+	Code string `json:"code"`
 }
 
 // Service sends notifications to a pre-configured Zulip channel or user.
@@ -112,10 +119,6 @@ const registerTimeout = 10 * time.Second
 // message has been sent by then, so a slow delete holds the send for at most
 // this long.
 const deleteQueueTimeout = 5 * time.Second
-
-// maxErrorBodySize limits how much of a non-OK response body we read to prevent
-// memory exhaustion from huge error bodies returned by the server.
-const maxErrorBodySize = 4 * 1024
 
 // Compile-time checks that Service implements the interfaces the router relies on.
 var (
@@ -399,8 +402,8 @@ func deleteQueue(ctx context.Context, httpClient types.HTTPClient, config *Confi
 //   - message: the message to send.
 //
 // Returns:
-//   - error: [ErrResponseStatusFailure] for a status other than 200, with up to
-//     [maxErrorBodySize] bytes of the body, or the request error.
+//   - error: [ErrResponseStatusFailure] for a status other than 200, with the
+//     message and the code of Zulip's error reply, or the request error.
 func (s *Service) doSend(ctx context.Context, httpClient types.HTTPClient, config *Config, message string) error {
 	req, err := newRequest(ctx, http.MethodPost, config, "/api/v1/messages", CreatePayload(config, message))
 	if err != nil {
@@ -416,20 +419,21 @@ func (s *Service) doSend(ctx context.Context, httpClient types.HTTPClient, confi
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusOK {
-		body, readErr := httpbody.Read(res.Body, maxErrorBodySize)
-
-		truncated := errors.Is(readErr, httpbody.ErrTooLarge)
-		if (readErr == nil || truncated) && len(body) > 0 {
-			trunc := ""
-
-			if truncated {
-				trunc = " [truncated]"
-			}
-
-			return fmt.Errorf("failed to send zulip message: %w: %d, body: %s%s", ErrResponseStatusFailure, res.StatusCode, string(body), trunc)
+		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
+		if err != nil {
+			return fmt.Errorf("failed to send zulip message: %w: %d: %w", ErrResponseStatusFailure, res.StatusCode, err)
 		}
 
-		return fmt.Errorf("failed to send zulip message: %w: %d", ErrResponseStatusFailure, res.StatusCode)
+		reason := redact.ServerText(reply.Msg, req)
+		if reason == "" {
+			return fmt.Errorf("failed to send zulip message: %w: %d", ErrResponseStatusFailure, res.StatusCode)
+		}
+
+		if code := redact.ServerText(reply.Code, req); code != "" {
+			reason += " (" + code + ")"
+		}
+
+		return fmt.Errorf("failed to send zulip message: %w: %d: %s", ErrResponseStatusFailure, res.StatusCode, reason)
 	}
 
 	return nil
