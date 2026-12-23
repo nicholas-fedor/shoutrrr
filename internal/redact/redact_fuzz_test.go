@@ -128,6 +128,7 @@ func FuzzServerText(f *testing.F) {
 		{"%2F", "see https://example.com/error?token=", " for help"},
 		{"\xff\u202e", "line\r\nbreak ", "\t"},
 		{"é", strings.Repeat("a", 490), strings.Repeat("b", 20)},
+		{"\uFFFDa", "wrong password ", " try again"},
 	} {
 		f.Add(seed.end, seed.prefix, seed.suffix)
 	}
@@ -157,10 +158,11 @@ func FuzzServerText(f *testing.F) {
 
 		forms := []string{secret, url.QueryEscape(secret), url.PathEscape(secret), mixed, string(quoted[1 : len(quoted)-1])}
 
-		// The last form has a line break and a tab in place of each space. The text
-		// after a credential that is not valid UTF-8 could complete its last character.
+		// The last form has a line break and a tab in place of each space. It has an
+		// invalid byte in place of each U+FFFD. The text after a credential that is not
+		// valid UTF-8 could complete its last character.
 		if utf8.ValidString(secret) {
-			forms = append(forms, strings.ReplaceAll(secret, " ", "\r\n\t"))
+			forms = append(forms, strings.NewReplacer(" ", "\r\n\t", "\uFFFD", "\xff").Replace(secret))
 		}
 
 		for _, sent := range forms {

@@ -25,9 +25,17 @@ type recordedAuth struct {
 	storage [2][]byte
 }
 
-// minPartSize is the length from which a part of a sent value is removed from a reply.
-// Shorter parts give away too little, and ordinary words would match them.
-const minPartSize = 6
+// Limits on the search for the login in a reply.
+const (
+	// cutMark ends the text of a reply that [redact.ServerText] has cut.
+	cutMark = " [...]"
+	// maxReplyText is the size in bytes up to which an error shows a reply. A line of a
+	// reply holds at most 512 bytes, so a real reply is far smaller.
+	maxReplyText = 64 << 10
+	// minPartSize is the length from which a part of a sent value is removed from a
+	// reply. Shorter parts give away too little, and ordinary words would match them.
+	minPartSize = 6
+)
 
 // Next gives the response to a challenge and keeps it. A server that asks for a third
 // response is refused, because some mechanisms would answer it without end.
@@ -98,7 +106,8 @@ func (c *Config) replyError(err error, responses [][]byte) error {
 	return err
 }
 
-// replyText removes the login from the text of a server's reply.
+// replyText removes the login from the text of a server's reply. It leaves out the
+// whole text when that is larger than 64 KiB.
 //
 // Parameters:
 //   - text: the text.
@@ -107,6 +116,12 @@ func (c *Config) replyError(err error, responses [][]byte) error {
 // Returns:
 //   - string: the text on one line of at most 500 characters.
 func (c *Config) replyText(text string, responses [][]byte) string {
+	// The search for the login is slow in a large text. The deadline of the send does
+	// not stop it.
+	if len(text) > maxReplyText {
+		return "the reply is too long to show"
+	}
+
 	// sent lists the generated values, whose parts match no ordinary words. A password
 	// that a user chose can hold such words, so only whole copies of it are removed.
 	sent := make([]string, 0, len(responses)+1)
@@ -140,7 +155,9 @@ func (c *Config) replyText(text string, responses [][]byte) string {
 }
 
 // removeParts replaces each part of a sent value in text that has at least 6
-// characters. A server can shorten what it repeats or write it in upper case.
+// characters. A server can shorten what it repeats or write it in upper case. A
+// shorter part goes too when it is at the end of a text that was cut, because the cut
+// can have shortened it.
 //
 // Parameters:
 //   - text: the text of a reply.
@@ -172,5 +189,16 @@ func removeParts(text string, sent []string) string {
 		text = text[size-1:]
 	}
 
-	return cleaned.String()
+	kept, cut := strings.CutSuffix(cleaned.String(), cutMark)
+	if !cut {
+		return kept
+	}
+
+	// Every value contains an empty tail, which ends the loop.
+	tail := kept[max(0, len(kept)-minPartSize+1):]
+	for !strings.Contains(lowered, strings.ToLower(tail)) {
+		tail = tail[1:]
+	}
+
+	return strings.TrimSuffix(kept, tail) + cutMark
 }

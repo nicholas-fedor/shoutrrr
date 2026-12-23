@@ -818,6 +818,7 @@ func TestServerTextForm(t *testing.T) {
 // TestServerTextFoldedCredential verifies that a credential with a space in it is
 // removed when the text has other white space there. The text shows one space for it,
 // which would complete the credential. That holds where the text is cut too.
+// An invalid byte is shown as U+FFFD, which can complete a credential in the same way.
 func TestServerTextFoldedCredential(t *testing.T) {
 	t.Parallel()
 
@@ -836,6 +837,7 @@ func TestServerTextFoldedCredential(t *testing.T) {
 		"one space for two":    {secret: "SECRET  pass", text: "SECRET pass"},
 		"space at the end":     {secret: "SECRET ", text: "SECRET\t"},
 		"tab and JSON escapes": {secret: `SECRET "pass"`, text: "SECRET\t" + `\"pass\"`},
+		"invalid byte":         {secret: "SECRET\ufffdpass", text: "SECRET\xffpass"},
 	}
 
 	for name, tt := range tests {

@@ -310,6 +310,58 @@ func TestReplyErrorManyParts(t *testing.T) {
 	assert.NotContains(t, refused.Msg, b64(response)[:6])
 }
 
+// TestReplyErrorCutPart verifies that nothing of the login stays at the end of a long
+// reply when the cut leaves fewer than 6 characters of it.
+func TestReplyErrorCutPart(t *testing.T) {
+	t.Parallel()
+
+	const response = "\x00user\x00SECRETword"
+
+	config := &Config{Password: "SECRETword"}
+	part := strings.ToUpper(b64(response)[:20])
+
+	// tests maps how many characters of the part come before the cut, which is after
+	// 494 characters, to what the error shows for them.
+	tests := map[int]string{1: "", 3: "", 5: "", 10: "[redacted]"}
+
+	for size, shown := range tests {
+		t.Run(fmt.Sprintf("%d characters", size), func(t *testing.T) {
+			t.Parallel()
+
+			start := strings.Repeat(".", 494-size)
+			err := config.replyError(&textproto.Error{Code: 500, Msg: start + part + " is wrong"}, [][]byte{[]byte(response)})
+
+			assert.Equal(t, &textproto.Error{Code: 500, Msg: start + shown + " [...]"}, err)
+		})
+	}
+}
+
+// TestReplyErrorCutText verifies that the end of a long reply stays when it holds
+// nothing of the login.
+func TestReplyErrorCutText(t *testing.T) {
+	t.Parallel()
+
+	config := &Config{Password: "SECRETword"}
+	text := strings.Repeat(".", 600)
+	err := config.replyError(&textproto.Error{Code: 500, Msg: text}, [][]byte{[]byte("\x00user\x00SECRETword")})
+
+	assert.Equal(t, &textproto.Error{Code: 500, Msg: text[:494] + " [...]"}, err)
+}
+
+// TestReplyErrorOversized verifies that a reply of more than 64 KiB is left out. The
+// reply code stays.
+func TestReplyErrorOversized(t *testing.T) {
+	t.Parallel()
+
+	config := &Config{Password: "SECRETword"}
+	text := "SECRETword" + strings.Repeat(" ", 64<<10-len("SECRETword"))
+
+	assert.Equal(t, &textproto.Error{Code: 554, Msg: "[redacted]"},
+		config.replyError(&textproto.Error{Code: 554, Msg: text}, nil))
+	assert.Equal(t, &textproto.Error{Code: 554, Msg: "the reply is too long to show"},
+		config.replyError(&textproto.Error{Code: 554, Msg: text + " "}, nil))
+}
+
 // TestReplyErrorMalformed verifies that the error for a malformed reply leaves out a
 // password that it quotes with escapes.
 func TestReplyErrorMalformed(t *testing.T) {

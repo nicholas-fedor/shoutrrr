@@ -173,7 +173,8 @@ func Status(code int) string {
 
 // ServerText prepares text that a server sent for an error or a log record, such as
 // the message in a provider's error reply. It removes the credentials of the request,
-// puts the text on one line and cuts it to 500 characters.
+// puts the text on one line and cuts it to 500 characters. A text that is cut ends with
+// " [...]".
 //
 // Give it only text from a reply in the provider's own format. An error page can
 // repeat the request in ways that no list of credentials covers.
@@ -297,12 +298,13 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	text = oneLine(text)
 
 	// A credential with a space in it matches only now when the text has other white
-	// space there, such as a line break.
+	// space there, such as a line break. An invalid byte is now U+FFFD, which a
+	// credential can hold too.
 	var folded []string
 
 	for i := 0; i < len(replacements); i += 2 {
 		form := oneLine(replacements[i])
-		if form != "" && (form != replacements[i] || strings.Contains(form, " ")) {
+		if form != "" && (form != replacements[i] || strings.ContainsAny(form, " \uFFFD")) {
 			folded = append(folded, form, replacements[i+1])
 		}
 	}
