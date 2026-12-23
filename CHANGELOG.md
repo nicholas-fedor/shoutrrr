@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Chores
+
+- Update nicholas-fedor/go-proxy-pull-action action to v1.1.53 by @renovate[bot] in [#2622](https://github.com/nicholas-fedor/shoutrrr/pull/2622)
+
+## [0.28.0] - 2026-12-23
+
 ### Added
 
 - Add a Fluxer webhook service by @nicholas-fedor in [#2568](https://github.com/nicholas-fedor/shoutrrr/pull/2568)
@@ -3053,7 +3059,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Compare Releases
 
-- [unreleased](https://github.com/nicholas-fedor/shoutrrr/compare/v0.27.0...HEAD)
+- [unreleased](https://github.com/nicholas-fedor/shoutrrr/compare/v0.28.0...HEAD)
+- [0.28.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.27.0...v0.28.0)
 - [0.27.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.26.0...v0.27.0)
 - [0.26.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.25.1...v0.26.0)
 - [0.25.1](https://github.com/nicholas-fedor/shoutrrr/compare/v0.25.0...v0.25.1)
