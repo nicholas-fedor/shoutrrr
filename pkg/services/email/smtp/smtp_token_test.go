@@ -551,6 +551,8 @@ func TestSendLeavesOutRepeatedCredentials(t *testing.T) {
 
 	const helpLink = "https://login.example.com/error?code=70008"
 
+	basic := base64.StdEncoding.EncodeToString([]byte("client:secret"))
+
 	// tests lists each grant with the refresh token its last request sends.
 	tests := map[string]struct {
 		rawURL       string
@@ -568,7 +570,7 @@ func TestSendLeavesOutRepeatedCredentials(t *testing.T) {
 
 			endpoint := newFakeTokenEndpoint(append(tt.earlier, tokenResponse{
 				body: `{"error":"invalid_client","error_description":"No secret/` + tt.refreshToken +
-					` for https://oauth.example.com/token","error_uri":"` + helpLink + `"}`,
+					` or ` + basic + ` for https://oauth.example.com/token","error_uri":"` + helpLink + `"}`,
 				status: http.StatusBadRequest,
 			})...)
 			service := newRefreshingService(t, tt.rawURL, newFakeSMTP("AUTH XOAUTH2"), endpoint)
@@ -580,7 +582,7 @@ func TestSendLeavesOutRepeatedCredentials(t *testing.T) {
 			err := service.Send("Hello", nil)
 
 			require.ErrorContains(t, err, `oauth2: "invalid_client" "No [redacted]/`)
-			require.ErrorContains(t, err, ` for https://oauth.example.com" "`+helpLink+`"`)
+			require.ErrorContains(t, err, ` or [redacted] for https://oauth.example.com" "`+helpLink+`"`)
 
 			if tt.refreshToken != "" {
 				assert.NotContains(t, err.Error(), tt.refreshToken)

@@ -2,6 +2,7 @@ package redact
 
 import (
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"net/url"
 	"regexp"
@@ -149,7 +150,8 @@ func ReadError(err error) error {
 // replaced with [Placeholder], whether it is plain or encoded as form data. Other
 // text is kept, including any other URL.
 //
-// The request URL's own credentials are its path, password and query. The path is
+// The request URL's own credentials are its path, password and query. The password
+// is also matched as net/http sends it in the Authorization header. The path is
 // matched together with the host, whose letter case does not matter. Parts of the
 // query and a password that are shorter than 6 characters are kept, because other
 // text can hold them by chance. A version number is one example.
@@ -239,11 +241,12 @@ func addresses(text, host, path string) []string {
 //   - sent: the URL.
 //
 // Returns:
-//   - []string: the password, the whole query and each query value, except for those
-//     shorter than 6 characters.
+//   - []string: the password, the Basic credentials with it, the whole query and each
+//     query value, except for those shorter than 6 characters.
 func urlSecrets(sent *url.URL) []string {
 	password, _ := sent.User.Password()
-	parts := []string{password, sent.RawQuery}
+	basic := base64.StdEncoding.EncodeToString([]byte(sent.User.Username() + ":" + password))
+	parts := []string{password, basic, sent.RawQuery}
 
 	for _, values := range sent.Query() {
 		parts = append(parts, values...)

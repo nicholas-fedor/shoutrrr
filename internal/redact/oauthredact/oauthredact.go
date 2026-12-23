@@ -1,6 +1,7 @@
 package oauthredact
 
 import (
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -38,16 +39,23 @@ type refusedError struct {
 //   - err: the error that golang.org/x/oauth2 returned for the token request,
 //     which may be nil.
 //   - tokenURL: the URL the request was sent to.
-//   - secrets: the other credentials the request carried. Empty ones are ignored.
+//   - clientID: the OAuth2 client ID, which is no secret on its own.
+//   - clientSecret: the OAuth2 client secret, or empty for none.
+//   - grants: the other credentials the request carried, such as a refresh token.
+//     Empty ones are ignored.
 //
 // Returns:
 //   - error: the redacted error, or err when it is no refusal and there is nothing
 //     to redact.
-func TokenError(err error, tokenURL string, secrets ...string) error {
+func TokenError(err error, tokenURL, clientID, clientSecret string, grants ...string) error {
 	// A token error inside another error, such as one from a custom HTTP client,
 	// belongs to a different request.
 	switch tokenErr := err.(type) { //nolint:errorlint // The oauth2 package returns these errors unwrapped.
 	case *oauth2.RetrieveError:
+		// The oauth2 package sends the client's credentials in the body or in the
+		// Authorization header, which holds both of them form-encoded.
+		basic := base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(clientID) + ":" + url.QueryEscape(clientSecret)))
+		secrets := append([]string{clientSecret, basic}, grants...)
 		refused := readCode(tokenErr)
 
 		return &refusedError{err: refused, msg: refusal(refused, tokenURL, secrets)}

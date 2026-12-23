@@ -680,9 +680,12 @@ func TestTokenExchangeRefusesRedirects(t *testing.T) {
 
 // TestTokenExchangeLeavesOutRepeatedRequest verifies that the error leaves out the
 // client secret, the code and the PKCE verifier when the provider repeats the
-// request in its error description.
+// request in its error description. It also leaves out the client's credentials in the
+// form of an Authorization header.
 func TestTokenExchangeLeavesOutRepeatedRequest(t *testing.T) {
 	t.Parallel()
+
+	basic := base64.StdEncoding.EncodeToString([]byte("client-id:client-secret"))
 
 	var form url.Values
 
@@ -695,7 +698,7 @@ func TestTokenExchangeLeavesOutRepeatedRequest(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, `{"error":"invalid_request","error_description":"`+form.Encode()+` at http://`+r.Host+r.URL.Path+`"}`)
+		_, _ = io.WriteString(w, `{"error":"invalid_request","error_description":"`+form.Encode()+` or `+basic+` at http://`+r.Host+r.URL.Path+`"}`)
 	}))
 	t.Cleanup(server.Close)
 
@@ -707,7 +710,7 @@ func TestTokenExchangeLeavesOutRepeatedRequest(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrTokenExchangeFailed)
 	require.ErrorContains(t, err, "client_id=client-id")
-	require.ErrorContains(t, err, " at "+server.URL+`"`)
+	require.ErrorContains(t, err, " or [redacted] at "+server.URL+`"`)
 
 	for _, name := range []string{"client_secret", "code", "code_verifier"} {
 		require.NotEmpty(t, form.Get(name))

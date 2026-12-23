@@ -387,7 +387,7 @@ func requestToken(
 
 	token, err := source.Token()
 	if err != nil {
-		return nil, fail(FailGetAccessToken, oauthredact.TokenError(err, config.TokenURL, config.ClientSecret, refreshToken))
+		return nil, fail(FailGetAccessToken, oauthredact.TokenError(err, config.TokenURL, config.ClientID, config.ClientSecret, refreshToken))
 	}
 
 	return token, nil

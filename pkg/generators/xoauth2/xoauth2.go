@@ -364,7 +364,7 @@ func runOAuth2Flow(
 
 	token, err := flowConf.Exchange(exchangeCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		err = oauthredact.TokenError(err, flowConf.Endpoint.TokenURL, flowConf.ClientSecret, code, verifier)
+		err = oauthredact.TokenError(err, flowConf.Endpoint.TokenURL, flowConf.ClientID, flowConf.ClientSecret, code, verifier)
 
 		return nil, fmt.Errorf("%w: %w", ErrTokenExchangeFailed, err)
 	}

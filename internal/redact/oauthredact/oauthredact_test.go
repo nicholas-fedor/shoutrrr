@@ -2,12 +2,14 @@ package oauthredact
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +19,8 @@ import (
 
 // Values of the token requests in these tests.
 const (
+	// testClientID is the OAuth2 client ID, which errors may show.
+	testClientID = "client"
 	// testSecret is a credential that must never appear in an error.
 	testSecret = "SECRETrefresh"
 	// testTokenURL is a token URL whose path must never appear in an error.
@@ -38,7 +42,7 @@ func requestToken(t *testing.T, handler http.HandlerFunc) error {
 	t.Cleanup(server.Close)
 
 	conf := oauth2.Config{
-		ClientID:     "client",
+		ClientID:     testClientID,
 		ClientSecret: testSecret,
 		Endpoint:     oauth2.Endpoint{TokenURL: server.URL + "/" + testSecret, AuthStyle: oauth2.AuthStyleInParams},
 	}
@@ -119,7 +123,7 @@ func TestTokenErrorReply(t *testing.T) {
 				_, _ = io.WriteString(w, tt.body)
 			})
 
-			redacted := TokenError(err, testTokenURL, testSecret)
+			redacted := TokenError(err, testTokenURL, testClientID, testSecret)
 
 			require.EqualError(t, redacted, tt.want)
 
@@ -162,7 +166,7 @@ func TestTokenErrorMissedCode(t *testing.T) {
 			})
 			require.ErrorContains(t, err, "cannot fetch token", "the package must miss the code")
 
-			redacted := TokenError(err, testTokenURL, testSecret)
+			redacted := TokenError(err, testTokenURL, testClientID, testSecret)
 
 			require.EqualError(t, redacted, `oauth2: "invalid_grant" "Token has expired."`)
 
@@ -170,6 +174,76 @@ func TestTokenErrorMissedCode(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, "invalid_grant", found.ErrorCode)
 			assert.Equal(t, http.StatusBadRequest, found.Response.StatusCode)
+		})
+	}
+}
+
+// TestTokenErrorBasicCredentials verifies that the credentials of the Authorization
+// header stay out of a provider's own error, alone and in a link. The header holds the
+// client's credentials or those in the token URL.
+func TestTokenErrorBasicCredentials(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clientID     = "client/1"
+		clientSecret = "SECRET/client"
+	)
+
+	// tests lists where the client's credentials are sent, with the user information
+	// of the token URL and the credentials the header must hold.
+	tests := map[string]struct {
+		userInfo string
+		header   string
+		style    oauth2.AuthStyle
+	}{
+		"client": {
+			header: "client%2F1:SECRET%2Fclient",
+			style:  oauth2.AuthStyleInHeader,
+		},
+		"token URL": {
+			userInfo: "gateway:SECRETpassword@",
+			header:   "gateway:SECRETpassword",
+			style:    oauth2.AuthStyleInParams,
+		},
+		"token URL after the client": {
+			userInfo: "gateway:SECRETpassword@",
+			header:   "gateway:SECRETpassword",
+			style:    oauth2.AuthStyleAutoDetect,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var sent string
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent = strings.TrimPrefix(r.Header.Get("Authorization"), "Basic ")
+
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":"invalid_client","error_description":"Unknown `+sent+
+					`","error_uri":"https://help.example.com/?auth=`+url.QueryEscape(sent)+`"}`)
+			}))
+			t.Cleanup(server.Close)
+
+			tokenURL := strings.Replace(server.URL, "://", "://"+tt.userInfo, 1) + "/token"
+			conf := oauth2.Config{
+				ClientID:     clientID,
+				ClientSecret: clientSecret,
+				Endpoint:     oauth2.Endpoint{TokenURL: tokenURL, AuthStyle: tt.style},
+			}
+			ctx := context.WithValue(t.Context(), oauth2.HTTPClient, server.Client())
+
+			_, err := conf.TokenSource(ctx, &oauth2.Token{RefreshToken: testSecret}).Token()
+
+			header, decodeErr := base64.StdEncoding.DecodeString(sent)
+			require.NoError(t, decodeErr)
+			require.Equal(t, tt.header, string(header))
+
+			require.EqualError(t, TokenError(err, tokenURL, clientID, clientSecret, testSecret),
+				`oauth2: "invalid_client" "Unknown [redacted]" "https://help.example.com"`)
 		})
 	}
 }
@@ -182,7 +256,7 @@ func TestTokenErrorReasonPhrase(t *testing.T) {
 	err := TokenError(&oauth2.RetrieveError{
 		Response: &http.Response{Status: "403 " + testSecret, StatusCode: http.StatusForbidden},
 		Body:     []byte(testSecret),
-	}, testTokenURL, testSecret)
+	}, testTokenURL, testClientID, testSecret)
 
 	require.EqualError(t, err, "oauth2: cannot fetch token: 403 Forbidden")
 	require.NoError(t, errors.Unwrap(err))
@@ -231,7 +305,7 @@ func TestTokenErrorUnreadableReply(t *testing.T) {
 
 				_, _ = io.WriteString(conn, tt.reply)
 				_ = conn.Close()
-			}), testTokenURL, testSecret)
+			}), testTokenURL, testClientID, testSecret)
 
 			require.ErrorContains(t, err, tt.want)
 			assert.NotContains(t, err.Error(), testSecret)
@@ -245,15 +319,15 @@ func TestTokenErrorUnreadableReply(t *testing.T) {
 func TestTokenErrorRequestError(t *testing.T) {
 	t.Parallel()
 
-	timeout := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: context.DeadlineExceeded}, testTokenURL)
+	timeout := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: context.DeadlineExceeded}, testTokenURL, testClientID, testSecret)
 	require.EqualError(t, timeout, `Post "https://login.example.com": context deadline exceeded`)
 	require.ErrorIs(t, timeout, context.DeadlineExceeded)
 
-	read := TokenError(fmt.Errorf("reading %s failed: %w", testTokenURL, io.ErrUnexpectedEOF), testTokenURL)
+	read := TokenError(fmt.Errorf("reading %s failed: %w", testTokenURL, io.ErrUnexpectedEOF), testTokenURL, testClientID, testSecret)
 	require.EqualError(t, read, "reading https://login.example.com failed: unexpected EOF")
 	require.ErrorIs(t, read, io.ErrUnexpectedEOF)
 
-	nested := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: &oauth2.RetrieveError{ErrorCode: "invalid_client"}}, testTokenURL)
+	nested := TokenError(&url.Error{Op: "Post", URL: testTokenURL, Err: &oauth2.RetrieveError{ErrorCode: "invalid_client"}}, testTokenURL, testClientID, testSecret)
 	require.EqualError(t, nested, `Post "https://login.example.com": oauth2: "invalid_client"`)
 }
 
@@ -264,6 +338,6 @@ func TestTokenErrorNothing(t *testing.T) {
 
 	plain := errors.New("oauth2: server response missing access_token")
 
-	assert.Same(t, plain, TokenError(plain, testTokenURL))
-	require.NoError(t, TokenError(nil, testTokenURL))
+	assert.Same(t, plain, TokenError(plain, testTokenURL, testClientID, testSecret))
+	require.NoError(t, TokenError(nil, testTokenURL, testClientID, testSecret))
 }

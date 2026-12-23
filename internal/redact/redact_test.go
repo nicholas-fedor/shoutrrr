@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -623,6 +624,11 @@ func TestSecretsRequestURL(t *testing.T) {
 			requestURL: "https://user:SECRETpassword@login.example.com/",
 			text:       "unknown user:SECRETpassword",
 			want:       "unknown user:[redacted]",
+		},
+		"password in an Authorization header": {
+			requestURL: "https://user:SECRETpassword@login.example.com/",
+			text:       "unknown Basic " + base64.StdEncoding.EncodeToString([]byte("user:SECRETpassword")),
+			want:       "unknown Basic [redacted]",
 		},
 	}
 
