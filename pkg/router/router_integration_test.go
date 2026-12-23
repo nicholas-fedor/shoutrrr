@@ -419,6 +419,15 @@ var subpathFields = map[string][]string{
 // message.
 var replyNeeded = []string{"healthchecks", "join", "lark", "matrix", "signalgrid", "wecom"}
 
+// wholeReplyNeeded lists the schemes whose send fails when its success reply is
+// larger than [httpbody.MaxSize]. Matrix fails on the reply to its join, before
+// it sends the message. An oversized reply to the message itself counts as sent.
+// Slack's webhook accepts only the text "ok", and the others learn only from the
+// decoded reply whether the provider took the message. Healthchecks and
+// Signalgrid are not here, because they find the outcome at the start of the
+// reply.
+var wholeReplyNeeded = []string{"join", "lark", "matrix", "slack", "wecom"}
+
 // invalidHosts are hosts that no service URL can hold, which the
 // checked_config check gives a config's Host field in turn.
 //
@@ -1236,7 +1245,10 @@ func TestIntegrationResponsesReadToEnd(t *testing.T) {
 // oversized body. Every response carries the fixture's body followed by spaces
 // up to [oversizedBodySize]. The check runs with the fixture's status and with
 // an error status, because some services read the body only on an error. A
-// send that gets the error status must still fail.
+// send that gets the error status must still fail. One that gets the success
+// status must succeed, because the provider has accepted the message. The
+// services that cannot tell that without the whole reply must fail, and so must
+// Matrix, whose first reply answers its join and not the message.
 func TestIntegrationResponseBodyLimit(t *testing.T) {
 	t.Parallel()
 
@@ -1301,8 +1313,13 @@ func TestIntegrationResponseBodyLimit(t *testing.T) {
 				})
 
 				// A capped read must not turn a failed request into a success.
-				if status >= http.StatusBadRequest {
+				switch {
+				case status >= http.StatusBadRequest:
 					require.Error(t, sendErr, "the send succeeded despite status %d", status)
+				case slices.Contains(wholeReplyNeeded, fx.scheme):
+					require.Error(t, sendErr, "the send succeeded without a reply it can use")
+				default:
+					require.NoError(t, sendErr, "the send failed because of its oversized reply")
 				}
 
 				mu.Lock()

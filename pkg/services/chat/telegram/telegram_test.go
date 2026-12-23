@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	typesmocks "github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
@@ -292,6 +293,17 @@ func TestSendReportsFailures(t *testing.T) {
 			wantCode:        403,
 			wantDescription: "Forbidden: bot was blocked by the user",
 		},
+		{
+			name:            "Telegram error in an oversized reply",
+			transport:       respondWith(http.StatusOK, `{"ok":false,"error_code":403,"description":"Forbidden"}`+strings.Repeat(" ", httpbody.MaxSize)),
+			wantCode:        403,
+			wantDescription: "Forbidden",
+		},
+		{
+			name:      "failure without a description in an oversized reply",
+			transport: respondWith(http.StatusOK, `{"ok":false}`+strings.Repeat(" ", httpbody.MaxSize)),
+			wantErr:   httpbody.ErrTooLarge,
+		},
 	}
 
 	for _, tt := range tests {
@@ -328,7 +340,7 @@ func TestSendReportsFailures(t *testing.T) {
 // TestSendCutOffReply verifies how a send treats a reply whose body breaks off.
 // A success status counts as sent, because Telegram reports every failure with an
 // error status. An error status and a page that is not JSON fail.
-// An error that the reply names before the break fails too.
+// A reply that reports a failure before the break fails too.
 func TestSendCutOffReply(t *testing.T) {
 	t.Parallel()
 
@@ -341,6 +353,7 @@ func TestSendCutOffReply(t *testing.T) {
 	}{
 		{name: "success before any byte", statusCode: http.StatusOK, body: ""},
 		{name: "success inside the reply", statusCode: http.StatusOK, body: `{"ok":true,"result":{"message_id":`},
+		{name: "failure inside the reply", statusCode: http.StatusOK, body: `{"ok":false,`, wantErr: true},
 		{name: "error code inside the reply", statusCode: http.StatusOK, body: `{"ok":false,"error_code":403,`, wantErr: true},
 		{name: "description inside the reply", statusCode: http.StatusOK, body: `{"ok":false,"description":"Forbidden",`, wantErr: true},
 		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},

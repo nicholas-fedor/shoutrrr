@@ -80,9 +80,9 @@ func TestSendRequest(t *testing.T) {
 // The server's error comes back labeled as a client or server error by status
 // when the body of an error status has one. Any other status outside 200 to
 // 299, a redirect included, gives [jsonclient.ErrUnexpectedStatus], and a
-// success body that is not JSON gives the decoding error. A body over
-// [httpbody.MaxSize] still yields the server's error, and fails a success
-// status as too large. Every error wraps [ErrSendFailed].
+// success body that is not JSON gives the decoding error. An error body over
+// [httpbody.MaxSize] still yields the server's error. Every error wraps
+// [ErrSendFailed].
 func TestSendRequestErrorResponses(t *testing.T) {
 	t.Parallel()
 
@@ -145,17 +145,22 @@ func TestSendRequestErrorResponses(t *testing.T) {
 			wantError: "jsontext: invalid character 'O' at start of value",
 		},
 		{
+			name:      "oversized success body not JSON",
+			response:  cannedResponse{statusCode: http.StatusOK, body: "<html>" + strings.Repeat(" ", httpbody.MaxSize)},
+			wantError: "jsontext: invalid character '<' at start of value",
+		},
+		{
+			name:      "oversized success body of whitespace",
+			response:  cannedResponse{statusCode: http.StatusOK, body: strings.Repeat(" ", httpbody.MaxSize+1) + "<html>"},
+			wantError: "jsontext: read error: response body is too large: more than 1048576 bytes",
+		},
+		{
 			name: "oversized server error response",
 			response: cannedResponse{
 				statusCode: http.StatusInternalServerError,
 				body:       `{"error":"Internal Server Error","errorCode":500,"errorDescription":"database is locked"}` + strings.Repeat(" ", httpbody.MaxSize),
 			},
 			wantError: "server error (500): server responded with Internal Server Error (500): database is locked",
-		},
-		{
-			name:     "oversized success body",
-			response: cannedResponse{statusCode: http.StatusOK, body: sentBody + strings.Repeat(" ", httpbody.MaxSize)},
-			wantErr:  httpbody.ErrTooLarge,
 		},
 	}
 
@@ -179,6 +184,20 @@ func TestSendRequestErrorResponses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSendRequestOversizedReply verifies that a send counts as sent when
+// Gotify's copy of the message makes its reply larger than [httpbody.MaxSize].
+func TestSendRequestOversizedReply(t *testing.T) {
+	t.Parallel()
+
+	service := newTestService(t, testServiceURL)
+	client, _ := newRecordingClient(t, cannedResponse{
+		statusCode: http.StatusOK,
+		body:       `{"id":1,"message":"` + strings.Repeat("a", httpbody.MaxSize) + `"}`,
+	})
+
+	require.NoError(t, service.sendRequest(t.Context(), client, service.Config, testRequest))
 }
 
 // TestSendRequestCutOffReply verifies how sendRequest treats a reply whose body breaks off.

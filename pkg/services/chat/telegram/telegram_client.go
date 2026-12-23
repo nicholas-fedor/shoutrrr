@@ -135,7 +135,7 @@ func call[T any](ctx context.Context, client *apiClient, method, url string, req
 		return err
 	}
 
-	if err := jsonclient.Do(client.httpClient, req, reply); err != nil || !reply.OK {
+	if err := jsonclient.Do(client.httpClient, req, reply); err != nil || reply.OK == nil || !*reply.OK {
 		return responseErr(err, reply.ErrorCode, reply.Description)
 	}
 

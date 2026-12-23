@@ -178,8 +178,8 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 
 // sendAPI sends a notification to the ntfy API. A topic behind a base path is
 // published as JSON to the base path, with the topic in the body. A success
-// reply that breaks off counts as sent, because ntfy reports every failure with
-// an error status.
+// reply that breaks off or is oversized counts as sent, because ntfy reports
+// every failure with an error status.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.

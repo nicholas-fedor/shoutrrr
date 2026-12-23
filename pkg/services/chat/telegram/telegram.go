@@ -188,11 +188,13 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 
 			err := call(ctx, &client, http.MethodPost, endpoint, &payload, &reply)
 
-			// A success reply that breaks off before it names an error counts
-			// as sent, because the Bot API reports every failure with an error
-			// status.
+			// A success reply that breaks off or reaches the read limit before
+			// it reports a failure counts as sent, because the Bot API reports
+			// every failure with an error status.
 			_, named := errors.AsType[*responseError](err)
-			if err != nil && (named || !errors.Is(err, httpbody.ErrReadFailed)) {
+			refused := named || (reply.OK != nil && !*reply.OK)
+
+			if err != nil && (refused || !errors.Is(err, httpbody.ErrReadFailed)) {
 				return fmt.Errorf("sending to chat %q: sending message: %w", target.chat, err)
 			}
 

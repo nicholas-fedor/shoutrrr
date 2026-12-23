@@ -150,8 +150,8 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 }
 
 // sendAPI sends a notification using the Slack API. A reply that breaks
-// off counts as sent only once it has said that the request succeeded, because
-// Slack also reports failures with a 200 status.
+// off or is oversized counts as sent only once it has said that the request
+// succeeded, because Slack also reports failures with a 200 status.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
