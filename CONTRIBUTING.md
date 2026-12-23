@@ -426,8 +426,9 @@ Every service follows the same rules, so services behave alike for users and for
 - The `cut_off_reply` contract check answers every request of an HTTP service with a success status and a body that cannot be read.
   A service passes when the send succeeds.
   A service on the check's list of those that need the reply passes only when the send fails.
-- The `cut_off_error_reply` contract check does the same with a 400.
-  A service passes only when the send fails with an error that names the status.
+- The `cut_off_error_reply` contract check does the same with a 400, a 429 and a 500.
+  A service passes only when each send fails with an error that names the status.
+  A service that retries must name it once its attempts run out.
 - The `request_body_replayable` contract check reads the body of every request an HTTP service sends.
   Each body must declare its length, and its `GetBody` must give the same bytes again.
 - The `explicit_defaults` contract check sets each config key to its default in the URL, or to an empty value when it has none.
