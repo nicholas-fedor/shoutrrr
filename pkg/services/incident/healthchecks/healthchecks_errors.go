@@ -44,6 +44,11 @@ var (
 	// but did not record, such as one to a check UUID it does not know.
 	ErrPingIgnored = errors.New("healthchecks ignored the ping")
 
+	// ErrPingUnconfirmed indicates a success reply that does not say what
+	// became of the ping, such as the sign-in page of a proxy in front of the
+	// server.
+	ErrPingUnconfirmed = errors.New("server reply does not confirm the ping")
+
 	// ErrUnexpectedStatus indicates a reply from Healthchecks with a status
 	// other than success.
 	ErrUnexpectedStatus = hcping.ErrUnexpectedStatus

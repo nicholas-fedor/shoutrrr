@@ -47,17 +47,6 @@ type reply struct {
 	body string
 	// statusCode is the reply's status code.
 	statusCode int
-	// chunked leaves the body's length out of the reply, as a reply sent in
-	// chunks does.
-	chunked bool
-}
-
-// readRecorder records whether a reply body was read.
-type readRecorder struct {
-	// reader is the reader the bytes come from.
-	reader io.Reader
-	// read is whether a read was made.
-	read bool
 }
 
 // plainUTF8 is the content type of the replies Healthchecks gives.
@@ -72,37 +61,18 @@ var errTransport = errors.New("transport failure")
 // errBodyRead is the error a failing reply body returns.
 var errBodyRead = errors.New("reply body failed")
 
-// Read reads from the wrapped reader and records the read.
-//
-// Parameters:
-//   - buffer: the buffer to read into.
-//
-// Returns:
-//   - int: the number of bytes read.
-//   - error: the wrapped reader's error.
-func (r *readRecorder) Read(buffer []byte) (int, error) {
-	r.read = true
-
-	return r.reader.Read(buffer)
-}
-
 // response builds the HTTP response of a reply.
 //
 // Returns:
 //   - *http.Response: the response, with the status line of the status code,
 //     such as "404 Not Found".
 func (r reply) response() *http.Response {
-	length := int64(len(r.body))
-	if r.chunked {
-		length = -1
-	}
-
 	return &http.Response{
 		Status:        strconv.Itoa(r.statusCode) + " " + http.StatusText(r.statusCode),
 		StatusCode:    r.statusCode,
 		Header:        http.Header{"Content-Type": {r.contentType}},
 		Body:          io.NopCloser(strings.NewReader(r.body)),
-		ContentLength: length,
+		ContentLength: int64(len(r.body)),
 	}
 }
 
@@ -334,7 +304,7 @@ func TestSendWithoutInitialize(t *testing.T) {
 }
 
 // TestSendReplies verifies how a send reads Healthchecks' reply. A success
-// status is a sent ping, unless the reply says Healthchecks ignored it. Any
+// status is a sent ping only when the reply says Healthchecks recorded it. Any
 // other status fails, quoting the reply when it gives a reason.
 func TestSendReplies(t *testing.T) {
 	t.Parallel()
@@ -348,19 +318,22 @@ func TestSendReplies(t *testing.T) {
 		answer  reply
 	}{
 		{name: "ok", answer: okReply},
-		{name: "ok in a reply sent in chunks", answer: reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OK", chunked: true}},
 		{name: "created", answer: reply{statusCode: http.StatusCreated, contentType: plainUTF8, body: "Created"}},
-		{name: "no content", answer: reply{statusCode: http.StatusNoContent}},
-		{name: "ok that is no text", answer: reply{statusCode: http.StatusOK, contentType: "application/json", body: "OK (not found)"}},
+		{
+			name:    "text of another server",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "Please sign in\n"},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping: Please sign in",
+		},
+		{
+			name:    "text that repeats the ping URL",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "Sign in to open /" + testUUID},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping",
+		},
 		{
 			name:    "unknown check UUID on Healthchecks.io",
 			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OK (not found)"},
-			wantIs:  ErrPingIgnored,
-			wantErr: "healthchecks ignored the ping: not found",
-		},
-		{
-			name:    "unknown check UUID in a reply sent in chunks",
-			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OK (not found)", chunked: true},
 			wantIs:  ErrPingIgnored,
 			wantErr: "healthchecks ignored the ping: not found",
 		},
@@ -401,59 +374,28 @@ func TestSendReplies(t *testing.T) {
 }
 
 // TestSendUnreadableReply verifies what a send returns when the reply's body
-// cannot be read. A success reply that could report an ignored ping fails the
-// send with the read error, since it cannot say whether Healthchecks recorded
-// the ping. A success reply too short to report one is not read. An error
-// status decides the outcome by itself.
+// cannot be read. A success reply fails the send with the read error, since it
+// cannot say whether Healthchecks recorded the ping. An error status decides
+// the outcome by itself.
 func TestSendUnreadableReply(t *testing.T) {
 	t.Parallel()
 
-	// tests lists replies whose body fails with the error of each send.
+	// tests lists the statuses of replies with the error their bodies fail with.
 	tests := []struct {
-		name       string
 		readErr    error
-		wantErr    error
-		answer     reply
-		wantStatus bool
+		name       string
+		statusCode int
 	}{
-		{
-			name:    "success of unknown length",
-			answer:  reply{statusCode: http.StatusOK, chunked: true},
-			readErr: errBodyRead, wantErr: errBodyRead,
-		},
-		{
-			name:    "success with the length of an ignored ping",
-			answer:  reply{statusCode: http.StatusOK, body: "OK (not found)"},
-			readErr: io.ErrUnexpectedEOF, wantErr: io.ErrUnexpectedEOF,
-		},
-		{
-			name:    "success whose read the context ended",
-			answer:  reply{statusCode: http.StatusOK, body: "OK (not found)"},
-			readErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded,
-		},
-		{
-			name:    "created",
-			answer:  reply{statusCode: http.StatusCreated, body: "Created"},
-			readErr: errBodyRead, wantErr: errBodyRead,
-		},
-		{
-			name:    "success with the length of an accepted ping",
-			answer:  reply{statusCode: http.StatusOK, body: "OK"},
-			readErr: errBodyRead, wantErr: nil,
-		},
-		{
-			name:    "not found",
-			answer:  reply{statusCode: http.StatusNotFound, chunked: true},
-			readErr: errBodyRead, wantStatus: true,
-		},
+		{name: "success", statusCode: http.StatusOK, readErr: errBodyRead},
+		{name: "success whose read the context ended", statusCode: http.StatusOK, readErr: context.DeadlineExceeded},
+		{name: "not found", statusCode: http.StatusNotFound, readErr: errBodyRead},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tt.answer.contentType = plainUTF8
-			response := tt.answer.response()
+			response := reply{statusCode: tt.statusCode, contentType: plainUTF8, body: ""}.response()
 			response.Body = io.NopCloser(iotest.ErrReader(tt.readErr))
 
 			client := mocks.NewMockHTTPClient(t)
@@ -464,17 +406,17 @@ func TestSendUnreadableReply(t *testing.T) {
 
 			err := service.Send("Message", nil)
 
-			switch {
-			case tt.wantStatus:
+			if tt.statusCode != http.StatusOK {
 				require.ErrorIs(t, err, ErrUnexpectedStatus)
 				require.NotErrorIs(t, err, tt.readErr)
-			case tt.wantErr != nil:
-				require.ErrorIs(t, err, tt.wantErr)
-				require.NotErrorIs(t, err, ErrPingIgnored)
-				require.NotErrorIs(t, err, ErrUnexpectedStatus)
-			default:
-				require.NoError(t, err)
+
+				return
 			}
+
+			require.ErrorIs(t, err, tt.readErr)
+			require.NotErrorIs(t, err, ErrPingIgnored)
+			require.NotErrorIs(t, err, ErrPingUnconfirmed)
+			require.NotErrorIs(t, err, ErrUnexpectedStatus)
 		})
 	}
 }
@@ -725,51 +667,85 @@ func TestSetHTTPClient(t *testing.T) {
 	})
 }
 
-// TestCheckRecorded verifies which success replies report a ping that
-// Healthchecks did not record. A reply too short to report one is not read.
+// TestCheckRecorded verifies which success replies confirm that Healthchecks
+// recorded the ping. Only the text decides, whatever type the reply declares.
 func TestCheckRecorded(t *testing.T) {
 	t.Parallel()
 
-	// tests lists replies with the error each one gives, or none, and whether
-	// the reply's body is read.
+	// tests lists replies with the error each one gives. A recorded ping gives
+	// none.
 	tests := []struct {
-		name     string
-		answer   reply
-		wantErr  string
-		wantRead bool
+		wantIs  error
+		name    string
+		wantErr string
+		answer  reply
 	}{
-		{name: "not found", answer: reply{body: "OK (not found)"}, wantErr: "healthchecks ignored the ping: not found", wantRead: true},
-		{name: "rate limited", answer: reply{body: "OK (rate limited)\n"}, wantErr: "healthchecks ignored the ping: rate limited", wantRead: true},
-		{name: "ok", answer: reply{body: "OK"}},
-		{name: "ok of unknown length", answer: reply{body: "OK", chunked: true}, wantRead: true},
-		{name: "empty", answer: reply{body: ""}},
-		{name: "three bytes", answer: reply{body: "OK "}},
-		{name: "the prefix alone", answer: reply{body: "OK ("}, wantRead: true},
-		{name: "created", answer: reply{body: "Created"}, wantRead: true},
-		{name: "open parenthesis", answer: reply{body: "OK (not found"}, wantRead: true},
-		{name: "lower case", answer: reply{body: "ok (not found)"}, wantRead: true},
+		{name: "ok", answer: okReply},
+		{name: "ok without a content type", answer: reply{statusCode: http.StatusOK, contentType: "", body: "OK"}},
+		{name: "created", answer: reply{statusCode: http.StatusCreated, contentType: plainUTF8, body: "Created"}},
+		{
+			name:    "ignored ping",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OK (rate limited)"},
+			wantIs:  ErrPingIgnored,
+			wantErr: "healthchecks ignored the ping: rate limited",
+		},
+		{
+			name:    "ignored ping with the key in the reason",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OK (no check " + testUUID + ")"},
+			wantIs:  ErrPingIgnored,
+			wantErr: "healthchecks ignored the ping",
+		},
+		{
+			name:    "ignored ping without a content type",
+			answer:  reply{statusCode: http.StatusOK, contentType: "", body: "OK (not found)"},
+			wantIs:  ErrPingIgnored,
+			wantErr: "healthchecks ignored the ping",
+		},
+		{
+			name:    "empty",
+			answer:  reply{statusCode: http.StatusNoContent, contentType: "", body: ""},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping",
+		},
+		{
+			name:    "open parenthesis",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OK (not found"},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping: OK (not found",
+		},
+		{
+			name:    "lower case",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "ok"},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping: ok",
+		},
+		{
+			name:    "text that starts with ok",
+			answer:  reply{statusCode: http.StatusOK, contentType: plainUTF8, body: "OKAY"},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping: OKAY",
+		},
+		{
+			name:    "JSON object as short as ok",
+			answer:  reply{statusCode: http.StatusOK, contentType: "application/json", body: "{}"},
+			wantIs:  ErrPingUnconfirmed,
+			wantErr: "server reply does not confirm the ping",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tt.answer.statusCode, tt.answer.contentType = http.StatusOK, plainUTF8
-			response := tt.answer.response()
-			body := &readRecorder{reader: response.Body, read: false}
-			response.Body = io.NopCloser(body)
+			err := checkRecorded(tt.answer.response(), testUUID)
 
-			err := checkRecorded(response)
-
-			assert.Equal(t, tt.wantRead, body.read)
-
-			if tt.wantErr == "" {
+			if tt.wantIs == nil {
 				require.NoError(t, err)
 
 				return
 			}
 
-			require.ErrorIs(t, err, ErrPingIgnored)
+			require.ErrorIs(t, err, tt.wantIs)
 			assert.EqualError(t, err, tt.wantErr)
 		})
 	}

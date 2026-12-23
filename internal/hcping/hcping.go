@@ -98,7 +98,7 @@ const (
 	charsetUTF8 = "; charset=utf-8"
 	// contentType is the type of a ping's body, which the server keeps as text.
 	contentType = plainText + charsetUTF8
-	// maxReplyLength is the longest reply, in bytes, whose text is a reason.
+	// maxReplyLength is the longest reply, in bytes, whose text is read.
 	maxReplyLength = 100
 )
 
@@ -231,25 +231,29 @@ func (p *Ping) URL(endpoint ...string) (string, error) {
 //
 // Parameters:
 //   - res: the reply. The start of its body is read when its status is not a
-//     success.
+//     success and its type is one [Reason] takes text from.
+//   - key: the check's UUID or the ping key, which the error never quotes.
 //
 // Returns:
 //   - error: nil for a success status. Any other status gives an error
 //     wrapping [ErrUnexpectedStatus], which names the status and the reason
-//     [ReadReason] finds in the reply.
-func CheckStatus(res *http.Response) error {
+//     [Reason] finds in the reply.
+func CheckStatus(res *http.Response, key string) error {
 	if res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices {
 		return nil
 	}
 
 	// The status decides the outcome here. A reply that cannot be read changes
-	// only what the error can quote.
-	reason, err := ReadReason(res.Header, res.Body)
-	if err != nil || reason == "" {
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+	// only what the error can quote. A reply without text to quote stays unread,
+	// because a server that stalls inside it would hold up the error.
+	if textTypeOf(res.Header) != "" {
+		reply, err := ReadReply(res.Body)
+		if reason := Reason(res.Header, reply, key); err == nil && reason != "" {
+			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
+		}
 	}
 
-	return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
+	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
 }
 
 // LevelState returns the state that a message's level gives a ping whose
@@ -306,31 +310,20 @@ func NewRequest(ctx context.Context, target, log string) (*http.Request, error) 
 	return req, nil
 }
 
-// ReadReason reads a server's reply to a ping and returns the text that names
-// the ping's outcome, such as "OK" or "not found".
-//
-// A server answers a ping with a few words of text. Any other reply, such as
-// an HTML error page, gives no reason.
+// ReadReply reads the text of a server's reply to a ping. A server answers a
+// ping with a few words, such as "OK" or "not found".
 //
 // Parameters:
-//   - header: the reply's header.
 //   - body: the reply's body, of which at most 101 bytes are read.
 //
 // Returns:
-//   - string: the reason, without the whitespace around it. It is empty when
-//     the reply is not one line of printable text of at most 100 bytes. It is
-//     also empty for a reply of a type other than text/plain and text/html. A
-//     text/html reply that holds a tag gives none either.
+//   - []byte: the text, without the whitespace around it. It is empty for a
+//     reply longer than 100 bytes.
 //   - error: the error of a read that failed before the reply ended, such as
 //     the error of a context that ended or io.ErrUnexpectedEOF for a
-//     connection that closed early. The reason is then empty, since the text
-//     read so far may be part of another.
-func ReadReason(header http.Header, body io.Reader) (string, error) {
-	mediaType := mediaTypeOf(header.Get("Content-Type"))
-	if mediaType != plainText && mediaType != htmlText {
-		return "", nil
-	}
-
+//     connection that closed early. The text is then empty, since the part
+//     read so far may belong to another reply.
+func ReadReply(body io.Reader) ([]byte, error) {
 	// One byte past the limit tells a longer reply from one at the limit.
 	var buffer [maxReplyLength + 1]byte
 
@@ -347,32 +340,56 @@ func ReadReason(header http.Header, body io.Reader) (string, error) {
 		}
 
 		if err != nil {
-			return "", fmt.Errorf("reading reply: %w", err)
+			return nil, fmt.Errorf("reading reply: %w", err)
 		}
 	}
 
 	if read == len(buffer) {
-		return "", nil
+		return nil, nil
 	}
 
-	reply := bytes.TrimSpace(buffer[:read])
+	return bytes.TrimSpace(buffer[:read]), nil
+}
+
+// Reason returns the text of a reply for an error to quote. A reply that does
+// not read as a server's few words, such as an HTML error page, gives none.
+//
+// Parameters:
+//   - header: the reply's header.
+//   - reply: the reply's text, as [ReadReply] returns it.
+//   - key: the check's UUID or the ping key, in any case.
+//
+// Returns:
+//   - string: the text. It is empty when the text is not one line of printable
+//     characters. It is also empty for a reply of a type other than text/plain
+//     and text/html. A text/html reply that holds a tag gives none either. Nor
+//     does a reply that holds the key.
+func Reason(header http.Header, reply []byte, key string) string {
+	mediaType := textTypeOf(header)
+	if mediaType == "" {
+		return ""
+	}
+
 	if !utf8.Valid(reply) {
-		return "", nil
+		return ""
 	}
 
-	reason := string(reply)
-
-	if strings.ContainsFunc(reason, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return "", nil
+	if bytes.ContainsFunc(reply, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return ""
 	}
 
 	// Text that is sent as HTML and holds the start or the end of a tag is
 	// markup.
-	if mediaType == htmlText && strings.ContainsAny(reason, "<>") {
-		return "", nil
+	if mediaType == htmlText && bytes.ContainsAny(reply, "<>") {
+		return ""
 	}
 
-	return reason, nil
+	// A proxy can repeat the ping URL in its reply. The key in it is a secret.
+	if bytes.Contains(bytes.ToLower(reply), []byte(strings.ToLower(key))) {
+		return ""
+	}
+
+	return string(reply)
 }
 
 // SplitPath reads the check out of the path of a ping URL, as [Ping.URL]
@@ -534,16 +551,17 @@ func isUUID(text string) bool {
 	return invalid == 0
 }
 
-// mediaTypeOf returns the media type of a content type, without its
-// parameters.
+// textTypeOf returns the media type of a reply whose text can name an outcome.
 //
 // Parameters:
-//   - contentType: the value of a Content-Type header.
+//   - header: the reply's header.
 //
 // Returns:
-//   - string: the media type in lower case, such as "text/plain". It is empty
-//     for a content type that cannot be parsed.
-func mediaTypeOf(contentType string) string {
+//   - string: text/plain or text/html. It is empty for a reply of another type
+//     or of one that cannot be parsed.
+func textTypeOf(header http.Header) string {
+	contentType := header.Get("Content-Type")
+
 	// The servers send these two, which need no parsing.
 	switch contentType {
 	case plainText + charsetUTF8:
@@ -554,7 +572,7 @@ func mediaTypeOf(contentType string) string {
 	}
 
 	mediaType, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
+	if err != nil || (mediaType != plainText && mediaType != htmlText) {
 		return ""
 	}
 

@@ -1,11 +1,11 @@
 package healthchecks
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/hcping"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
@@ -35,14 +35,20 @@ type Service struct {
 	warnings logging.Once
 }
 
-// Settings for a send.
+// stateKey is the config key that holds the ping's state.
+const stateKey = "state"
+
+// Texts of the replies Healthchecks gives with a success status.
 const (
-	// stateKey is the config key that holds the ping's state.
-	stateKey = "state"
-	// ignoredPrefix starts the reply to a ping that Healthchecks.io answers
-	// with success but does not record. The reason follows in parentheses,
-	// as in "OK (not found)".
+	// recordedReply answers a ping that Healthchecks recorded.
+	recordedReply = "OK"
+	// createdReply answers a recorded ping that created its check.
+	createdReply = "Created"
+	// ignoredPrefix starts the reply to a ping that Healthchecks.io did not
+	// record. The reason follows in parentheses, as in "OK (not found)".
 	ignoredPrefix = "OK ("
+	// ignoredSuffix ends that reply.
+	ignoredSuffix = ")"
 )
 
 // Compile-time checks that Service implements the interfaces the router relies on.
@@ -118,9 +124,10 @@ func (s *Service) Send(message string, params *types.Params) error {
 //     from the params or the config's checks. A status other than success
 //     gives an error wrapping [ErrUnexpectedStatus]. A ping that Healthchecks
 //     answers with success but does not record gives one wrapping
-//     [ErrPingIgnored]. A success reply that could report such a ping and
-//     ends before it can be read gives the read error. An error matches ctx's
-//     error when ctx ends the request or the read of the reply.
+//     [ErrPingIgnored]. A success reply that says neither gives one wrapping
+//     [ErrPingUnconfirmed]. One that ends before it can be read gives the read
+//     error. An error matches ctx's error when ctx ends the request or the
+//     read of the reply.
 func (s *Service) SendContext(ctx context.Context, message string, params *types.Params) error {
 	if s.Config == nil {
 		return types.ErrServiceNotInitialized
@@ -150,7 +157,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		s.warnings.Plaintext(ctx, s)
 	}
 
-	return s.ping(ctx, s.sendClient(ctx, &config), target, msgtext.Titled(config.Title, message))
+	return s.ping(ctx, &config, target, msgtext.Titled(config.Title, message))
 }
 
 // SetHTTPClient sets a custom HTTP client for the service. A nil client,
@@ -166,7 +173,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
-//   - client: the client to send through.
+//   - config: the config for this send.
 //   - target: the ping URL.
 //   - body: the text Healthchecks keeps as the ping's log, or empty for none.
 //
@@ -174,13 +181,13 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - error: the request error, the error of [hcping.CheckStatus] for a
 //     status other than success, or the error of the check that Healthchecks
 //     recorded the ping.
-func (s *Service) ping(ctx context.Context, client types.HTTPClient, target, body string) error {
+func (s *Service) ping(ctx context.Context, config *Config, target, body string) error {
 	req, err := hcping.NewRequest(ctx, target, body)
 	if err != nil {
 		return err
 	}
 
-	res, err := client.Do(req)
+	res, err := s.sendClient(ctx, config).Do(req)
 	if err != nil {
 		return fmt.Errorf("sending ping: %w", redact.URLError(err))
 	}
@@ -189,11 +196,13 @@ func (s *Service) ping(ctx context.Context, client types.HTTPClient, target, bod
 
 	defer func() { _ = res.Body.Close() }()
 
-	if err := hcping.CheckStatus(res); err != nil {
+	_, key, _ := hcping.SplitPath(config.Path)
+
+	if err := hcping.CheckStatus(res, key); err != nil {
 		return err
 	}
 
-	if err := checkRecorded(res); err != nil {
+	if err := checkRecorded(res, key); err != nil {
 		return err
 	}
 
@@ -223,42 +232,48 @@ func (s *Service) sendClient(ctx context.Context, config *Config) types.HTTPClie
 	return s.client.Client()
 }
 
-// checkRecorded checks that a success reply does not report a ping that
-// Healthchecks did not record, as "OK (not found)" does.
+// checkRecorded checks that a success reply says Healthchecks recorded the
+// ping.
 //
-// Healthchecks.io answers 200 to a ping for a check UUID it does not know, and
-// to one over its rate limit. A self-hosted server answers both with an error
-// status.
+// The status alone does not show this. Healthchecks.io also answers 200 when
+// it does not know the check UUID or the ping is over its rate limit. A proxy
+// in front of a server can answer 200 with a page of its own.
 //
 // Parameters:
-//   - res: the reply, which has a success status. Its body is read unless its
-//     declared length is too short for such a reply, as that of "OK" is.
+//   - res: the reply, which has a success status. The start of its body is
+//     read.
+//   - key: the check's UUID or the ping key, which the error never quotes.
 //
 // Returns:
 //   - error: nil for a recorded ping. A reply that reports an ignored ping
 //     gives an error wrapping [ErrPingIgnored] with the reason, such as "not
-//     found". A reply that ends before it can be read gives the read error,
-//     since it cannot say which of the two it is. That error matches the
-//     context's error when the context ended the read.
-func checkRecorded(res *http.Response) error {
-	if res.ContentLength >= 0 && res.ContentLength < int64(len(ignoredPrefix)) {
-		return nil
-	}
-
-	reply, err := hcping.ReadReason(res.Header, res.Body)
+//     found". Any other reply gives one wrapping [ErrPingUnconfirmed] with the
+//     reply's text. Either error leaves out text that [hcping.Reason] does not
+//     give. A reply that ends before it can be read gives the read error, which
+//     matches the context's error when the context ended the read.
+func checkRecorded(res *http.Response, key string) error {
+	reply, err := hcping.ReadReply(res.Body)
 	if err != nil {
 		return err
 	}
 
-	inner, found := strings.CutPrefix(reply, ignoredPrefix)
-	if !found {
+	if string(reply) == recordedReply || string(reply) == createdReply {
 		return nil
 	}
 
-	reason, closed := strings.CutSuffix(inner, ")")
-	if !closed {
-		return nil
+	// The whole reply decides the outcome. Whether its text can be quoted
+	// changes only the detail of the error.
+	outcome, detail := ErrPingUnconfirmed, reply
+
+	inner, prefixed := bytes.CutPrefix(reply, []byte(ignoredPrefix))
+	if reason, closed := bytes.CutSuffix(inner, []byte(ignoredSuffix)); prefixed && closed {
+		outcome, detail = ErrPingIgnored, reason
 	}
 
-	return fmt.Errorf("%w: %s", ErrPingIgnored, reason)
+	text := hcping.Reason(res.Header, detail, key)
+	if text == "" {
+		return outcome
+	}
+
+	return fmt.Errorf("%w: %s", outcome, text)
 }

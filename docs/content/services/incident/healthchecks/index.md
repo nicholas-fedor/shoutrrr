@@ -134,8 +134,12 @@ The error names the reason.
 | `not found`    | No check on Healthchecks.io has this UUID.            |
 | `rate limited` | The check got more than 5 pings a minute by its UUID. |
 
+Healthchecks replies `OK` to a ping it records and `Created` when that ping also creates its check.
+If a success reply is neither of these nor one of the ignored replies above, the send fails with the error `server reply does not confirm the ping`.
+This can happen when a proxy in front of your server answers with its own sign-in page.
+In that case, let pings pass the proxy without signing in.
+
 A success reply that ends before Shoutrrr can read it fails the send too.
-Such a reply cannot say whether Healthchecks recorded the ping.
 The error is the read error, such as the context's error when the send ran out of time.
 
 Every other refusal has an error status.

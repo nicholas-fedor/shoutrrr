@@ -53,6 +53,9 @@ type fixture struct {
 	secrets []string
 	status  int    // response status for the injected client; defaults to 200
 	body    string // response body for the injected client; defaults to "{}"
+	// contentType is the content type of the injected client's responses. It
+	// defaults to "application/json".
+	contentType string
 	// serverKey is the query key that holds the base URL of the server the
 	// service sends to, for a service that does not send to its URL host.
 	serverKey string
@@ -137,7 +140,7 @@ type countedBody struct {
 // end before it was closed.
 type endTrackedBody struct {
 	// r is the body's content.
-	r *strings.Reader
+	r *bytes.Reader
 	// closed is true once Close was called.
 	closed atomic.Bool
 	// drainedAtClose is true when Close found nothing left to read.
@@ -422,11 +425,11 @@ var replyNeeded = []string{"healthchecks", "join", "lark", "matrix", "signalgrid
 // wholeReplyNeeded lists the schemes whose send fails when its success reply is
 // larger than [httpbody.MaxSize]. Matrix fails on the reply to its join, before
 // it sends the message. An oversized reply to the message itself counts as sent.
-// Slack's webhook accepts only the text "ok", and the others learn only from the
-// decoded reply whether the provider took the message. Healthchecks and
-// Signalgrid are not here, because they find the outcome at the start of the
-// reply.
-var wholeReplyNeeded = []string{"join", "lark", "matrix", "slack", "wecom"}
+// Slack's webhook accepts only the text "ok". Healthchecks accepts only "OK" and
+// "Created". The others learn only from the decoded reply whether the provider
+// took the message. Signalgrid is not here, because it finds the outcome at the
+// start of the reply.
+var wholeReplyNeeded = []string{"healthchecks", "join", "lark", "matrix", "slack", "wecom"}
 
 // invalidHosts are hosts that no service URL can hold, which the
 // checked_config check gives a config's Host field in turn.
@@ -524,15 +527,17 @@ var fixtures = []fixture{
 		scheme: "healthchecks",
 		url: "healthchecks://hc.example.invalid/ping/SECREThealthchecksPINGKEY/contract-check" +
 			"?create=yes&rid=123e4567-e89b-12d3-a456-426614174000&state=start&title=Contract",
-		secrets: []string{"SECREThealthchecksPINGKEY"},
-		body:    "OK",
+		secrets:     []string{"SECREThealthchecksPINGKEY"},
+		body:        "OK",
+		contentType: "text/plain; charset=utf-8",
 	},
 	{
 		// A check named by its UUID, which is the secret of its ping URL.
-		scheme:  "healthchecks",
-		url:     "healthchecks://hc-ping.example.invalid/7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec",
-		secrets: []string{"7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec"},
-		body:    "OK",
+		scheme:      "healthchecks",
+		url:         "healthchecks://hc-ping.example.invalid/7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec",
+		secrets:     []string{"7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec"},
+		body:        "OK",
+		contentType: "text/plain; charset=utf-8",
 	},
 	{
 		scheme:  "homeassistant",
@@ -695,17 +700,19 @@ var fixtures = []fixture{
 	},
 	{
 		// Every option is set, so the checks have a value of each to vary.
-		scheme:  "watchgoose",
-		url:     "watchgoose://SECRETwatchgoosePINGKEY/contract-check?create=yes&rid=123e4567-e89b-12d3-a456-426614174000&state=start&title=Contract",
-		secrets: []string{"SECRETwatchgoosePINGKEY"},
-		body:    "OK",
+		scheme:      "watchgoose",
+		url:         "watchgoose://SECRETwatchgoosePINGKEY/contract-check?create=yes&rid=123e4567-e89b-12d3-a456-426614174000&state=start&title=Contract",
+		secrets:     []string{"SECRETwatchgoosePINGKEY"},
+		body:        "OK",
+		contentType: "text/plain; charset=utf-8",
 	},
 	{
 		// A check named by its UUID, which is the secret of its ping URL.
-		scheme:  "watchgoose",
-		url:     "watchgoose://5ec2e7c0-ffee-4bad-8c0d-e5ec2e7c0de5",
-		secrets: []string{"5ec2e7c0-ffee-4bad-8c0d-e5ec2e7c0de5"},
-		body:    "OK",
+		scheme:      "watchgoose",
+		url:         "watchgoose://5ec2e7c0-ffee-4bad-8c0d-e5ec2e7c0de5",
+		secrets:     []string{"5ec2e7c0-ffee-4bad-8c0d-e5ec2e7c0de5"},
+		body:        "OK",
+		contentType: "text/plain; charset=utf-8",
 	},
 	{
 		scheme:  "wecom",
@@ -1184,14 +1191,24 @@ func TestIntegrationResponsesReadToEnd(t *testing.T) {
 					bodies []*endTrackedBody
 				)
 
+				answered := fx
+				answered.status = status
+				answer := respond(&answered, false)
+
 				client := httpClientFunc(func(req *http.Request) (*http.Response, error) {
-					if req.Body != nil {
-						_, _ = io.Copy(io.Discard, req.Body)
-						_ = req.Body.Close()
+					res, err := answer(req)
+					if err != nil {
+						return nil, err
 					}
 
-					content := cmp.Or(fx.body, "{}")
-					body := &endTrackedBody{r: strings.NewReader(content)}
+					content, err := io.ReadAll(res.Body)
+					if err != nil {
+						return nil, err
+					}
+
+					body := &endTrackedBody{r: bytes.NewReader(content)}
+					res.Body = body
+					res.ContentLength = int64(len(content))
 
 					mu.Lock()
 
@@ -1199,14 +1216,7 @@ func TestIntegrationResponsesReadToEnd(t *testing.T) {
 
 					mu.Unlock()
 
-					return &http.Response{
-						StatusCode:    status,
-						Status:        fmt.Sprintf("%d %s", status, http.StatusText(status)),
-						Header:        http.Header{"Content-Type": []string{"application/json"}},
-						Body:          body,
-						ContentLength: int64(len(content)),
-						Request:       req,
-					}, nil
+					return res, nil
 				})
 
 				// Services that retry an error status wait between attempts, so the
@@ -1267,10 +1277,14 @@ func TestIntegrationResponseBodyLimit(t *testing.T) {
 					sendErr error
 				)
 
+				answered := fx
+				answered.status = status
+				answer := respond(&answered, false)
+
 				client := httpClientFunc(func(req *http.Request) (*http.Response, error) {
-					if req.Body != nil {
-						_, _ = io.Copy(io.Discard, req.Body)
-						_ = req.Body.Close()
+					res, err := answer(req)
+					if err != nil {
+						return nil, err
 					}
 
 					read := &atomic.Int64{}
@@ -1281,18 +1295,10 @@ func TestIntegrationResponseBodyLimit(t *testing.T) {
 
 					mu.Unlock()
 
-					content := io.MultiReader(
-						strings.NewReader(cmp.Or(fx.body, "{}")),
-						io.LimitReader(spaceReader{}, oversizedBodySize),
-					)
+					content := io.MultiReader(res.Body, io.LimitReader(spaceReader{}, oversizedBodySize))
+					res.Body = io.NopCloser(&countedBody{r: content, read: read})
 
-					return &http.Response{
-						StatusCode: status,
-						Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
-						Header:     http.Header{"Content-Type": []string{"application/json"}},
-						Body:       io.NopCloser(&countedBody{r: content, read: read}),
-						Request:    req,
-					}, nil
+					return res, nil
 				})
 
 				// Services that retry an error status wait between attempts, so the
@@ -2182,8 +2188,6 @@ func cutOffReplies(fx *fixture) httpClientFunc {
 		if err == nil {
 			res.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
 			res.ContentLength = -1
-			// The ping services read only a plain text reply.
-			res.Header.Set("Content-Type", "text/plain; charset=utf-8")
 		}
 
 		return res, err
@@ -4999,7 +5003,7 @@ func respond(fx *fixture, failTransport bool) func(*http.Request) (*http.Respons
 		return &http.Response{
 			StatusCode: status,
 			Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Header:     http.Header{"Content-Type": []string{cmp.Or(fx.contentType, "application/json")}},
 			Body:       io.NopCloser(strings.NewReader(body)),
 			Request:    req,
 		}, nil
