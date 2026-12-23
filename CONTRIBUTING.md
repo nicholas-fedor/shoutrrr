@@ -239,6 +239,9 @@ Every service follows the same rules, so services behave alike for users and for
 - Name the HTTP status in the error when the body of an error reply cannot be read.
   The read error alone would not tell the user what the provider answered.
   A wait that the reply's headers ask for still applies.
+- Pass the error of building or sending a request through `redact.URLError` from `internal/redact`.
+  Pass the error of an OAuth2 token request through `tokenerr.Redact` from `internal/tokenerr` instead, with the token URL and every secret the request carried.
+  Both keep credentials from the request out of the error.
 - Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body gives `httpbody.ErrTooLarge` instead of being read on.
 - Within that limit, read each response body to its end before closing it, so the next request or send can reuse the connection.
   `httpbody.Read` and decoding a reply read it to its end.

@@ -478,6 +478,87 @@ func TestReadErrorPassesThroughOtherErrors(t *testing.T) {
 	assert.NoError(t, ReadError(nil))
 }
 
+// TestSecrets verifies that known credentials are removed from text whether they are
+// plain or encoded. All other text and URLs must stay.
+func TestSecrets(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// token has characters that a URL and form data must encode.
+		token = "1//SECRET+a"
+		// route is a URL without its scheme.
+		route = "login.example.com/SECRETtenant/token"
+		// label can be a part of a host name.
+		label = "secretlabel"
+	)
+
+	// tests lists texts with the result each one gives.
+	tests := map[string]struct {
+		text string
+		want string
+	}{
+		"nothing to remove": {
+			text: `Token has expired. See https://login.example.com/error?code=70008 or "help".`,
+			want: `Token has expired. See https://login.example.com/error?code=70008 or "help".`,
+		},
+		"as it is": {
+			text: "unknown token " + token + ", again " + token,
+			want: "unknown token [redacted], again [redacted]",
+		},
+		"form data": {
+			text: "bad request grant_type=refresh_token&refresh_token=1%2F%2FSECRET%2Ba",
+			want: "bad request grant_type=refresh_token&refresh_token=[redacted]",
+		},
+		"URL query": {
+			text: "see https://login.example.com/error?refresh_token=" + token + " for help",
+			want: "see https://login.example.com for help",
+		},
+		"URL query in lowercase escapes": {
+			text: "see https://login.example.com/error?refresh_token=1%2f%2fSECRET%2ba for help",
+			want: "see https://login.example.com for help",
+		},
+		"URL path with another scheme and a query": {
+			text: "no route for http://" + route + "?api-version=1.",
+			want: "no route for http://login.example.com",
+		},
+		"URL in another URL": {
+			text: "https://help.example.com/?from=https%3A%2F%2Flogin.example.com%2FSECRETtenant%2Ftoken",
+			want: "https://help.example.com",
+		},
+		"URL host": {
+			text: "https://" + label + ".example.com/ and https://1%2F%2FSECRET%2Ba.example.com/",
+			want: "https://[redacted].example.com and [redacted]",
+		},
+		"URL with a bad escape": {
+			text: "https://login.example.com/error?refresh_token=1%2f%2fSECRET%2ba%zz",
+			want: "https://login.example.com",
+		},
+		"no URL scheme": {
+			text: "no route for " + route,
+			want: "no route for [redacted]",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, Secrets(tt.text, "", token, route, label))
+		})
+	}
+}
+
+// TestSecretsWithoutSecrets verifies that text stays whole when no credential is
+// known.
+func TestSecretsWithoutSecrets(t *testing.T) {
+	t.Parallel()
+
+	const text = "see https://login.example.com/error?code=70008"
+
+	assert.Equal(t, text, Secrets(text))
+	assert.Equal(t, text, Secrets(text, ""))
+}
+
 // TestRedactedErrorChainHidesCause verifies that no error reachable through the
 // exposed chain carries the original cause or its message, while sentinel
 // matching, Timeout and Temporary keep working.

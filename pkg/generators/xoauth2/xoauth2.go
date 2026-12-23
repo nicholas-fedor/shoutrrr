@@ -23,7 +23,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/prompt"
-	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/tokenerr"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/email/smtp"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -364,12 +364,7 @@ func runOAuth2Flow(
 
 	token, err := flowConf.Exchange(exchangeCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		// The provider's own error stays whole, which lets a caller read its code
-		// and status. Any other error can quote a reply that repeats the
-		// verification code.
-		if _, rejected := errors.AsType[*oauth2.RetrieveError](err); !rejected {
-			err = redact.URLError(err)
-		}
+		err = tokenerr.Redact(err, flowConf.Endpoint.TokenURL, flowConf.ClientSecret, code, verifier)
 
 		return nil, fmt.Errorf("%w: %w", ErrTokenExchangeFailed, err)
 	}

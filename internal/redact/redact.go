@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -43,7 +44,7 @@ var (
 		"stream error: ",
 		"server sent GOAWAY",
 		// The same reports without the texts above, as in the errors for a
-		// proxy's reply to CONNECT and for a token reply that breaks off.
+		// proxy's reply to CONNECT.
 		"malformed HTTP ",
 		"malformed MIME ",
 		"bad Content-Length ",
@@ -86,7 +87,7 @@ func RequestURL(rawURL string) string {
 // header line. A server can repeat a credential from the request there. Everything
 // from the first quote of such a report to the last quote of the message is
 // replaced with [Placeholder]. Other quoted text is kept, such as an invalid
-// request method or the error code of a token server.
+// request method.
 //
 // Parameters:
 //   - err: the error to redact, which may be nil.
@@ -133,6 +134,42 @@ func ReadError(err error) error {
 	}
 
 	return &redactedError{err: err, msg: redacted}
+}
+
+// Secrets removes known credentials from text that someone else wrote, such as an
+// OAuth2 provider's error description.
+//
+// A URL that holds one of them, percent-encoded or not, is reduced to its scheme
+// and host. So is a URL whose escapes cannot be decoded. Elsewhere a credential is
+// replaced with [Placeholder], whether it is plain or encoded as form data. Other
+// text is kept, including any other URL.
+//
+// Parameters:
+//   - text: the text to redact.
+//   - secrets: the credentials to remove. Empty ones are ignored.
+//
+// Returns:
+//   - string: the redacted text.
+func Secrets(text string, secrets ...string) string {
+	secrets = slices.DeleteFunc(slices.Clone(secrets), func(secret string) bool { return secret == "" })
+
+	text = urlPattern.ReplaceAllStringFunc(text, func(rawURL string) string {
+		decoded, err := url.PathUnescape(rawURL)
+		holds := func(secret string) bool { return strings.Contains(decoded, secret) }
+
+		if err != nil || slices.ContainsFunc(secrets, holds) {
+			return RequestURL(rawURL)
+		}
+
+		return rawURL
+	})
+
+	replacements := make([]string, 0, 4*len(secrets)) //nolint:mnd // Two pairs for each secret.
+	for _, secret := range secrets {
+		replacements = append(replacements, secret, Placeholder, url.QueryEscape(secret), Placeholder)
+	}
+
+	return strings.NewReplacer(replacements...).Replace(text)
 }
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of

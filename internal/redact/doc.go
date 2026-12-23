@@ -7,5 +7,7 @@
 //
 // Errors from net/http can also quote what a server sent. [URLError] removes that
 // text from the error of a request. [ReadError] removes it from the error of
-// reading a response body.
+// reading a response body. [Secrets] removes known credentials from other text
+// that a server sent. The errors of an OAuth2 token request go through package
+// tokenerr instead.
 package redact
