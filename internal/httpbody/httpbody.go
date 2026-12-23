@@ -1,6 +1,7 @@
 package httpbody
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -23,7 +24,10 @@ type limitedBody struct {
 	drain bool
 	// done is true once the body has reached its end.
 	done bool
-	// failed is true once a read of the body failed or went past the limit.
+	// started is true once a byte other than JSON whitespace has been read.
+	started bool
+	// failed is true once a read of the body failed, or went past the limit of a
+	// started body.
 	failed bool
 }
 
@@ -45,10 +49,10 @@ const (
 var (
 	// ErrReadFailed reports a JSON response body that was not read to its end,
 	// because the connection dropped, the context ended, or the body is over
-	// the read limit. [DecodeJSON] returns it. A body that is not JSON does not
-	// give it. [Read] returns the plain read error or [ErrTooLarge] instead,
-	// because callers read error replies with it and accept this error only for
-	// a success reply.
+	// the read limit. [DecodeJSON] returns it. A body that is not JSON, or that
+	// holds only whitespace up to the limit, does not give it. [Read] returns
+	// the plain read error or [ErrTooLarge] instead, because callers read error
+	// replies with it and accept this error only for a success reply.
 	ErrReadFailed = errors.New("response body could not be read")
 
 	// ErrTooLarge reports a response body larger than the read limit.
@@ -116,7 +120,7 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 	left := int64(MaxSize) + 1
 	drain := length >= 0 && length <= MaxSize
 
-	return &limitedBody{body: body, left: left, drain: drain, done: false, failed: false}
+	return &limitedBody{body: body, left: left, drain: drain, done: false, started: false, failed: false}
 }
 
 // DecodeJSON decodes one JSON value from a response body into out, with the
@@ -134,11 +138,12 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 //   - error: an error wrapping [ErrReadFailed] for a body that was not read to
 //     its end, or the decoding error. The first also wraps [ErrTooLarge] when
 //     the body holds more than [MaxSize] bytes, or else the body's read error.
+//     A body of only whitespace up to the limit gives [ErrTooLarge] alone.
 //     What out received before the end of the read stays in it.
 func DecodeJSON(body io.Reader, out any) error {
 	limited, ok := body.(*limitedBody)
 	if !ok {
-		limited = &limitedBody{body: io.NopCloser(body), left: MaxSize + 1, drain: false, done: false, failed: false}
+		limited = &limitedBody{body: io.NopCloser(body), left: MaxSize + 1, drain: false, done: false, started: false, failed: false}
 	}
 
 	err := json.UnmarshalRead(limited, out, jsonopts.Default)
@@ -183,7 +188,9 @@ func (b *limitedBody) Close() error {
 //     error.
 func (b *limitedBody) Read(buf []byte) (int, error) {
 	if b.left <= 0 {
-		b.failed = true
+		// Whitespace alone does not show that the body is JSON, so an
+		// intermediate server may have sent it.
+		b.failed = b.started
 
 		return 0, fmt.Errorf(tooLargeFormat, ErrTooLarge, MaxSize)
 	}
@@ -198,6 +205,10 @@ func (b *limitedBody) Read(buf []byte) (int, error) {
 
 	read, err := b.body.Read(buf)
 	b.left -= int64(read)
+
+	if !b.started {
+		b.started = len(bytes.TrimLeft(buf[:read], " \t\r\n")) > 0
+	}
 
 	switch {
 	case err == nil:

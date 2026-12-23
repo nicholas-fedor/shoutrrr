@@ -150,6 +150,11 @@ func TestSendRequestErrorResponses(t *testing.T) {
 			wantError: "jsontext: invalid character '<' at start of value",
 		},
 		{
+			name:      "oversized success body of whitespace",
+			response:  cannedResponse{statusCode: http.StatusOK, body: strings.Repeat(" ", httpbody.MaxSize+1) + "<html>"},
+			wantError: "jsontext: read error: response body is too large: more than 1048576 bytes",
+		},
+		{
 			name: "oversized server error response",
 			response: cannedResponse{
 				statusCode: http.StatusInternalServerError,

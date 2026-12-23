@@ -454,6 +454,20 @@ func TestDecodeJSONErrors(t *testing.T) {
 	}
 }
 
+// TestDecodeJSONOversizedWhitespace verifies that a body with only whitespace up
+// to the limit is too large but is not reported as a failed read, because it
+// does not show that the reply is JSON.
+func TestDecodeJSONOversizedWhitespace(t *testing.T) {
+	t.Parallel()
+
+	var got named
+
+	err := httpbody.DecodeJSON(strings.NewReader(strings.Repeat(" \t\r\n", httpbody.MaxSize/4)+" <html>"), &got)
+
+	require.ErrorIs(t, err, httpbody.ErrTooLarge)
+	require.NotErrorIs(t, err, httpbody.ErrReadFailed)
+}
+
 // TestDecodeJSONAllocations verifies that DecodeJSON allocates no more than
 // decoding the same body from [httpbody.Limit] directly, so it counts through
 // the limited body instead of wrapping it again. It cannot run in parallel,
