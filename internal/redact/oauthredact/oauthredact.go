@@ -28,17 +28,17 @@ type refusedError struct {
 // TokenError removes the credentials that the error of a token request can hold.
 //
 // The error of a refused request shows the provider's OAuth2 error code,
-// description and help link without the token URL's path and the secrets. A reply
-// without a code may be any page, so its error names only the HTTP status. Either
-// way, errors.As finds an [oauth2.RetrieveError] with everything the provider sent.
-// From any other error, the path of the token URL and the text quoted from the
-// reply are removed.
+// description and help link without the secrets and the credentials in the token
+// URL. A reply without a code may be any page. Its error names only the HTTP
+// status. Either way, errors.As finds an [oauth2.RetrieveError] with everything the
+// provider sent. From any other error, the path of the token URL and the text
+// quoted from the reply are removed.
 //
 // Parameters:
 //   - err: the error that golang.org/x/oauth2 returned for the token request,
 //     which may be nil.
 //   - tokenURL: the URL the request was sent to.
-//   - secrets: the credentials the request carried. Empty ones are ignored.
+//   - secrets: the other credentials the request carried. Empty ones are ignored.
 //
 // Returns:
 //   - error: the redacted error, or err when it is no refusal and there is nothing
@@ -117,17 +117,10 @@ func refusal(refused *oauth2.RetrieveError, tokenURL string, secrets []string) s
 		return strings.TrimSpace(fmt.Sprintf("oauth2: cannot fetch token: %d %s", code, http.StatusText(code)))
 	}
 
-	// The token URL is matched without its scheme, because a server behind a TLS
-	// proxy names itself with http. A token URL without a path has nothing to hide.
-	// Its host alone would match every help link on that host.
-	if endpoint, err := url.Parse(tokenURL); err == nil && strings.Trim(endpoint.Path, "/") != "" {
-		secrets = append([]string{endpoint.Host + endpoint.Path}, secrets...)
-	}
-
 	shown := *refused
-	shown.ErrorCode = redact.Secrets(refused.ErrorCode, secrets...)
-	shown.ErrorDescription = redact.Secrets(refused.ErrorDescription, secrets...)
-	shown.ErrorURI = redact.Secrets(refused.ErrorURI, secrets...)
+	shown.ErrorCode = redact.Secrets(refused.ErrorCode, tokenURL, secrets...)
+	shown.ErrorDescription = redact.Secrets(refused.ErrorDescription, tokenURL, secrets...)
+	shown.ErrorURI = redact.Secrets(refused.ErrorURI, tokenURL, secrets...)
 
 	return shown.Error()
 }

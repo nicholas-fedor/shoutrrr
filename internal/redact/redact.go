@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 	"regexp"
@@ -23,6 +24,10 @@ type redactedError struct {
 
 // Placeholder replaces a URL that cannot be reduced to its scheme and host.
 const Placeholder = "[redacted]"
+
+// minURLSecret is the length from which the password or a part of the query of a URL
+// is taken for a credential.
+const minURLSecret = 6
 
 // ErrInvalidURL replaces the detail of a URL parse error, which can quote the URL.
 var ErrInvalidURL = errors.New("invalid URL")
@@ -136,33 +141,57 @@ func ReadError(err error) error {
 	return &redactedError{err: err, msg: redacted}
 }
 
-// Secrets removes known credentials from text that someone else wrote, such as an
-// OAuth2 provider's error description.
+// Secrets removes the credentials of a request from text that a server sent, such as
+// an OAuth2 provider's error description.
 //
 // A URL that holds one of them, percent-encoded or not, is reduced to its scheme
 // and host. So is a URL whose escapes cannot be decoded. Elsewhere a credential is
 // replaced with [Placeholder], whether it is plain or encoded as form data. Other
 // text is kept, including any other URL.
 //
+// The request URL's own credentials are its path, password and query. The path is
+// matched together with the host, whose letter case does not matter. Parts of the
+// query and a password that are shorter than 6 characters are kept, because other
+// text can hold them by chance. A version number is one example.
+//
 // Parameters:
 //   - text: the text to redact.
-//   - secrets: the credentials to remove. Empty ones are ignored.
+//   - requestURL: the URL the request was sent to.
+//   - secrets: the other credentials the request carried. Empty ones are ignored.
 //
 // Returns:
 //   - string: the redacted text.
-func Secrets(text string, secrets ...string) string {
+func Secrets(text, requestURL string, secrets ...string) string {
 	secrets = slices.DeleteFunc(slices.Clone(secrets), func(secret string) bool { return secret == "" })
+
+	// The request URL is matched without its scheme, because a server behind a TLS
+	// proxy names itself with http.
+	var host, path string
+
+	if sent, err := url.Parse(requestURL); err == nil {
+		secrets = append(secrets, urlSecrets(sent)...)
+
+		// Without a path, the host alone would match every help link on that host.
+		if strings.Trim(sent.Path, "/") != "" {
+			host, path = sent.Host, sent.Path
+			secrets = append(secrets, host+path)
+		}
+	}
 
 	text = urlPattern.ReplaceAllStringFunc(text, func(rawURL string) string {
 		decoded, err := url.PathUnescape(rawURL)
 		holds := func(secret string) bool { return strings.Contains(decoded, secret) }
 
-		if err != nil || slices.ContainsFunc(secrets, holds) {
+		if err != nil || slices.ContainsFunc(secrets, holds) || len(addresses(decoded, host, path)) > 0 {
 			return RequestURL(rawURL)
 		}
 
 		return rawURL
 	})
+
+	// A credential can start with another one. The longer one must match first.
+	secrets = append(secrets, addresses(text, host, path)...)
+	slices.SortFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 
 	replacements := make([]string, 0, 4*len(secrets)) //nolint:mnd // Two pairs for each secret.
 	for _, secret := range secrets {
@@ -170,6 +199,57 @@ func Secrets(text string, secrets ...string) string {
 	}
 
 	return strings.NewReplacer(replacements...).Replace(text)
+}
+
+// addresses finds a host and path in text. The host matches in any letter case. The
+// path must match exactly.
+//
+// Parameters:
+//   - text: the text to search.
+//   - host: the host.
+//   - path: the path that follows the host. An empty one finds nothing.
+//
+// Returns:
+//   - []string: each host and path as text spells it.
+func addresses(text, host, path string) []string {
+	if path == "" {
+		return nil
+	}
+
+	var found []string
+
+	for from := 0; ; from++ {
+		next := strings.Index(text[from:], path)
+		if next < 0 {
+			return found
+		}
+
+		from += next
+
+		start := from - len(host)
+		if start >= 0 && strings.EqualFold(text[start:from], host) {
+			found = append(found, text[start:from+len(path)])
+		}
+	}
+}
+
+// urlSecrets returns the password and the query of a URL, which can be credentials.
+//
+// Parameters:
+//   - sent: the URL.
+//
+// Returns:
+//   - []string: the password, the whole query and each query value, except for those
+//     shorter than 6 characters.
+func urlSecrets(sent *url.URL) []string {
+	password, _ := sent.User.Password()
+	parts := []string{password, sent.RawQuery}
+
+	for _, values := range sent.Query() {
+		parts = append(parts, values...)
+	}
+
+	return slices.DeleteFunc(parts, func(part string) bool { return len(part) < minURLSecret })
 }
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of

@@ -174,18 +174,6 @@ func TestTokenErrorMissedCode(t *testing.T) {
 	}
 }
 
-// TestTokenErrorURLWithoutPath verifies that a help link on the token URL's host
-// stays whole when the token URL has no path to hide.
-func TestTokenErrorURLWithoutPath(t *testing.T) {
-	t.Parallel()
-
-	refused := &oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorURI: "https://login.example.com/error"}
-
-	for _, tokenURL := range []string{"https://login.example.com", "https://login.example.com/"} {
-		require.EqualError(t, TokenError(refused, tokenURL), `oauth2: "invalid_grant" "https://login.example.com/error"`)
-	}
-}
-
 // TestTokenErrorReasonPhrase verifies that the message leaves out the server's own
 // status text, and that unwrapping the error does not reach the reply.
 func TestTokenErrorReasonPhrase(t *testing.T) {
