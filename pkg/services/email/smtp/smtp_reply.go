@@ -20,8 +20,8 @@ type recordedAuth struct {
 	// responses holds each response that is not empty, in the order the client sent
 	// them. The client encodes them in base64.
 	responses [][]byte
-	// storage holds the first two responses, which is all that a login takes, without
-	// an allocation for each.
+	// storage holds the responses without an allocation for each. Its length is the
+	// most that a login takes, which is a username and a password.
 	storage [2][]byte
 }
 
@@ -29,7 +29,8 @@ type recordedAuth struct {
 // Shorter parts give away too little, and ordinary words would match them.
 const minPartSize = 6
 
-// Next gives the response to a challenge and keeps it.
+// Next gives the response to a challenge and keeps it. A server that asks for a third
+// response is refused, because some mechanisms would answer it without end.
 //
 // Parameters:
 //   - fromServer: the decoded challenge.
@@ -37,8 +38,12 @@ const minPartSize = 6
 //
 // Returns:
 //   - []byte: the response, which is nil when the exchange is over.
-//   - error: the error of the mechanism.
+//   - error: an error for a third response, or the error of the mechanism.
 func (a *recordedAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+	if more && len(a.responses) == len(a.storage) {
+		return nil, errUnexpectedServerChallenge
+	}
+
 	response, err := a.Auth.Next(fromServer, more)
 	if len(response) > 0 {
 		a.responses = append(a.responses, response)
@@ -124,10 +129,6 @@ func (c *Config) replyText(text string, responses [][]byte) string {
 
 	// The error for a malformed reply quotes it as a Go string.
 	quoted := strconv.Quote(c.Password)
-
-	// A server can break a line at a space of the password. A line break and the space
-	// on either side of it become one space, so the password still matches.
-	text = strings.NewReplacer(" \n ", " ", " \n", " ", "\n ", " ", "\n", " ").Replace(text)
 
 	// Whole credentials go first. A part of a response can also occur inside the
 	// password, and the rest of the password would then stay. This also cuts the text,

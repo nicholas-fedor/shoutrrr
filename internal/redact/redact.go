@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 )
@@ -187,8 +186,8 @@ func Status(code int) string {
 // to its scheme and host. So is a URL whose escapes cannot be decoded. A URL with a
 // credential before its path is replaced with [Placeholder]. So is a credential
 // elsewhere, whether it is plain or encoded as form data, as a part of a path or in
-// JSON. The letter case of an escape does not matter. Other text is kept, including any
-// other URL.
+// JSON. The letter case of an escape does not matter. Neither does the kind or amount of
+// white space inside a credential. Other text is kept, including any other URL.
 //
 // The path of the request URL is replaced only after the host, whose letter case does
 // not matter. The host itself stays, except when a credential is a part of it.
@@ -295,8 +294,23 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 		})
 	}
 
+	text = oneLine(text)
+
+	// A credential with a space in it matches only now when the text has other white
+	// space there, such as a line break.
+	var folded []string
+
+	for i := 0; i < len(replacements); i += 2 {
+		form := oneLine(replacements[i])
+		if form != "" && (form != replacements[i] || strings.Contains(form, " ")) {
+			folded = append(folded, form, replacements[i+1])
+		}
+	}
+
+	text = strings.NewReplacer(folded...).Replace(text)
+
 	// The text is cut last, because a credential that is cut would not match.
-	return shortLine(text)
+	return msgtext.Ellipsis(text, maxServerText)
 }
 
 // addresses finds a host and path in text. The host matches in any letter case. The
@@ -363,15 +377,15 @@ func requestSecrets(req *http.Request) []string {
 	return append(secrets, parts...)
 }
 
-// shortLine puts text on one line and cuts it to 500 characters. Each run of spaces
-// and unprintable characters becomes one space. A run at either end is left out.
+// oneLine puts text on one line. Each run of spaces and unprintable characters becomes
+// one space. A run at either end is left out.
 //
 // Parameters:
 //   - text: the text.
 //
 // Returns:
 //   - string: the line, which is empty when nothing printable is left.
-func shortLine(text string) string {
+func oneLine(text string) string {
 	var line strings.Builder
 
 	spaced := false
@@ -390,15 +404,9 @@ func shortLine(text string) string {
 		}
 
 		line.WriteRune(char)
-
-		// The line then holds more than 500 characters, so it is cut whatever
-		// follows. Text can be as large as a whole reply.
-		if line.Len() > maxServerText*utf8.UTFMax {
-			break
-		}
 	}
 
-	return msgtext.Ellipsis(line.String(), maxServerText)
+	return line.String()
 }
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of

@@ -81,6 +81,11 @@ func TestSendLeavesOutRepeatedLogin(t *testing.T) {
 			replies: []string{"535-5.7.8 Wrong password " + password[:12] + "\r\n535 " + password[12:]},
 			want:    `535 "5.7.8 Wrong password [redacted]"`,
 		},
+		"PLAIN password with a tab for its space": {
+			auth:    "plain",
+			replies: []string{"535 5.7.8 Wrong password " + strings.Replace(password, " ", "\t", 1)},
+			want:    `535 "5.7.8 Wrong password [redacted]"`,
+		},
 		"PLAIN response alone": {
 			auth:    "plain",
 			replies: []string{plain},
@@ -157,6 +162,27 @@ func TestSendLeavesOutRepeatedLogin(t *testing.T) {
 			assert.EqualError(t, err, "error authenticating: "+tt.want)
 		})
 	}
+}
+
+// TestSendEndlessChallenges verifies that a login ends after two responses when the
+// server keeps asking for more, so what a send keeps of the login stays small.
+func TestSendEndlessChallenges(t *testing.T) {
+	t.Parallel()
+
+	challenge := "334 " + b64("<1896.697170952@mock.local>")
+
+	server := newFakeSMTP()
+	server.replies["AUTH"] = []string{challenge, challenge, challenge, "235 2.7.0 Accepted"}
+
+	rawURL := strings.Replace(testServiceURL, "://", "://user:SECRETword@", 1) + "&auth=crammd5"
+	err := newTestService(t, rawURL, server).Send("Hello", nil)
+
+	require.ErrorIs(t, err, errUnexpectedServerChallenge)
+
+	// The client cancels the login after its AUTH command and two responses.
+	received := server.received()
+	require.Len(t, received, 6)
+	assert.Equal(t, []string{"*", "QUIT"}, received[4:])
 }
 
 // TestSendLeavesOutLoginAfterAuth verifies that no error repeats the login when the

@@ -815,6 +815,39 @@ func TestServerTextForm(t *testing.T) {
 	}
 }
 
+// TestServerTextFoldedCredential verifies that a credential with a space in it is
+// removed when the text has other white space there. The text shows one space for it,
+// which would complete the credential. That holds where the text is cut too.
+func TestServerTextFoldedCredential(t *testing.T) {
+	t.Parallel()
+
+	start := strings.Repeat("a", 490)
+	assert.Equal(t, start+"[redacted]", ServerText(start+"SECRET\npass word", nil, "SECRET pass word"))
+
+	// tests lists credentials with a text that spells each one with other white space.
+	tests := map[string]struct {
+		secret string
+		text   string
+	}{
+		"line break":           {secret: "SECRET pass word", text: "SECRET\r\npass word"},
+		"indented line":        {secret: "SECRET pass word", text: "SECRET pass \n\t word"},
+		"two spaces":           {secret: "SECRET pass word", text: "SECRET  pass  word"},
+		"no-break space":       {secret: "SECRET pass word", text: "SECRET\u00a0pass word"},
+		"one space for two":    {secret: "SECRET  pass", text: "SECRET pass"},
+		"space at the end":     {secret: "SECRET ", text: "SECRET\t"},
+		"tab and JSON escapes": {secret: `SECRET "pass"`, text: "SECRET\t" + `\"pass\"`},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, "wrong password [redacted] try again",
+				ServerText("wrong  password "+tt.text+" try again", newRequest(t, "https://example.com/"), tt.secret))
+		})
+	}
+}
+
 // TestServerTextWithoutCredentials verifies that text stays whole when no credential is
 // known. Neither may a request without a URL or a header fail.
 func TestServerTextWithoutCredentials(t *testing.T) {
@@ -824,6 +857,7 @@ func TestServerTextWithoutCredentials(t *testing.T) {
 
 	assert.Equal(t, text, ServerText(text, newRequest(t, "https://login.example.com/")))
 	assert.Equal(t, text, ServerText(text, &http.Request{URL: &url.URL{}}, ""))
+	assert.Equal(t, text, ServerText(text, nil, "\t"))
 }
 
 // TestServerTextWithoutRequest verifies that only a passed credential is removed when
