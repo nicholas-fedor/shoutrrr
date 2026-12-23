@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Leave the provider's reply out of OAuth2 token errors by @nicholas-fedor in [#2637](https://github.com/nicholas-fedor/shoutrrr/pull/2637)
 - Redact server text quoted from malformed replies by @nicholas-fedor in [#2635](https://github.com/nicholas-fedor/shoutrrr/pull/2635)
 - Fail a Healthchecks send when the reply does not confirm the ping by @nicholas-fedor in [#2633](https://github.com/nicholas-fedor/shoutrrr/pull/2633)
 - Count a send as delivered when its success reply is oversized by @nicholas-fedor in [#2631](https://github.com/nicholas-fedor/shoutrrr/pull/2631)
