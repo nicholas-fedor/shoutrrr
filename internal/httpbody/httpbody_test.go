@@ -1,6 +1,7 @@
 package httpbody_test
 
 import (
+	"bufio"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -152,6 +153,26 @@ func TestLimitNoBody(t *testing.T) {
 
 	assert.Equal(t, http.NoBody, limited)
 	require.NoError(t, limited.Close())
+}
+
+// TestLimitMalformedTrailer verifies that the read error of a body with a
+// malformed trailer does not repeat the trailer, which net/http quotes.
+func TestLimitMalformedTrailer(t *testing.T) {
+	t.Parallel()
+
+	const reply = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nOK\r\n0\r\nsecret trailer\r\n\r\n"
+
+	res, err := http.ReadResponse(bufio.NewReader(strings.NewReader(reply)), nil)
+	require.NoError(t, err)
+
+	body := httpbody.Limit(res.Body, res.ContentLength)
+
+	got, err := httpbody.Read(body, httpbody.MaxSize)
+
+	assert.Equal(t, "OK", string(got))
+	require.ErrorContains(t, err, "malformed MIME header")
+	assert.NotContains(t, err.Error(), "secret")
+	require.NoError(t, body.Close())
 }
 
 // TestRead verifies that a body within the limit is returned whole, and that a

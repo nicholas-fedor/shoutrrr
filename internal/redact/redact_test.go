@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -227,6 +228,56 @@ func TestURLErrorRedactsOtherErrors(t *testing.T) {
 	assert.NotContains(t, err.Error(), testSecret)
 	assert.Contains(t, err.Error(), "https://internal.example.invalid")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestReadError verifies that the text net/http quotes from a server is removed
+// from a read error, whose sentinel still matches.
+func TestReadError(t *testing.T) {
+	t.Parallel()
+
+	// tests lists read errors as net/http words them, with the message each one
+	// is reduced to.
+	tests := map[string]struct {
+		msg  string
+		want string
+	}{
+		"HTTP/1 trailer": {
+			msg:  fmt.Sprintf("malformed MIME header: missing colon: %q", testSecret),
+			want: `malformed MIME header: missing colon: "[redacted]"`,
+		},
+		"HTTP/1 trailer with quotes": {
+			msg:  fmt.Sprintf("malformed MIME header line: %q", `a "b" \`+testSecret),
+			want: `malformed MIME header line: "[redacted]"`,
+		},
+		"HTTP/2 trailer": {
+			msg:  fmt.Sprintf("stream error: stream ID 1; PROTOCOL_ERROR; invalid header field name %q", testSecret),
+			want: `stream error: stream ID 1; PROTOCOL_ERROR; invalid header field name "[redacted]"`,
+		},
+		"HTTP/2 connection closed by the server": {
+			msg:  fmt.Sprintf("http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug=%q", testSecret),
+			want: `http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug="[redacted]"`,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := ReadError(fmt.Errorf("%s: %w", tc.msg, context.DeadlineExceeded))
+
+			require.EqualError(t, err, tc.want+": context deadline exceeded")
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		})
+	}
+}
+
+// TestReadErrorPassesThroughOtherErrors verifies that an error that quotes
+// nothing is returned as it is.
+func TestReadErrorPassesThroughOtherErrors(t *testing.T) {
+	t.Parallel()
+
+	assert.Same(t, io.ErrUnexpectedEOF, ReadError(io.ErrUnexpectedEOF))
+	assert.NoError(t, ReadError(nil))
 }
 
 // TestRedactedErrorChainHidesCause verifies that no error reachable through the

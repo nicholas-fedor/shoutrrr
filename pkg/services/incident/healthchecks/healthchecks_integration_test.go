@@ -436,6 +436,31 @@ func TestIntegrationSignInPage(t *testing.T) {
 	require.ErrorIs(t, err, healthchecks.ErrPingUnconfirmed)
 }
 
+// TestIntegrationMalformedTrailer verifies that the error for a success reply
+// with a malformed trailer does not repeat the check's UUID from the trailer.
+func TestIntegrationMalformedTrailer(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if !assert.NoError(t, err) {
+			return
+		}
+
+		defer func() { _ = conn.Close() }()
+
+		_, err = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nOK\r\n0\r\n"+r.URL.Path+"\r\n\r\n")
+		assert.NoError(t, err)
+	}))
+
+	err := newServiceFor(t, server, "/ping/"+checkUUID).Send("Message", nil)
+
+	require.ErrorContains(t, err, "reading reply")
+	assert.NotContains(t, err.Error(), checkUUID)
+}
+
 // TestIntegrationRefusedPings verifies that a ping Healthchecks refuses fails
 // the send with the status and the reason Healthchecks gives.
 func TestIntegrationRefusedPings(t *testing.T) {

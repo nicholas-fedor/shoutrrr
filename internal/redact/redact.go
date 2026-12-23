@@ -6,15 +6,16 @@ import (
 	"regexp"
 )
 
-// redactedError is an error whose message has had its URLs redacted.
+// redactedError is an error whose message has had its URLs or its quoted text
+// redacted.
 //
-// It does not unwrap to the original error, whose message still carries the URLs.
+// It does not unwrap to the original error, whose message still carries them.
 // errors.Is still matches the original's chain, and Timeout and Temporary report
 // the original's classification.
 type redactedError struct {
 	// err is the original cause.
 	err error
-	// msg is the cause's message with its URLs redacted.
+	// msg is the cause's redacted message.
 	msg string
 }
 
@@ -24,7 +25,7 @@ const Placeholder = "[redacted]"
 // ErrInvalidURL replaces the detail of a URL parse error, which can quote the URL.
 var ErrInvalidURL = errors.New("invalid URL")
 
-// Patterns for URLs that error messages can quote.
+// Patterns for the text that error messages can quote.
 var (
 	// urlPattern matches an absolute URL in free text.
 	urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'\\]+`)
@@ -39,6 +40,8 @@ var (
 		{regexp.MustCompile(`parse "(?:[^"\\]|\\.)*"`), "parse"},
 		{regexp.MustCompile(`invalid port "(?:[^"\\]|\\.)*"`), "invalid port"},
 	}
+	// quotedText matches a string as the %q verb writes it.
+	quotedText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 )
 
 // RequestURL reduces rawURL to its scheme and host, dropping userinfo, path, query
@@ -88,6 +91,35 @@ func URLError(err error) error {
 	return &url.Error{Op: urlErr.Op, URL: RequestURL(urlErr.URL), Err: redactCause(urlErr.Err)}
 }
 
+// ReadError redacts the text a server sent from the error of reading its
+// response body.
+//
+// net/http quotes a malformed trailer in that error. It also quotes the data an
+// HTTP/2 server sends when it closes the connection. Either can repeat a
+// credential from the request. Each quoted string is replaced with a quoted
+// [Placeholder]. The original error stays matchable with errors.Is and keeps its
+// Timeout and Temporary classification.
+//
+// Parameters:
+//   - err: the read error, which may be nil.
+//
+// Returns:
+//   - error: the redacted error, or err when it quotes nothing.
+func ReadError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	msg := err.Error()
+
+	redacted := quotedText.ReplaceAllLiteralString(msg, `"`+Placeholder+`"`)
+	if redacted == msg {
+		return err
+	}
+
+	return &redactedError{err: err, msg: redacted}
+}
+
 // redactCause redacts the URLs quoted in an error message, such as both copies of
 // the Location header that net/http quotes for a malformed redirect.
 //
@@ -121,7 +153,7 @@ func redactCause(cause error) error {
 // Error returns the redacted message.
 //
 // Returns:
-//   - string: the cause's message with its URLs redacted.
+//   - string: the cause's message after redaction.
 func (e *redactedError) Error() string {
 	return e.msg
 }
