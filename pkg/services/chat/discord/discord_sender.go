@@ -504,6 +504,9 @@ func waitForRetry(
 		body = readErrorBody(ctx, res, detailLimit(ctx))
 	default:
 		closeErrorBody(res)
+
+		// Closing may have used up the time that the wait needs.
+		err = checkRetry(ctx, wait, attempt, startTime)
 	}
 
 	if err == nil {
@@ -511,12 +514,16 @@ func waitForRetry(
 	}
 
 	if err == nil {
-		// The wait may have ended late.
+		// The wait may have ended late, and a sleeper may ignore the context.
+		timeUp, ctxErr := time.Since(startTime) > maxRetryTimeout, ctx.Err()
+
 		switch {
-		case time.Since(startTime) > maxRetryTimeout:
+		case timeUp && ctxErr != nil:
+			err = fmt.Errorf("%w: context canceled during wait: %w", ErrMaxRetries, ctxErr)
+		case timeUp:
 			err = fmt.Errorf("%w: max retry timeout %v passed during the wait", ErrMaxRetries, maxRetryTimeout)
-		case ctx.Err() != nil:
-			err = fmt.Errorf("context canceled during wait: %w", ctx.Err())
+		case ctxErr != nil:
+			err = fmt.Errorf("context canceled during wait: %w", ctxErr)
 		default:
 		}
 	}

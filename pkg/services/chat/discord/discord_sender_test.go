@@ -1192,6 +1192,45 @@ func TestWaitForRetrySlowClose(t *testing.T) {
 	}
 }
 
+// TestWaitForRetryChecksTimeAfterClose verifies that a wait that no longer fits
+// once the body is closed is not started.
+func TestWaitForRetryChecksTimeAfterClose(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies that ask for a wait of 1 second, with the error to
+	// expect for each status.
+	tests := []struct {
+		name    string
+		status  int
+		header  http.Header
+		wantErr error
+	}{
+		{name: "server error", status: http.StatusInternalServerError, wantErr: ErrUnexpectedStatus},
+		{name: "rate limit", status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"1"}}, wantErr: ErrRateLimited},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				res := statusResponse(tt.status, tt.header)
+				res.Body = slowCloseBody{Reader: strings.NewReader(""), delay: 40 * time.Millisecond}
+
+				// The wait fits the 1020 milliseconds that are left, but not the 980
+				// that are left after the close.
+				start := time.Now()
+				startTime := start.Add(1020*time.Millisecond - maxRetryTimeout)
+
+				err := waitForRetry(t.Context(), res, 0, startTime, nil)
+				require.ErrorIs(t, err, errRetryTooLate)
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, 40*time.Millisecond, time.Since(start))
+			})
+		})
+	}
+}
+
 // TestWaitForRetryLateBody verifies that a rate limit without Retry-After waits
 // for a body that takes 20 seconds to arrive, then as long as the body asks.
 func TestWaitForRetryLateBody(t *testing.T) {
@@ -1369,7 +1408,8 @@ func TestSendWithRetryStalledErrorBody(t *testing.T) {
 
 // TestWaitForRetryLateWakeUp verifies that a wait that ends past the 5 minutes
 // a send may keep retrying stops the retry with ErrMaxRetries. The error still
-// names the status, also when the context ended during the wait.
+// names the status. It also matches the context's error when the context ended
+// during the wait.
 func TestWaitForRetryLateWakeUp(t *testing.T) {
 	t.Parallel()
 
@@ -1410,6 +1450,7 @@ func TestWaitForRetryLateWakeUp(t *testing.T) {
 				err := waitForRetry(ctx, statusResponse(tt.status, tt.header), 0, startTime, sleeper)
 				require.ErrorIs(t, err, ErrMaxRetries)
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.canceled, errors.Is(err, context.Canceled))
 			})
 		})
 	}
