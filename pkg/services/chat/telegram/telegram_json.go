@@ -54,8 +54,9 @@ type apiReply[T any] struct {
 	Description string `json:"description"`
 	// ErrorCode is the error code of the failure when OK is false.
 	ErrorCode int `json:"error_code"`
-	// OK reports whether the request succeeded.
-	OK bool `json:"ok"`
+	// OK reports whether the request succeeded. It is nil when the reply does
+	// not say, or ends before it does.
+	OK *bool `json:"ok"`
 }
 
 // responseError is the body of a failed Bot API request.

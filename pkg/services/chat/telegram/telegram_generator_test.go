@@ -39,7 +39,7 @@ var errUnexpectedRequest = errors.New("unexpected request to the Telegram API")
 
 // botInfoResponder answers getMe with a bot named mockbot.
 var botInfoResponder = httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[User]{
-	OK:     true,
+	OK:     new(true),
 	Result: User{ID: 1, IsBot: true, Username: "mockbot"},
 })
 
@@ -87,7 +87,7 @@ func TestGeneratorBuildsURLFromUpdates(t *testing.T) {
 
 	httpmock.RegisterResponder(http.MethodGet, generatorAPIBase+"getMe", botInfoResponder)
 	httpmock.RegisterResponder(http.MethodPost, generatorAPIBase+"getUpdates", httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[[]Update]{
-		OK: true,
+		OK: new(true),
 		Result: []Update{
 			{
 				ChatMemberUpdate: &ChatMemberUpdate{
@@ -170,7 +170,7 @@ func TestGeneratorReportsAPIFailures(t *testing.T) {
 //nolint:paralleltest // httpmock replaces the shared http.DefaultTransport.
 func TestGeneratorChatSelectionInput(t *testing.T) {
 	updates := httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[[]Update]{
-		OK: true,
+		OK: new(true),
 		Result: []Update{{
 			Message: &Message{
 				Text: "hi!",
@@ -296,7 +296,7 @@ func TestGeneratorUsesAPIURL(t *testing.T) {
 
 	httpmock.RegisterResponder(http.MethodGet, apiBase+"getMe", botInfoResponder)
 	httpmock.RegisterResponder(http.MethodPost, apiBase+"getUpdates", httpmock.NewJsonResponderOrPanic(http.StatusOK, &apiReply[[]Update]{
-		OK: true,
+		OK: new(true),
 		Result: []Update{{
 			Message: &Message{
 				Text: "hi!",

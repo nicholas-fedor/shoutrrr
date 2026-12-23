@@ -233,7 +233,8 @@ Every service follows the same rules, so services behave alike for users and for
   A service may still fail a success reply that is not JSON.
   An HTML page can come from an intermediate server and does not show that the provider has the message.
 - An outcome that was read before the body broke off or reached the limit may decide the send in either direction.
-  Slack's `ok` then counts the message as sent, and an error that Telegram names or a failure `code` from Bark fails the send.
+  Slack's `ok` then counts the message as sent.
+  A false `ok` or a named error from Telegram fails the send, as does a failure `code` from Bark.
 - Name the HTTP status in the error when the body of an error reply cannot be read.
   The read error alone would not tell the user what the provider answered.
   A wait that the reply's headers ask for still applies.
