@@ -28,7 +28,7 @@ var (
 	ErrMaxRetries = errors.New("max retries exceeded")
 
 	// errRetryTooLate indicates a retry whose wait would end past the retry time
-	// limit or the send's deadline, or whose wait did not arrive in time.
+	// limit or the send's deadline.
 	errRetryTooLate = errors.New("cannot retry in time")
 
 	// ErrIllegalURLArgument indicates an illegal argument in config URL.
