@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -38,13 +39,15 @@ type mockTemporaryError struct{}
 type mockTimeoutError struct{}
 
 // trackedBody is a response body that records whether it was read to its end
-// before it was closed.
+// before it was closed, and how often it was closed.
 type trackedBody struct {
 	// Reader supplies the body.
 	*strings.Reader
 
 	// drainedAtClose is true when Close found nothing left to read.
 	drainedAtClose bool
+	// closes counts the calls of Close.
+	closes int
 }
 
 // slowCloseBody is a response body that takes a while to close.
@@ -112,12 +115,13 @@ func (m *mockTimeoutError) Temporary() bool { return false }
 //   - bool: true.
 func (m *mockTimeoutError) Timeout() bool { return true }
 
-// Close records whether the body was read to its end first.
+// Close records the call and whether the body was read to its end first.
 //
 // Returns:
 //   - error: always nil.
 func (b *trackedBody) Close() error {
 	b.drainedAtClose = b.Len() == 0
+	b.closes++
 
 	return nil
 }
@@ -1050,37 +1054,163 @@ func TestWaitForRetryLeavesBodyUnread(t *testing.T) {
 	}
 }
 
+// TestWaitForRetryClosesBodyOnce verifies that the body of a reply is closed
+// once, whether it is read for the wait, read for the error, or not read.
+func TestWaitForRetryClosesBodyOnce(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies and attempts with whether a retry follows.
+	tests := []struct {
+		name    string
+		status  int
+		header  http.Header
+		attempt int
+		retried bool
+	}{
+		{name: "server error", status: http.StatusInternalServerError, retried: true},
+		{name: "last server error", status: http.StatusInternalServerError, attempt: maxRetries},
+		{name: "rate limit with a wait in the body", status: http.StatusTooManyRequests, retried: true},
+		{name: "last rate limit with a wait in the body", status: http.StatusTooManyRequests, attempt: maxRetries},
+		{
+			name:    "rate limit with Retry-After",
+			status:  http.StatusTooManyRequests,
+			header:  http.Header{"Retry-After": {"1"}},
+			retried: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := &trackedBody{Reader: strings.NewReader(`{"message":"Try again","retry_after":1}`)}
+			res := statusResponse(tt.status, tt.header)
+			res.Body = body
+			res.ContentLength = body.Size()
+
+			sleeper := mocks.NewMockSleeper(t)
+			if tt.retried {
+				sleeper.EXPECT().Sleep(time.Second).Return().Once()
+			}
+
+			err := waitForRetry(t.Context(), res, tt.attempt, time.Now(), sleeper)
+			assert.Equal(t, tt.retried, err == nil)
+			assert.Equal(t, 1, body.closes)
+			assert.True(t, body.drainedAtClose, "the connection cannot be reused")
+		})
+	}
+}
+
+// TestWaitForRetryBrokenBody verifies that a rate limit whose body breaks off
+// waits the backoff, as one that names no wait does.
+func TestWaitForRetryBrokenBody(t *testing.T) {
+	t.Parallel()
+
+	res := statusResponse(http.StatusTooManyRequests, nil)
+	res.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+	res.ContentLength = -1
+
+	sleeper := mocks.NewMockSleeper(t)
+	sleeper.EXPECT().Sleep(time.Second).Return().Once()
+
+	require.NoError(t, waitForRetry(t.Context(), res, 0, time.Now(), sleeper))
+}
+
+// TestWaitForRetrySlowClose verifies that a body that takes 6 seconds to close
+// holds up the send for 5 seconds at most.
+func TestWaitForRetrySlowClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		res := statusResponse(http.StatusInternalServerError, nil)
+		res.Body = slowCloseBody{Reader: strings.NewReader(""), delay: 6 * time.Second}
+
+		start := time.Now()
+
+		err := waitForRetry(t.Context(), res, maxRetries, start, mocks.NewMockSleeper(t))
+		require.ErrorIs(t, err, ErrMaxRetries)
+		require.ErrorIs(t, err, ErrUnexpectedStatus)
+		assert.Equal(t, 5*time.Second, time.Since(start))
+
+		// The close ends a second later, inside the test's fake clock.
+		time.Sleep(time.Second)
+	})
+}
+
 // TestSendWithRetryStalledErrorBody verifies that a server that stalls while
-// sending the body of an error holds up each attempt for 5 seconds at most. The
-// error then names the status alone.
+// sending the body of an error holds up each attempt for 5 seconds at most, and
+// for half of the time left before the send's deadline at most. The error then
+// names the status alone. The body ends only with the request's context, as a
+// client may leave a read blocked when the body is closed.
 func TestSendWithRetryStalledErrorBody(t *testing.T) {
 	t.Parallel()
 
-	// tests lists error statuses with the number of requests and the total time
-	// to expect. A 500 waits 31 seconds between its attempts. Its last body is
-	// read for the error, and each earlier one is read on closing only when the
-	// reply declares its length.
+	// tests lists error statuses and send deadlines with the number of requests,
+	// the total time, and the errors to expect. A 500 waits 31 seconds between
+	// its attempts. Its last body is read for the error, and each earlier one is
+	// read on closing only when the reply declares its length.
 	tests := []struct {
 		name         string
 		status       int
 		length       int64
+		deadline     time.Duration
 		wantRequests int
 		wantElapsed  time.Duration
+		wantErrs     []error
 	}{
-		{name: "rejected", status: http.StatusBadRequest, length: -1, wantRequests: 1, wantElapsed: 5 * time.Second},
+		{
+			name:         "rejected",
+			status:       http.StatusBadRequest,
+			length:       -1,
+			deadline:     time.Minute,
+			wantRequests: 1,
+			wantElapsed:  5 * time.Second,
+			wantErrs:     []error{ErrUnexpectedStatus},
+		},
+		{
+			name:         "rejected close to the deadline",
+			status:       http.StatusBadRequest,
+			length:       -1,
+			deadline:     4 * time.Second,
+			wantRequests: 1,
+			wantElapsed:  2 * time.Second,
+			wantErrs:     []error{ErrUnexpectedStatus},
+		},
 		{
 			name:         "server error",
 			status:       http.StatusInternalServerError,
 			length:       -1,
+			deadline:     2 * time.Minute,
 			wantRequests: maxRetries + 1,
 			wantElapsed:  36 * time.Second,
+			wantErrs:     []error{ErrMaxRetries, ErrUnexpectedStatus},
+		},
+		{
+			name:         "server error close to the deadline",
+			status:       http.StatusInternalServerError,
+			length:       -1,
+			deadline:     2 * time.Second,
+			wantRequests: 2,
+			wantElapsed:  1500 * time.Millisecond,
+			wantErrs:     []error{errRetryTooLate, ErrUnexpectedStatus},
 		},
 		{
 			name:         "server error of declared length",
 			status:       http.StatusInternalServerError,
 			length:       100,
+			deadline:     2 * time.Minute,
 			wantRequests: maxRetries + 1,
 			wantElapsed:  61 * time.Second,
+			wantErrs:     []error{ErrMaxRetries, ErrUnexpectedStatus},
+		},
+		{
+			name:         "rate limit whose wait never arrives",
+			status:       http.StatusTooManyRequests,
+			length:       -1,
+			deadline:     time.Minute,
+			wantRequests: 1,
+			wantElapsed:  5 * time.Second,
+			wantErrs:     []error{errRetryTooLate, ErrRateLimited},
 		},
 	}
 
@@ -1089,12 +1219,18 @@ func TestSendWithRetryStalledErrorBody(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), tt.deadline)
+				defer cancel()
+
 				client := mocks.NewMockHTTPClient(t)
-				client.EXPECT().Do(mock.Anything).RunAndReturn(func(*http.Request) (*http.Response, error) {
+				client.EXPECT().Do(mock.Anything).RunAndReturn(func(req *http.Request) (*http.Response, error) {
 					// A pipe without a writer blocks each read until it is closed.
-					body, _ := io.Pipe()
+					body, writer := io.Pipe()
+
+					context.AfterFunc(req.Context(), func() { _ = writer.CloseWithError(req.Context().Err()) })
+
 					res := statusResponse(tt.status, nil)
-					res.Body = body
+					res.Body = io.NopCloser(body)
 					res.ContentLength = tt.length
 
 					return res, nil
@@ -1102,10 +1238,13 @@ func TestSendWithRetryStalledErrorBody(t *testing.T) {
 
 				start := time.Now()
 
-				_, err := sendWithRetry(t.Context(), newJSONRequest(t, t.Context()), client, nil, nil)
-				require.ErrorIs(t, err, ErrUnexpectedStatus)
-				require.ErrorContains(t, err, http.StatusText(tt.status))
+				_, err := sendWithRetry(ctx, newJSONRequest(t, ctx), client, nil, nil)
 				assert.Equal(t, tt.wantElapsed, time.Since(start))
+				require.ErrorContains(t, err, http.StatusText(tt.status))
+
+				for _, wantErr := range tt.wantErrs {
+					require.ErrorIs(t, err, wantErr)
+				}
 			})
 		})
 	}
@@ -1113,7 +1252,8 @@ func TestSendWithRetryStalledErrorBody(t *testing.T) {
 
 // TestWaitForRetryCountsDelays verifies that the time spent closing a reply and
 // a wait that ends late both count against the 5 minutes a send may keep
-// retrying. The error still names the status.
+// retrying. A wait that ends past them reports ErrMaxRetries. The error still
+// names the status.
 func TestWaitForRetryCountsDelays(t *testing.T) {
 	t.Parallel()
 
@@ -1134,15 +1274,16 @@ func TestWaitForRetryCountsDelays(t *testing.T) {
 	}
 
 	// delays lists what takes 3 seconds of the 2 that are left, with the number
-	// of waits to expect.
+	// of waits and the error to expect.
 	delays := []struct {
 		name      string
 		closing   time.Duration
 		oversleep time.Duration
 		wantWaits int
+		wantErr   error
 	}{
-		{name: "slow close", closing: 3 * time.Second, wantWaits: 0},
-		{name: "late wake-up", oversleep: 3 * time.Second, wantWaits: 1},
+		{name: "slow close", closing: 3 * time.Second, wantWaits: 0, wantErr: errRetryTooLate},
+		{name: "late wake-up", oversleep: 3 * time.Second, wantWaits: 1, wantErr: ErrMaxRetries},
 	}
 
 	for _, reply := range replies {
@@ -1165,7 +1306,7 @@ func TestWaitForRetryCountsDelays(t *testing.T) {
 					startTime := time.Now().Add(2*time.Second - maxRetryTimeout)
 
 					err := waitForRetry(t.Context(), res, 0, startTime, sleeper)
-					require.ErrorIs(t, err, errRetryTooLate)
+					require.ErrorIs(t, err, delay.wantErr)
 					require.ErrorIs(t, err, reply.wantErr)
 					assert.Equal(t, delay.wantWaits, waits)
 				})
