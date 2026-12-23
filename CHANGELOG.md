@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Count a send as delivered when its success reply is oversized by @nicholas-fedor in [#2631](https://github.com/nicholas-fedor/shoutrrr/pull/2631)
+
 ### Documentation
 
 - Build the edit link without Hugo's internal metadata by @nicholas-fedor in [#2629](https://github.com/nicholas-fedor/shoutrrr/pull/2629)
