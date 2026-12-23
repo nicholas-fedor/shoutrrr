@@ -815,6 +815,18 @@ func TestServerTextForm(t *testing.T) {
 	}
 }
 
+// TestServerTextSpaceInPath verifies that the host stays when the path of the request's
+// address has white space in it. A path of white space alone is not a credential.
+func TestServerTextSpaceInPath(t *testing.T) {
+	t.Parallel()
+
+	req := newRequest(t, "https://example.com/SECRET%20%20path")
+	assert.Equal(t, "no route example.com/[redacted] or EXAMPLE.com/[redacted]",
+		ServerText("no route example.com/SECRET\tpath or EXAMPLE.com/SECRET  path", req))
+
+	assert.Equal(t, "see example.com/help", ServerText("see example.com/help", newRequest(t, "https://example.com/%20")))
+}
+
 // TestServerTextLongestForm verifies that the longest spelling of a credential is
 // removed when another credential is the start of it, even one that is longer itself.
 func TestServerTextLongestForm(t *testing.T) {
@@ -822,6 +834,7 @@ func TestServerTextLongestForm(t *testing.T) {
 
 	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET%20b is wrong", nil, "SECRET b", "SECRET%20"))
 	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET b  cd is wrong", nil, "SECRET  b  c", "SECRET b cd"))
+	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET\npass is wrong", nil, "SECRET", "SECRET pass"))
 }
 
 // TestServerTextFoldedCredential verifies that a credential with a space in it is
@@ -834,9 +847,11 @@ func TestServerTextFoldedCredential(t *testing.T) {
 	start := strings.Repeat("a", 490)
 	assert.Equal(t, start+"[redacted]", ServerText(start+"SECRET\npass word", nil, "SECRET pass word"))
 
-	// The host of the request's address stays.
-	assert.Equal(t, "no route example.com/[redacted]",
-		ServerText("no route example.com/SECRET\tpath", newRequest(t, "https://example.com/SECRET%20path")))
+	// The text can complete a character that is cut off at the end of the credential.
+	assert.Equal(t, "bad token [redacted]é", ServerText("bad token SECRET\xc3\xa9", nil, "SECRET\xc3"))
+
+	// A URL can hold the credential with an escaped line break.
+	assert.Equal(t, "see https://help.example.com", ServerText("see https://help.example.com/?q=SECRET%0Apass", nil, "SECRET pass"))
 
 	// tests lists credentials with a text that spells each one with other white space.
 	tests := map[string]struct {

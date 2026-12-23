@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 )
@@ -181,8 +182,9 @@ func Status(code int) string {
 
 // ServerText prepares text that a server sent for an error or a log record, such as
 // the message in a provider's error reply. It removes the credentials of the request,
-// puts the text on one line and cuts it to 500 characters. A text that is cut ends with
-// " [...]".
+// puts the text on one line and cuts it to 500 characters. Each run of white space,
+// unprintable characters and invalid bytes becomes one space. A text that is cut ends
+// with " [...]".
 //
 // Give it only text from a reply in the provider's own format. An error page can
 // repeat the request in ways that no list of credentials covers.
@@ -214,6 +216,9 @@ func Status(code int) string {
 // Returns:
 //   - string: the text, which is empty when nothing printable is left.
 func ServerText(text string, req *http.Request, secrets ...string) string {
+	// The spellings of a credential are put on one line too, so it matches whatever white
+	// space the text has at its spaces.
+	text = oneLine(text)
 	if text == "" {
 		return ""
 	}
@@ -237,8 +242,8 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	var host, path string
 
 	// Without a path, the host alone would match every help link on that host.
-	if strings.Trim(req.URL.Path, "/") != "" {
-		host, path = req.URL.Host, req.URL.Path
+	if line := oneLine(req.URL.Path); strings.Trim(line, "/") != "" {
+		host, path = req.URL.Host, line
 		secrets = append(secrets, host+path)
 		secrets = append(secrets, addresses(text, host, path)...)
 	}
@@ -289,6 +294,7 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	if strings.Contains(text, "://") {
 		text = urlPattern.ReplaceAllStringFunc(text, func(rawURL string) string {
 			decoded, err := url.PathUnescape(rawURL)
+			decoded = oneLine(decoded)
 
 			// A URL inside the query of another one is escaped twice, so the
 			// decoded text can still hold a credential in its encoded form.
@@ -300,28 +306,12 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 		})
 	}
 
-	text = oneLine(text)
-
-	// A credential with a space in it matches only now when the text has other white
-	// space there, such as a line break. An invalid byte is now U+FFFD, which a
-	// credential can hold too.
-	var folded []replacement
-
-	for _, spelling := range replacements {
-		form := oneLine(spelling.form)
-		if form != "" && (form != spelling.form || strings.ContainsAny(form, " \uFFFD")) {
-			folded = append(folded, replacement{form, spelling.shown})
-		}
-	}
-
-	text = newReplacer(folded).Replace(text)
-
 	// The text is cut last, because a credential that is cut would not match.
 	return msgtext.Ellipsis(text, maxServerText)
 }
 
-// newReplacer makes a replacer for the spellings of credentials. It sorts them so that
-// the longest matches first, because a shorter one can be the start of it.
+// newReplacer makes a replacer for the spellings of credentials in a text on one line.
+// The longest spelling matches first, because a shorter one can be the start of it.
 //
 // Parameters:
 //   - replacements: the spellings.
@@ -329,11 +319,19 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 // Returns:
 //   - *strings.Replacer: the replacer.
 func newReplacer(replacements []replacement) *strings.Replacer {
+	for i := range replacements {
+		replacements[i].form = oneLine(replacements[i].form)
+	}
+
 	slices.SortStableFunc(replacements, func(a, b replacement) int { return cmp.Compare(len(b.form), len(a.form)) })
 
 	pairs := make([]string, 0, 2*len(replacements)) //nolint:mnd // The replacer takes pairs.
+
 	for _, spelling := range replacements {
-		pairs = append(pairs, spelling.form, spelling.shown)
+		// A credential of white space alone leaves nothing to look for.
+		if spelling.form != "" {
+			pairs = append(pairs, spelling.form, spelling.shown)
+		}
 	}
 
 	return strings.NewReplacer(pairs...)
@@ -403,8 +401,9 @@ func requestSecrets(req *http.Request) []string {
 	return append(secrets, parts...)
 }
 
-// oneLine puts text on one line. Each run of spaces and unprintable characters becomes
-// one space. A run at either end is left out.
+// oneLine puts text on one line. Each run of spaces, unprintable characters and invalid
+// bytes becomes one space. So does U+FFFD, which stands for an invalid byte. A run at
+// either end is left out.
 //
 // Parameters:
 //   - text: the text.
@@ -417,7 +416,7 @@ func oneLine(text string) string {
 	spaced := false
 
 	for _, char := range text {
-		if char == ' ' || !unicode.IsPrint(char) {
+		if char == ' ' || char == utf8.RuneError || !unicode.IsPrint(char) {
 			spaced = line.Len() > 0
 
 			continue

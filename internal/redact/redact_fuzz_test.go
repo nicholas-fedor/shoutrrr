@@ -156,16 +156,11 @@ func FuzzServerText(f *testing.F) {
 
 		req := newRequest(t, "https://example.com/")
 
-		forms := []string{secret, url.QueryEscape(secret), url.PathEscape(secret), mixed, string(quoted[1 : len(quoted)-1])}
+		// spaced has a line break and a tab in place of each space, and an invalid byte in
+		// place of each U+FFFD.
+		spaced := strings.NewReplacer(" ", "\r\n\t", "\uFFFD", "\xff").Replace(secret)
 
-		// The last form has a line break and a tab in place of each space. It has an
-		// invalid byte in place of each U+FFFD. The text after a credential that is not
-		// valid UTF-8 could complete its last character.
-		if utf8.ValidString(secret) {
-			forms = append(forms, strings.NewReplacer(" ", "\r\n\t", "\uFFFD", "\xff").Replace(secret))
-		}
-
-		for _, sent := range forms {
+		for _, sent := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret), mixed, string(quoted[1 : len(quoted)-1]), spaced} {
 			got := ServerText(prefix+sent+suffix, req, secret)
 
 			assert.NotContains(t, got, testSecret, "the credential was sent as %q", sent)

@@ -7,7 +7,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,6 +92,11 @@ func TestSendLeavesOutRepeatedLogin(t *testing.T) {
 			replies: []string{"535-5.7.8 Wrong password " + password[:3] + "\r\n535-" + password[3:15] + "\r\n535 " + password[15:]},
 			want:    `535 "5.7.8 Wrong password [redacted]"`,
 		},
+		"PLAIN password broken at its space beside the response in short pieces": {
+			auth:    "plain",
+			replies: []string{"535-5.7.8 Wrong password " + password[:11] + "\r\n535-" + password[12:] + " in\r\n535-" + inPieces(plain, "\r\n535-") + "\r\n535 See help"},
+			want:    `535 "5.7.8 Wrong password [redacted] in [redacted] See help"`,
+		},
 		"PLAIN response alone": {
 			auth:    "plain",
 			replies: []string{plain},
@@ -154,8 +159,18 @@ func TestSendLeavesOutRepeatedLogin(t *testing.T) {
 		},
 		"XOAUTH2 command in short pieces": {
 			auth:    "oauth2",
-			replies: []string{"500-unknown command " + strings.Join(regexp.MustCompile(".{1,5}").FindAllString(xoauth2, -1), "\r\n500-") + "\r\n500 "},
-			want:    `500 "unknown command [redacted]"`,
+			replies: []string{"500-unknown command " + inPieces(xoauth2, "\r\n500-") + "\r\n500 See help"},
+			want:    `500 "unknown command [redacted] See help"`,
+		},
+		"XOAUTH2 command in short pieces on indented lines": {
+			auth:    "oauth2",
+			replies: []string{"500-unknown command " + inPieces(xoauth2, " \r\n500- \t") + "\r\n500 See help"},
+			want:    `500 "unknown command [redacted] See help"`,
+		},
+		"XOAUTH2 command shortened, in upper case and in short pieces": {
+			auth:    "oauth2",
+			replies: []string{"500-unknown command " + inPieces(strings.ToUpper(xoauth2[:18]), "\r\n500-") + "...\r\n500 See help"},
+			want:    `500 "unknown command [redacted]... See help"`,
 		},
 	}
 
@@ -324,8 +339,25 @@ func TestReplyErrorManyParts(t *testing.T) {
 	assert.NotContains(t, refused.Msg, b64(response)[:6])
 }
 
+// TestReplyErrorSplitPart verifies that a part of the login is removed when the server
+// puts characters inside it that the error shows as a space. The text around it stays.
+func TestReplyErrorSplitPart(t *testing.T) {
+	t.Parallel()
+
+	const response = "\x00user\x00SECRETword"
+
+	config := &Config{Password: "SECRETword"}
+
+	for _, separator := range []string{" ", "\n \t", "\x00", "\u00a0", "\u200b", "\xff"} {
+		text := "bad  login " + inPieces(b64(response), separator) + " or " + inPieces("SECRETword", separator) + " é"
+		err := config.replyError(&textproto.Error{Code: 500, Msg: text}, [][]byte{[]byte(response)})
+
+		assert.Equal(t, &textproto.Error{Code: 500, Msg: "bad login [redacted] or [redacted] é"}, err, "the pieces were separated by %q", separator)
+	}
+}
+
 // TestReplyErrorCutPart verifies that nothing of the login stays at the end of a long
-// reply when the cut leaves fewer than 6 characters of it.
+// reply when the cut goes through a part of it.
 func TestReplyErrorCutPart(t *testing.T) {
 	t.Parallel()
 
@@ -334,18 +366,16 @@ func TestReplyErrorCutPart(t *testing.T) {
 	config := &Config{Password: "SECRETword"}
 	part := strings.ToUpper(b64(response)[:20])
 
-	// tests maps how many characters of the part come before the cut, which is after
-	// 494 characters, to what the error shows for them.
-	tests := map[int]string{1: "", 3: "", 5: "", 10: "[redacted]"}
-
-	for size, shown := range tests {
+	// Each size is how many characters of the part come before the cut, which is after
+	// 494 characters.
+	for _, size := range []int{1, 5, 6, 10} {
 		t.Run(fmt.Sprintf("%d characters", size), func(t *testing.T) {
 			t.Parallel()
 
 			start := strings.Repeat(".", 494-size)
 			err := config.replyError(&textproto.Error{Code: 500, Msg: start + part + " is wrong"}, [][]byte{[]byte(response)})
 
-			assert.Equal(t, &textproto.Error{Code: 500, Msg: start + shown + " [...]"}, err)
+			assert.Equal(t, &textproto.Error{Code: 500, Msg: start + "[redacted]"[:size] + " [...]"}, err)
 		})
 	}
 }
@@ -362,18 +392,36 @@ func TestReplyErrorCutText(t *testing.T) {
 	assert.Equal(t, &textproto.Error{Code: 500, Msg: text[:494] + " [...]"}, err)
 }
 
-// TestReplyErrorOversized verifies that a reply of more than 64 KiB is left out. The
+// TestReplyErrorOversized verifies that a reply of more than 16 KiB is left out. The
 // reply code stays.
 func TestReplyErrorOversized(t *testing.T) {
 	t.Parallel()
 
 	config := &Config{Password: "SECRETword"}
-	text := "SECRETword" + strings.Repeat(" ", 64<<10-len("SECRETword"))
+	text := "SECRETword" + strings.Repeat(" ", 16<<10-len("SECRETword"))
 
 	assert.Equal(t, &textproto.Error{Code: 554, Msg: "[redacted]"},
 		config.replyError(&textproto.Error{Code: 554, Msg: text}, nil))
 	assert.Equal(t, &textproto.Error{Code: 554, Msg: "the reply is too long to show"},
 		config.replyError(&textproto.Error{Code: 554, Msg: text + " "}, nil))
+}
+
+// TestReplyErrorEscapedLogin verifies that the login is removed when the server writes it
+// with escapes, such as in a URL.
+func TestReplyErrorEscapedLogin(t *testing.T) {
+	t.Parallel()
+
+	config := &Config{Password: "SECRET/word&"}
+	err := config.replyError(&textproto.Error{Code: 535, Msg: "See https://example.com/?p=SECRET%2Fword%26 for help"}, nil)
+
+	assert.Equal(t, &textproto.Error{Code: 535, Msg: "See https://example.com for help"}, err)
+
+	// The base64 form is "+/+/+/+/", so nothing is left of it between the escapes.
+	const response = "\xfb\xff\xbf\xfb\xff\xbf"
+
+	err = config.replyError(&textproto.Error{Code: 535, Msg: "Bad login " + url.QueryEscape(b64(response))}, [][]byte{[]byte(response)})
+
+	assert.Equal(t, &textproto.Error{Code: 535, Msg: "Bad login [redacted]"}, err)
 }
 
 // TestReplyErrorMalformed verifies that the error for a malformed reply leaves out a
@@ -405,4 +453,22 @@ func TestReplyErrorKeepsOtherErrors(t *testing.T) {
 	for _, err := range []error{io.EOF, context.DeadlineExceeded, errWrongHostName} {
 		assert.Equal(t, err, config.replyError(err, nil))
 	}
+}
+
+// inPieces breaks a value into pieces of 5 characters, each of which is too short to be
+// recognized on its own.
+//
+// Parameters:
+//   - value: the value.
+//   - separator: the text between two pieces.
+//
+// Returns:
+//   - string: the pieces with the separators.
+func inPieces(value, separator string) string {
+	var pieces []string
+	for piece := range slices.Chunk([]byte(value), 5) {
+		pieces = append(pieces, string(piece))
+	}
+
+	return strings.Join(pieces, separator)
 }

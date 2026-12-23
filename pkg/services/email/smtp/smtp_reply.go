@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 )
@@ -28,11 +30,9 @@ type recordedAuth struct {
 
 // Limits on the search for the login in a reply.
 const (
-	// cutMark ends the text of a reply that [redact.ServerText] has cut.
-	cutMark = " [...]"
 	// maxReplyText is the size in bytes up to which an error shows a reply. A line of a
-	// reply holds at most 512 bytes, so a real reply is far smaller.
-	maxReplyText = 64 << 10
+	// reply holds at most 512 bytes, so this is enough for 32 full lines.
+	maxReplyText = 16 << 10
 	// minPartSize is the length from which a part of a sent value is removed from a
 	// reply. Shorter parts give away too little, and ordinary words would match them.
 	minPartSize = 6
@@ -110,7 +110,7 @@ func (c *Config) replyError(err error, responses [][]byte) error {
 }
 
 // replyText removes the login from the text of a server's reply. It leaves out the
-// whole text when that is larger than 64 KiB.
+// whole text when that is larger than 16 KiB.
 //
 // Parameters:
 //   - text: the text.
@@ -147,77 +147,148 @@ func (c *Config) replyText(text string, responses [][]byte) string {
 
 	// The error for a malformed reply quotes it as a Go string.
 	quoted := strconv.Quote(c.Password)
-	credentials := append([]string{c.Password, quoted[1 : len(quoted)-1]}, sent...)
+	passwords := []string{c.Password, quoted[1 : len(quoted)-1]}
 
-	// A sent value can be too short for the search for parts, which ignores the letter
-	// case.
-	for _, value := range sent {
-		credentials = append(credentials, strings.ToUpper(value), strings.ToLower(value))
-	}
-
-	// A server that breaks lines at a fixed length can break one inside a credential.
-	// Joining the lines puts the credential together again.
-	joined := strings.ReplaceAll(text, "\n", "")
-	if slices.ContainsFunc(credentials, func(credential string) bool {
-		return strings.Count(joined, credential) > strings.Count(text, credential)
-	}) {
-		text = joined
-	}
-
-	// Whole credentials go first. A part of a response can also occur inside the
-	// password, and the rest of the password would then stay. This also cuts the text,
-	// so the slower search for parts does not run on a whole reply.
-	text = redact.ServerText(text, nil, credentials...)
-
-	// A placeholder can be longer than the part it replaces, so the text is cut again.
-	return redact.ServerText(removeParts(text, sent), nil)
+	// The login is removed before the text is cut, because the cut can leave a part that
+	// is too short to be recognized. ServerText finds the login with escapes too.
+	return redact.ServerText(removeLogin(text, passwords, sent), nil, slices.Concat(passwords, sent)...)
 }
 
-// removeParts replaces each part of a sent value in text that has at least 6
-// characters. A server can shorten what it repeats or write it in upper case. A
-// shorter part goes too when it is at the end of a text that was cut, because the cut
-// can have shortened it.
+// removeLogin replaces the login in text. That covers each copy of a password or of a
+// sent value, and each part of a sent value that has at least 6 characters.
+//
+// A server can break a line anywhere, so white space and unprintable characters do not
+// matter. It can also shorten a sent value or write it in upper case.
 //
 // Parameters:
 //   - text: the text of a reply.
-//   - sent: the values to look for, such as the responses in base64.
+//   - passwords: the spellings of the password.
+//   - sent: the values that authentication has sent, such as the responses in base64.
 //
 // Returns:
-//   - string: the text with a placeholder for each part.
-func removeParts(text string, sent []string) string {
-	lowered := strings.ToLower(strings.Join(sent, ""))
+//   - string: the text with a placeholder for each copy and part.
+func removeLogin(text string, passwords, sent []string) string {
+	solid, offsets := withoutSpace(text)
+	lowered := lowerASCII(solid)
+
+	whole := make([]string, 0, len(passwords))
+
+	for _, password := range passwords {
+		value, _ := withoutSpace(password)
+		whole = append(whole, value)
+	}
+
+	partial := make([]string, 0, len(sent))
+
+	for _, response := range sent {
+		value, _ := withoutSpace(response)
+		partial = append(partial, lowerASCII(value))
+	}
 
 	var cleaned strings.Builder
 
-	for text != "" {
-		// size ends up one byte past the longest part at the start of text.
-		size := minPartSize
-		for size <= len(text) && strings.Contains(lowered, strings.ToLower(text[:size])) {
-			size++
+	// written is how much of text is in cleaned or replaced.
+	written := 0
+
+	for start := 0; start < len(solid); {
+		size := 0
+
+		for _, value := range whole {
+			if strings.HasPrefix(solid[start:], value) {
+				size = max(size, len(value))
+			}
 		}
 
-		if size == minPartSize {
-			cleaned.WriteByte(text[0])
-			text = text[1:]
+		for _, value := range partial {
+			size = max(size, partSize(lowered[start:], value))
+		}
+
+		if size == 0 {
+			start++
 
 			continue
 		}
 
+		cleaned.WriteString(text[written:offsets[start]])
 		cleaned.WriteString(redact.Placeholder)
 
-		text = text[size-1:]
+		start += size
+		written = offsets[start-1] + 1
 	}
 
-	kept, cut := strings.CutSuffix(cleaned.String(), cutMark)
-	if !cut {
-		return kept
+	cleaned.WriteString(text[written:])
+
+	return cleaned.String()
+}
+
+// partSize finds a part of value at the start of text.
+//
+// Parameters:
+//   - text: the text.
+//   - value: the value.
+//
+// Returns:
+//   - int: the size of the longest part, which is 0 when it has fewer than 6 characters
+//     and is not the whole value.
+func partSize(text, value string) int {
+	if len(value) < minPartSize {
+		if strings.HasPrefix(text, value) {
+			return len(value)
+		}
+
+		return 0
 	}
 
-	// Every value contains an empty tail, which ends the loop.
-	tail := kept[max(0, len(kept)-minPartSize+1):]
-	for !strings.Contains(lowered, strings.ToLower(tail)) {
-		tail = tail[1:]
+	size := 0
+	for next := minPartSize; next <= len(text) && strings.Contains(value, text[:next]); next++ {
+		size = next
 	}
 
-	return strings.TrimSuffix(kept, tail) + cutMark
+	return size
+}
+
+// withoutSpace leaves out what [redact.ServerText] shows as a space, which is white space,
+// unprintable characters and invalid bytes.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the rest of the text.
+//   - []int: where each byte of it is in text.
+func withoutSpace(text string) (string, []int) {
+	solid := make([]byte, 0, len(text))
+	offsets := make([]int, 0, len(text))
+
+	for start, char := range text {
+		if char == ' ' || char == utf8.RuneError || !unicode.IsPrint(char) {
+			continue
+		}
+
+		for offset := start; offset < start+utf8.RuneLen(char); offset++ {
+			solid = append(solid, text[offset])
+			offsets = append(offsets, offset)
+		}
+	}
+
+	return string(solid), offsets
+}
+
+// lowerASCII writes the ASCII letters of text in lower case. The size of the text stays
+// the same, which other letters could change.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the text in lower case.
+func lowerASCII(text string) string {
+	lowered := []byte(text)
+	for i, char := range lowered {
+		if 'A' <= char && char <= 'Z' {
+			lowered[i] = char - 'A' + 'a'
+		}
+	}
+
+	return string(lowered)
 }
