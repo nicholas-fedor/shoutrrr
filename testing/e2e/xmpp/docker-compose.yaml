@@ -15,7 +15,7 @@
 
 services:
   ejabberd:
-    image: ghcr.io/processone/ejabberd:26.09@sha256:ec5cf7bc85627fd9bde47309a34600d6c16895e9808807ec9ff57426f2508115
+    image: ghcr.io/processone/ejabberd:26.12@sha256:b7186d22578f7fd0590995ffcf79a29cd543eb346c37d5fa6513c0d4edd3a170
     container_name: shoutrrr-xmpp-ejabberd
     ports:
       - "127.0.0.1:5222:5222"
