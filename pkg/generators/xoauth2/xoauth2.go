@@ -364,8 +364,14 @@ func runOAuth2Flow(
 
 	token, err := flowConf.Exchange(exchangeCtx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		// The verification code is a credential, so the error leaves it out.
-		return nil, fmt.Errorf("%w: %w", ErrTokenExchangeFailed, redact.URLError(err))
+		// The provider's own error stays whole, which lets a caller read its code
+		// and status. Any other error can quote a reply that repeats the
+		// verification code.
+		if _, rejected := errors.AsType[*oauth2.RetrieveError](err); !rejected {
+			err = redact.URLError(err)
+		}
+
+		return nil, fmt.Errorf("%w: %w", ErrTokenExchangeFailed, err)
 	}
 
 	sender, err := ask(lines, output, "Enter sender e-mail: ", "sender email")
