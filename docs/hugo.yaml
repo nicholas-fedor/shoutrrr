@@ -100,6 +100,9 @@ module:
         # theme's hook callable as a partial, so the site's hook can end with it.
         - source: layouts/_markup/render-link.html
           target: layouts/_partials/hextra/render-link.html
+        # The site's table of contents wraps the theme's in the same way.
+        - source: layouts/_partials/toc.html
+          target: layouts/_partials/hextra/toc.html
         - source: assets
           target: assets
         - source: i18n
