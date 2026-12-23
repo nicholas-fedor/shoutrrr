@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -447,6 +448,10 @@ var invalidHosts = []string{"[srv.example]", "srv.example:99999", "srv example"}
 // contractLevels are the message levels that the explicit_defaults and
 // config_only_service checks send at.
 var contractLevels = []types.MessageLevel{types.Debug, types.Info, types.Warning, types.Error}
+
+// basicCredentials matches HTTP Basic credentials and captures their base64, in
+// which the leak checks look for a secret.
+var basicCredentials = regexp.MustCompile(`Basic ([A-Za-z0-9+/]+=*)`)
 
 // undefinedEnumValues are values that no enum of a service defines, which the
 // checked_config check gives each enum field in turn.
@@ -3821,8 +3826,8 @@ func runNoSecretLeaksDefault(t *testing.T, fx *fixture) failure {
 
 // runNoSecretLeaksMalformed verifies that secrets never appear in errors or logs
 // when a server repeats the request in a reply that net/http cannot parse, whose
-// error quotes the malformed line. The line is a header of the reply first and
-// a trailer after the body next.
+// error quotes the malformed line. The line is a header of the reply first. It is
+// then a trailer after the body of a success reply and of an error reply.
 //
 // Parameters:
 //   - t: the test for this case.
@@ -3838,9 +3843,13 @@ func runNoSecretLeaksMalformed(t *testing.T, fx *fixture) failure {
 		return failure{}
 	}
 
+	// chunkedBody ends where a trailer can follow.
+	const chunkedBody = "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n"
+
 	for _, start := range []string{
 		"HTTP/1.1 200 OK\r\n",
-		"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n",
+		"HTTP/1.1 200 OK\r\n" + chunkedBody,
+		"HTTP/1.1 400 Bad Request\r\n" + chunkedBody,
 	} {
 		var result failure
 
@@ -5102,7 +5111,8 @@ func respond(fx *fixture, failTransport bool) func(*http.Request) (*http.Respons
 }
 
 // checkLeaks sends through service, when it initialized, and reports a secret from
-// the fixture that appears in the resulting error or the captured logs.
+// the fixture that appears in the resulting error or the captured logs, as it is or
+// in the base64 of HTTP Basic credentials.
 //
 // Parameters:
 //   - service: the located service, or nil when initialization failed.
@@ -5123,6 +5133,12 @@ func (e *env) checkLeaks(service types.Service, initErr error) failure {
 	output := e.logs.String()
 	if err != nil {
 		output += "\n" + err.Error()
+	}
+
+	for _, credentials := range basicCredentials.FindAllStringSubmatch(output, -1) {
+		if decoded, err := base64.StdEncoding.DecodeString(credentials[1]); err == nil {
+			output += "\n" + string(decoded)
+		}
 	}
 
 	for _, secret := range e.fx.secrets {

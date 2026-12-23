@@ -279,8 +279,8 @@ func TestURLErrorKeepsOtherQuotedText(t *testing.T) {
 }
 
 // TestURLErrorRedactsAfterQuotedError verifies that a URL and a server's text are
-// removed when a custom HTTP client quotes another error before them or around
-// them. The quotes after that error's text do not start with an opening one.
+// removed when a custom HTTP client puts other quotes before them or around them.
+// The first quote after an unsafe text is then not always an opening one.
 func TestURLErrorRedactsAfterQuotedError(t *testing.T) {
 	t.Parallel()
 
@@ -294,6 +294,10 @@ func TestURLErrorRedactsAfterQuotedError(t *testing.T) {
 		"URL after a quoted error": {
 			msg:  fmt.Sprintf(`first try: "stream error: CANCEL", second try: parse %q: invalid URI`, "/"+testSecret),
 			want: `first try: "stream error: CANCEL"[redacted]": invalid URI`,
+		},
+		"URL between quotes without a pair": {
+			msg:  fmt.Sprintf(`stream error: 5" disk, parse %q: invalid URI, 3" disk`, "/"+testSecret),
+			want: `stream error: 5"[redacted]" disk`,
 		},
 		"reply after a quoted error": {
 			msg:  `first try: "stream error: CANCEL", second try: ` + reply,
@@ -434,6 +438,14 @@ func TestServerText(t *testing.T) {
 		"HTTP/2 connection closed by the server": {
 			msg:  fmt.Sprintf("http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug=%q", testSecret),
 			want: `http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR, debug="[redacted]"`,
+		},
+		"several strings": {
+			msg:  fmt.Sprintf("http: message cannot contain multiple Content-Length headers; got %q", []string{"1", testSecret}),
+			want: `http: message cannot contain multiple Content-Length headers; got ["[redacted]"]`,
+		},
+		"between quotes without a pair": {
+			msg:  fmt.Sprintf(`stream error: 5" disk, malformed HTTP response %q, 3" disk`, testSecret),
+			want: `stream error: 5"[redacted]" disk`,
 		},
 	}
 

@@ -20,13 +20,8 @@ type redactedError struct {
 	msg string
 }
 
-// Texts that replace redacted ones.
-const (
-	// Placeholder replaces a URL that cannot be reduced to its scheme and host.
-	Placeholder = "[redacted]"
-	// quotedPlaceholder replaces a quoted string.
-	quotedPlaceholder = `"` + Placeholder + `"`
-)
+// Placeholder replaces a URL that cannot be reduced to its scheme and host.
+const Placeholder = "[redacted]"
 
 // ErrInvalidURL replaces the detail of a URL parse error, which can quote the URL.
 var ErrInvalidURL = errors.New("invalid URL")
@@ -35,13 +30,8 @@ var ErrInvalidURL = errors.New("invalid URL")
 var (
 	// urlPattern matches an absolute URL in free text.
 	urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'\\]+`)
-	// quotedText matches a string as the %q verb writes it.
-	quotedText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
-	// quotedSpan matches everything from the first quote to the last.
-	quotedSpan = regexp.MustCompile(`(?s)".*"`)
 	// unsafeQuotes lists texts after which net/http and net/url quote a URL or
-	// the text of a server. Every string quoted from the first of them on is
-	// replaced.
+	// the text of a server.
 	unsafeQuotes = [...]string{
 		// A URL that could not be parsed, or a part of it.
 		`Location header "`,
@@ -93,9 +83,10 @@ func RequestURL(rawURL string) string {
 // from a custom HTTP client, has the URLs in its message redacted instead.
 //
 // net/http also quotes the text of a reply it cannot parse, such as a malformed
-// header line. A server can repeat a credential from the request there. That
-// text is replaced with a quoted [Placeholder]. Other quoted text is kept, such
-// as an invalid request method or the error code of a token server.
+// header line. A server can repeat a credential from the request there. Everything
+// from the first quote of such a report to the last quote of the message is
+// replaced with [Placeholder]. Other quoted text is kept, such as an invalid
+// request method or the error code of a token server.
 //
 // Parameters:
 //   - err: the error to redact, which may be nil.
@@ -120,9 +111,9 @@ func URLError(err error) error {
 //
 // net/http quotes a malformed trailer in that error. It also quotes the data an
 // HTTP/2 server sends when it closes the connection. Either can repeat a
-// credential from the request. Each quoted string is replaced with a quoted
-// [Placeholder]. The original error stays matchable with errors.Is and keeps its
-// Timeout and Temporary classification.
+// credential from the request. Everything between the first quote and the last is
+// replaced with [Placeholder]. The original error stays matchable with errors.Is
+// and keeps its Timeout and Temporary classification.
 //
 // Parameters:
 //   - err: the read error, which may be nil.
@@ -136,7 +127,7 @@ func ReadError(err error) error {
 
 	msg := err.Error()
 
-	redacted := quotedText.ReplaceAllLiteralString(msg, quotedPlaceholder)
+	redacted := redactQuoted(msg)
 	if redacted == msg {
 		return err
 	}
@@ -174,18 +165,7 @@ func redactCause(cause error) error {
 			}
 		}
 
-		if from < len(msg) {
-			pattern := quotedText
-
-			// A custom HTTP client can quote one error in the message of another.
-			// When a quote is still open here, the next one closes it and the
-			// quotes that follow cannot be paired.
-			if strings.Contains(quotedText.ReplaceAllLiteralString(msg[:from], ""), `"`) {
-				pattern = quotedSpan
-			}
-
-			redacted = msg[:from] + pattern.ReplaceAllLiteralString(msg[from:], quotedPlaceholder)
-		}
+		redacted = msg[:from] + redactQuoted(msg[from:])
 	}
 
 	if strings.Contains(redacted, "://") {
@@ -197,6 +177,26 @@ func redactCause(cause error) error {
 	}
 
 	return &redactedError{err: cause, msg: redacted}
+}
+
+// redactQuoted replaces everything between the first quote in text and the last.
+// The quotes between them are not paired, because a message can nest them or hold
+// one that stands alone. Pairing them could then mistake a quoted credential for
+// the text between two quoted strings and keep it.
+//
+// Parameters:
+//   - text: the text to redact.
+//
+// Returns:
+//   - string: text with [Placeholder] between those quotes, or text itself when
+//     it holds fewer than two.
+func redactQuoted(text string) string {
+	first, last := strings.IndexByte(text, '"'), strings.LastIndexByte(text, '"')
+	if first == last {
+		return text
+	}
+
+	return text[:first+1] + Placeholder + text[last:]
 }
 
 // Error returns the redacted message.
