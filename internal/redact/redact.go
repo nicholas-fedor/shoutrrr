@@ -34,9 +34,9 @@ const Placeholder = "[redacted]"
 
 // Limits on the text of a server.
 const (
-	// minRequestSecret is the length from which a password or a part of the query
-	// of a request is taken for a credential.
-	minRequestSecret = 6
+	// minQuerySecret is the length from which a part of a request's query is taken
+	// for a credential.
+	minQuerySecret = 6
 	// maxServerText is the most characters of a server's text that is shown. The
 	// longest texts that providers document are about 350 characters, such as
 	// Microsoft's OAuth2 error descriptions.
@@ -178,9 +178,9 @@ func ReadError(err error) error {
 // The path of the request URL is replaced only after the host, whose letter case does
 // not matter. The host itself stays, except when a credential is a part of it.
 //
-// A password or a part of the query that the request's URL or header holds is kept
-// when it is shorter than 6 characters, because other text can hold it by chance. A
-// version number is one example. A passed credential is removed at any length.
+// A part of the request's query is kept when it is shorter than 6 characters, because
+// it can be an ordinary value such as a version number. Pass a credential in the query
+// that can be that short. Every other credential is removed at any length.
 //
 // Parameters:
 //   - text: the text to prepare.
@@ -317,25 +317,29 @@ func addresses(text, host, path string) []string {
 //   - req: the request.
 //
 // Returns:
-//   - []string: the credentials after the scheme of the Authorization header. The
-//     password of either place, the URL's Basic credentials, its whole query and each
-//     query value follow, except for those shorter than 6 characters.
+//   - []string: the credentials after the scheme of the Authorization header, the
+//     password of either place and the URL's Basic credentials. One that the request
+//     lacks can be empty. The whole query and each query value follow, except for those
+//     shorter than 6 characters.
 func requestSecrets(req *http.Request) []string {
 	_, credentials, _ := strings.Cut(req.Header.Get("Authorization"), " ")
 	_, headerPassword, _ := req.BasicAuth()
+	secrets := []string{credentials, headerPassword}
 
 	// net/http sends the user information of a URL as Basic credentials.
-	urlPassword, _ := req.URL.User.Password()
-	basic := base64.StdEncoding.EncodeToString([]byte(req.URL.User.Username() + ":" + urlPassword))
+	if user := req.URL.User; user != nil {
+		password, _ := user.Password()
+		secrets = append(secrets, password, base64.StdEncoding.EncodeToString([]byte(user.Username()+":"+password)))
+	}
 
-	parts := []string{headerPassword, urlPassword, basic, req.URL.RawQuery}
+	parts := []string{req.URL.RawQuery}
 	for _, values := range req.URL.Query() {
 		parts = append(parts, values...)
 	}
 
-	parts = slices.DeleteFunc(parts, func(part string) bool { return len(part) < minRequestSecret })
+	parts = slices.DeleteFunc(parts, func(part string) bool { return len(part) < minQuerySecret })
 
-	return append(parts, credentials)
+	return append(secrets, parts...)
 }
 
 // shortLine puts text on one line and cuts it to 500 characters. Each run of spaces

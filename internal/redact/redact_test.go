@@ -689,6 +689,11 @@ func TestServerTextRequestURL(t *testing.T) {
 			text:       "unknown user:SECRETpassword",
 			want:       "unknown user:[redacted]",
 		},
+		"short password": {
+			requestURL: "https://u:abc@login.example.com/",
+			text:       "unknown u:abc or " + base64.StdEncoding.EncodeToString([]byte("u:abc")),
+			want:       "unknown u:[redacted] or [redacted]",
+		},
 		"password that is a part of the host": {
 			requestURL: "https://user:SecretLabel@secretlabel.example.com/api/hook",
 			text:       "no route for https://secretlabel.example.com/api/hook or SecretLabel.example.com/api/hook or https://SecretLabel.example.com/",
@@ -711,8 +716,7 @@ func TestServerTextRequestURL(t *testing.T) {
 }
 
 // TestServerTextAuthorization verifies that the credentials in the Authorization header
-// are removed from text. A password is removed on its own too, except for one so short
-// that other text can hold it by chance.
+// are removed from text. A password is removed on its own too, whatever its length.
 func TestServerTextAuthorization(t *testing.T) {
 	t.Parallel()
 
@@ -746,10 +750,15 @@ func TestServerTextAuthorization(t *testing.T) {
 			text:   "no route for https://secretlabel.example.com/api/hook or secretlabel.example.com/api/hook",
 			want:   "no route for [redacted] or [redacted]",
 		},
-		"basic credentials with a password of 5 characters": {
-			header: "Basic " + basic("12345"),
-			text:   "error 12345 for " + basic("12345"),
-			want:   "error 12345 for [redacted]",
+		"basic credentials with a short password": {
+			header: "Basic " + basic("abc"),
+			text:   "unknown user:abc or " + basic("abc"),
+			want:   "unknown user:[redacted] or [redacted]",
+		},
+		"basic credentials without a password": {
+			header: "Basic " + basic(""),
+			text:   "unknown user: or " + basic(""),
+			want:   "unknown user: or [redacted]",
 		},
 	}
 

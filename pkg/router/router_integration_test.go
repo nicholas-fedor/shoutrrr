@@ -1398,10 +1398,6 @@ func TestIntegrationMaskedConfig(t *testing.T) {
 	t.Parallel()
 
 	for _, fx := range fixtures {
-		if len(fx.secrets) == 0 {
-			continue
-		}
-
 		t.Run(fx.scheme, func(t *testing.T) {
 			t.Parallel()
 
