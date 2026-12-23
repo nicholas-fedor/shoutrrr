@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Name the status when retries run out by @nicholas-fedor in [#2619](https://github.com/nicholas-fedor/shoutrrr/pull/2619)
 - Name the status when an error reply breaks off by @nicholas-fedor in [#2617](https://github.com/nicholas-fedor/shoutrrr/pull/2617)
 - Count a send as delivered when its success reply breaks off by @nicholas-fedor in [#2615](https://github.com/nicholas-fedor/shoutrrr/pull/2615)
 - Report the real outcome of home assistant and signalgrid sends by @nicholas-fedor in [#2613](https://github.com/nicholas-fedor/shoutrrr/pull/2613)
@@ -58,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update binwiederhier/ntfy:latest docker digest to 0d94544 by @renovate[bot] in [#2620](https://github.com/nicholas-fedor/shoutrrr/pull/2620)
+- Update nicholas-fedor/actionlint-action action to v1.0.20 by @renovate[bot] in [#2621](https://github.com/nicholas-fedor/shoutrrr/pull/2621)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1221.224243 by @renovate[bot] in [#2608](https://github.com/nicholas-fedor/shoutrrr/pull/2608)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1221.210116 by @renovate[bot] in [#2604](https://github.com/nicholas-fedor/shoutrrr/pull/2604)
 - Update securego/gosec action to v2.31.0 by @renovate[bot] in [#2605](https://github.com/nicholas-fedor/shoutrrr/pull/2605)
