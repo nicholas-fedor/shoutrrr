@@ -73,7 +73,7 @@ func dialClient(ctx context.Context, config *Config, dial types.DialContextFunc)
 
 		_ = conn.Close()
 
-		return nil, nil, fail(FailCreateSMTPClient, err)
+		return nil, nil, fail(FailCreateSMTPClient, config.replyError(err, nil))
 	}
 
 	return client, stop, nil

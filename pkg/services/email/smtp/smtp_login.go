@@ -1,7 +1,6 @@
 package smtp
 
 import (
-	"fmt"
 	"net/smtp"
 )
 
@@ -77,7 +76,7 @@ func isLocalhost(name string) bool {
 // Returns:
 //   - The next client response (username or password bytes), or nil when the exchange is finished.
 //   - A non-nil error if the server issues an unexpected additional challenge.
-func (a *loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+func (a *loginAuth) Next(_ []byte, more bool) ([]byte, error) {
 	if !more {
 		return nil, nil
 	}
@@ -93,7 +92,8 @@ func (a *loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 
 		return []byte(a.password), nil
 	default:
-		return nil, fmt.Errorf("%w: %q", errUnexpectedServerChallenge, fromServer)
+		// The challenge can repeat the password, so the error leaves it out.
+		return nil, errUnexpectedServerChallenge
 	}
 }
 

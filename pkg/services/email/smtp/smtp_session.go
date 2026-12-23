@@ -20,6 +20,8 @@ type session struct {
 	svc *Service
 	// mailboxes holds the sender and recipients parsed from config.
 	mailboxes *mailboxes
+	// responses holds what authentication has sent. Errors leave it out.
+	responses [][]byte
 	// config is the send's configuration. The session holds it by value, so the
 	// send's copy stays off the heap.
 	config Config
@@ -42,21 +44,23 @@ const (
 //   - An error if authentication cannot be configured or the server rejects it.
 func (s *session) auth() error {
 	mechanism, err := newAuth(&s.config)
-	if err != nil {
+	if err != nil || mechanism == nil {
 		return err
 	}
 
-	if mechanism != nil {
-		if err := s.client.Auth(mechanism); err != nil {
-			if s.config.grant() != grantNone {
-				s.svc.forgetToken(&s.config)
-			}
+	recorded := &recordedAuth{Auth: mechanism, responses: nil, storage: [2][]byte{}}
+	err = s.client.Auth(recorded)
+	s.responses = recorded.responses
 
-			return fail(FailAuthenticating, err)
-		}
+	if err == nil {
+		return nil
 	}
 
-	return nil
+	if s.config.grant() != grantNone {
+		s.svc.forgetToken(&s.config)
+	}
+
+	return fail(FailAuthenticating, s.config.replyError(err, s.responses))
 }
 
 // closeClient closes the SMTP client and logs a warning if Close fails.
@@ -107,7 +111,7 @@ func (s *session) deliver(ctx context.Context, message, boundary string) []error
 
 		if i > 0 {
 			if err := s.client.Reset(); err != nil {
-				errs = append(errs, fail(FailResetSession, err))
+				errs = append(errs, fail(FailResetSession, s.config.replyError(err, s.responses)))
 
 				break
 			}
@@ -191,7 +195,7 @@ func (s *session) quit(ctx context.Context, errs []error) []error {
 		// the record leaves it out.
 		s.svc.Warn(ctx, "session closure error ignored, because delivery succeeded")
 	} else {
-		errs = append(errs, fail(FailClosingSession, err))
+		errs = append(errs, fail(FailClosingSession, s.config.replyError(err, s.responses)))
 	}
 
 	s.closeIfOpen(ctx)
@@ -214,7 +218,7 @@ func (s *session) run(ctx context.Context, message string) error {
 	defer s.closeIfOpen(ctx)
 
 	if err := s.client.Hello(s.ehloName(ctx)); err != nil {
-		return fail(FailHandshake, err)
+		return fail(FailHandshake, s.config.replyError(err, s.responses))
 	}
 
 	var boundary string
@@ -267,16 +271,16 @@ func (s *session) run(ctx context.Context, message string) error {
 //   - An error if any SMTP command or message write fails.
 func (s *session) sendMessage(recipient mailbox, message, boundary string) error {
 	if err := s.client.Mail(s.mailboxes.from.path); err != nil {
-		return fail(FailSetSender, err)
+		return fail(FailSetSender, s.config.replyError(err, s.responses))
 	}
 
 	if err := s.client.Rcpt(recipient.path); err != nil {
-		return fail(FailSetRecipient, err)
+		return fail(FailSetRecipient, s.config.replyError(err, s.responses))
 	}
 
 	writeCloser, err := s.client.Data()
 	if err != nil {
-		return fail(FailOpenDataStream, err)
+		return fail(FailOpenDataStream, s.config.replyError(err, s.responses))
 	}
 
 	if err := writeHeaders(writeCloser, headers(&s.config, s.mailboxes.from, recipient, boundary)); err != nil {
@@ -295,7 +299,7 @@ func (s *session) sendMessage(recipient mailbox, message, boundary string) error
 	}
 
 	if err = writeCloser.Close(); err != nil {
-		return fail(FailCloseDataStream, err)
+		return fail(FailCloseDataStream, s.config.replyError(err, s.responses))
 	}
 
 	return nil
@@ -330,7 +334,7 @@ func (s *session) startTLS(ctx context.Context) error {
 	}
 
 	if err := s.client.StartTLS(newTLSConfig(&s.config)); err != nil {
-		return fail(FailEnableStartTLS, err)
+		return fail(FailEnableStartTLS, s.config.replyError(err, s.responses))
 	}
 
 	return nil

@@ -267,6 +267,12 @@ Every service follows the same rules, so services behave alike for users and for
 - Mark an existing exported client field deprecated instead of removing it.
   Clear it in `SetHTTPClient`, and send through `Holder.Prefer` with it, so whichever of the two the caller set last carries the sends.
 
+### Other Protocols
+
+- Keep credentials out of errors and log records when the server is not asked over HTTP, such as a mail server.
+  Pass the server's text through `redact.ServerText` with a nil request and every credential, in each form the service sent it.
+- Remove shortened copies too when servers of the protocol shorten what they repeat, as some SMTP servers do.
+
 ### TLS
 
 - Build TLS settings with `transport.TLSConfig` or `transport.InsecureTLSConfig` from `internal/transport`, which require TLS 1.2 or later.

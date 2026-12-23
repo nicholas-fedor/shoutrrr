@@ -161,6 +161,7 @@ func FuzzServerText(f *testing.F) {
 			assert.NotContains(t, got, testSecret, "the credential was sent as %q", sent)
 			assert.LessOrEqual(t, utf8.RuneCountInString(got), 500)
 			assert.False(t, strings.ContainsAny(got, "\r\n\t"), "the text is not one line: %q", got)
+			assert.NotContains(t, ServerText(prefix+sent+suffix, nil, secret), testSecret, "without a request, the credential was sent as %q", sent)
 		}
 	})
 }

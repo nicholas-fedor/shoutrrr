@@ -1,0 +1,175 @@
+package smtp
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"net/smtp"
+	"net/textproto"
+	"strconv"
+	"strings"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+)
+
+// recordedAuth is an [smtp.Auth] that keeps the responses it gives, so an error can
+// leave them out.
+type recordedAuth struct {
+	smtp.Auth
+
+	// responses holds each response that is not empty, in the order the client sent
+	// them. The client encodes them in base64.
+	responses [][]byte
+	// storage holds the first two responses, which is all that a login takes, without
+	// an allocation for each.
+	storage [2][]byte
+}
+
+// minPartSize is the length from which a part of a sent value is removed from a reply.
+// Shorter parts give away too little, and ordinary words would match them.
+const minPartSize = 6
+
+// Next gives the response to a challenge and keeps it.
+//
+// Parameters:
+//   - fromServer: the decoded challenge.
+//   - more: whether the server expects a response.
+//
+// Returns:
+//   - []byte: the response, which is nil when the exchange is over.
+//   - error: the error of the mechanism.
+func (a *recordedAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+	response, err := a.Auth.Next(fromServer, more)
+	if len(response) > 0 {
+		a.responses = append(a.responses, response)
+	}
+
+	return response, err //nolint:wrapcheck // The mechanism's own error is the result.
+}
+
+// Start begins the exchange and keeps the initial response.
+//
+// Parameters:
+//   - server: the server's name, TLS state and mechanisms.
+//
+// Returns:
+//   - string: the name of the mechanism.
+//   - []byte: the initial response, which is empty for a mechanism without one.
+//   - error: the error of the mechanism, such as for a connection without TLS.
+func (a *recordedAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	name, response, err := a.Auth.Start(server)
+
+	a.responses = a.storage[:0]
+	if len(response) > 0 {
+		a.responses = append(a.responses, response)
+	}
+
+	return name, response, err //nolint:wrapcheck // The mechanism's own error is the result.
+}
+
+// replyError removes the login from an error that holds a server's reply. It also puts
+// the reply on one line and cuts it to 500 characters.
+//
+// A server can repeat the command it refuses, whole or shortened, or name the password
+// in its own words. The rest of the reply stays, because it says what went wrong.
+//
+// Parameters:
+//   - err: the error of an SMTP command, which may be nil.
+//   - responses: the responses that authentication has sent so far, or nil before it.
+//
+// Returns:
+//   - error: a *textproto.Error with the same code for a refused command, or a
+//     textproto.ProtocolError for a malformed reply. Any other error is returned as it
+//     is, because it holds no reply.
+func (c *Config) replyError(err error, responses [][]byte) error {
+	if refused, ok := errors.AsType[*textproto.Error](err); ok {
+		return &textproto.Error{Code: refused.Code, Msg: c.replyText(refused.Msg, responses)}
+	}
+
+	if malformed, ok := errors.AsType[textproto.ProtocolError](err); ok {
+		return textproto.ProtocolError(c.replyText(string(malformed), responses)) //nolint:wrapcheck // The conversion makes a new error.
+	}
+
+	return err
+}
+
+// replyText removes the login from the text of a server's reply.
+//
+// Parameters:
+//   - text: the text.
+//   - responses: the responses that authentication has sent so far.
+//
+// Returns:
+//   - string: the text on one line of at most 500 characters.
+func (c *Config) replyText(text string, responses [][]byte) string {
+	// sent lists the generated values, whose parts match no ordinary words. A password
+	// that a user chose can hold such words, so only whole copies of it are removed.
+	sent := make([]string, 0, len(responses)+1)
+
+	for _, response := range responses {
+		sent = append(sent, base64.StdEncoding.EncodeToString(response))
+
+		// A weak password can be guessed from the challenge and the digest, which
+		// follows the username.
+		if c.Auth == AuthTypes.CRAMMD5 {
+			sent = append(sent, string(response[bytes.LastIndexByte(response, ' ')+1:]))
+		}
+	}
+
+	// A line of a reply holds at most 512 bytes, so a server has to shorten or split a
+	// long access token.
+	if c.Auth == AuthTypes.OAuth2 {
+		sent = append(sent, c.Password)
+	}
+
+	// The error for a malformed reply quotes it as a Go string.
+	quoted := strconv.Quote(c.Password)
+
+	// A server can break a line at a space of the password. A line break and the space
+	// on either side of it become one space, so the password still matches.
+	text = strings.NewReplacer(" \n ", " ", " \n", " ", "\n ", " ", "\n", " ").Replace(text)
+
+	// Whole credentials go first. A part of a response can also occur inside the
+	// password, and the rest of the password would then stay. This also cuts the text,
+	// so the slower search for parts does not run on a whole reply.
+	text = redact.ServerText(text, nil, append(sent, c.Password, quoted[1:len(quoted)-1])...)
+
+	// A placeholder can be longer than the part it replaces, so the text is cut again.
+	return redact.ServerText(removeParts(text, sent), nil)
+}
+
+// removeParts replaces each part of a sent value in text that has at least 6
+// characters. A server can shorten what it repeats or write it in upper case.
+//
+// Parameters:
+//   - text: the text of a reply.
+//   - sent: the values to look for, such as the responses in base64.
+//
+// Returns:
+//   - string: the text with a placeholder for each part.
+func removeParts(text string, sent []string) string {
+	lowered := strings.ToLower(strings.Join(sent, ""))
+
+	var cleaned strings.Builder
+
+	for text != "" {
+		// size ends up one byte past the longest part at the start of text.
+		size := minPartSize
+		for size <= len(text) && strings.Contains(lowered, strings.ToLower(text[:size])) {
+			size++
+		}
+
+		if size == minPartSize {
+			cleaned.WriteByte(text[0])
+			text = text[1:]
+
+			continue
+		}
+
+		cleaned.WriteString(redact.Placeholder)
+
+		text = text[size-1:]
+	}
+
+	return cleaned.String()
+}

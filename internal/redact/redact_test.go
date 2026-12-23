@@ -826,6 +826,17 @@ func TestServerTextWithoutCredentials(t *testing.T) {
 	assert.Equal(t, text, ServerText(text, &http.Request{URL: &url.URL{}}, ""))
 }
 
+// TestServerTextWithoutRequest verifies that only a passed credential is removed when
+// there is no request, and that all other text stays.
+func TestServerTextWithoutRequest(t *testing.T) {
+	t.Parallel()
+
+	const text = "5.7.8 Wrong password " + testSecret + ", see https://mail.example.com/help"
+
+	assert.Equal(t, "5.7.8 Wrong password [redacted], see https://mail.example.com/help", ServerText(text, nil, testSecret))
+	assert.Equal(t, text, ServerText(text, nil))
+}
+
 // TestRedactedErrorChainHidesCause verifies that no error reachable through the
 // exposed chain carries the original cause or its message, while sentinel
 // matching, Timeout and Temporary keep working.

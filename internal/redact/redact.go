@@ -199,7 +199,8 @@ func Status(code int) string {
 //
 // Parameters:
 //   - text: the text to prepare.
-//   - req: the request that the server answered.
+//   - req: the request that the server answered, or nil when only the passed credentials
+//     apply, such as for a mail server.
 //   - secrets: the other credentials the request carried. Empty ones are ignored.
 //
 // Returns:
@@ -207,6 +208,11 @@ func Status(code int) string {
 func ServerText(text string, req *http.Request, secrets ...string) string {
 	if text == "" {
 		return ""
+	}
+
+	// An empty request holds no credentials and no address.
+	if req == nil {
+		req = &http.Request{URL: &url.URL{}}
 	}
 
 	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return secret == "" })
