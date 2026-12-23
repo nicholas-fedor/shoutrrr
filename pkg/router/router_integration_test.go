@@ -1,6 +1,7 @@
 package router_test
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"reflect"
@@ -243,6 +245,9 @@ const (
 	// checkNoSecretLeaksDefault repeats the leak check with each service's own
 	// default HTTP client, as used by consumers that do not inject one.
 	checkNoSecretLeaksDefault = "no_secret_leaks_default_client"
+	// checkNoSecretLeaksMalformed repeats the leak check with a server that
+	// repeats each request in a reply net/http cannot parse.
+	checkNoSecretLeaksMalformed = "no_secret_leaks_malformed_reply"
 	// checkSendUsesContext verifies that the context passed to the router's
 	// SendContext reaches every request and dial a service makes.
 	checkSendUsesContext = "send_uses_context"
@@ -857,6 +862,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkClientFieldOrder, runClientFieldOrder},
 		{checkNoSecretLeaks, runNoSecretLeaks},
 		{checkNoSecretLeaksDefault, runNoSecretLeaksDefault},
+		{checkNoSecretLeaksMalformed, runNoSecretLeaksMalformed},
 		{checkSendUsesContext, runSendUsesContext},
 		{checkStandardKeyNames, runStandardKeyNames},
 		{checkKeyDescriptions, runKeyDescriptions},
@@ -3811,6 +3817,91 @@ func runNoSecretLeaksDefault(t *testing.T, fx *fixture) failure {
 	})
 
 	return result
+}
+
+// runNoSecretLeaksMalformed verifies that secrets never appear in errors or logs
+// when a server repeats the request in a reply that net/http cannot parse, whose
+// error quotes the malformed line. The line is a header of the reply first and
+// a trailer after the body next.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failSecretLeak, failNotInjected, or failPanic failure, or the
+//     zero value.
+func runNoSecretLeaksMalformed(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if fx.kind != netHTTP {
+		return failure{}
+	}
+
+	for _, start := range []string{
+		"HTTP/1.1 200 OK\r\n",
+		"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n",
+	} {
+		var result failure
+
+		synctest.Test(t, func(t *testing.T) {
+			env := newEnv(t, fx, false)
+
+			var answered atomic.Bool
+
+			service, err := env.locateWith(t, types.SenderOptions{HTTPClient: malformedReplies(start, &answered), DialContext: env.dial})
+
+			if result = env.checkLeaks(service, err); result.kind == failNone && !answered.Load() {
+				result = fail(failNotInjected, "Send made no request through the injected client")
+			}
+		})
+
+		if result.kind != failNone {
+			return result
+		}
+	}
+
+	return failure{}
+}
+
+// malformedReplies returns an HTTP client whose connections all lead to a server
+// in the test. The server answers each request with a reply that breaks off at a
+// line net/http cannot parse. The line holds the whole request.
+//
+// Parameters:
+//   - start: the reply up to the malformed line.
+//   - answered: set to true once the server has read a request.
+//
+// Returns:
+//   - *http.Client: the client.
+func malformedReplies(start string, answered *atomic.Bool) *http.Client {
+	dial := func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+
+		go func() {
+			defer func() { _ = server.Close() }()
+
+			req, err := http.ReadRequest(bufio.NewReader(server))
+			if err != nil {
+				return
+			}
+
+			sent, err := httputil.DumpRequest(req, true)
+			if err != nil {
+				return
+			}
+
+			answered.Store(true)
+
+			// The null byte makes the line malformed.
+			line := strings.Join(strings.Fields(string(sent)), " ")
+			_, _ = io.WriteString(server, start+"Request: "+line+"\x00\r\n\r\n")
+		}()
+
+		return client, nil
+	}
+
+	return &http.Client{Transport: &http.Transport{DialContext: dial, DialTLSContext: dial, DisableKeepAlives: true}}
 }
 
 // runStandardKeyNames verifies that every config key naming a TLS option is

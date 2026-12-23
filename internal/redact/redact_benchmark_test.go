@@ -26,7 +26,8 @@ func BenchmarkRequestURL(b *testing.B) {
 
 // BenchmarkURLError measures redacting the errors an HTTP client returns: a
 // *url.Error whose cause quotes no URL, one whose cause quotes the URL again,
-// and another error that quotes the URL in its message.
+// one whose cause quotes a malformed reply, and another error that quotes the
+// URL in its message.
 func BenchmarkURLError(b *testing.B) {
 	// errs lists the errors to redact by name.
 	errs := []struct {
@@ -40,6 +41,14 @@ func BenchmarkURLError(b *testing.B) {
 				Op:  "Get",
 				URL: benchRequestURL,
 				Err: fmt.Errorf("redirect to %q: %w", benchRequestURL, errBenchCause),
+			},
+		},
+		{
+			name: "url error quoting a reply",
+			err: &url.Error{
+				Op:  "Get",
+				URL: benchRequestURL,
+				Err: fmt.Errorf("net/http: HTTP/1.x transport connection broken: malformed HTTP response %q", testSecret),
 			},
 		},
 		{name: "other error", err: fmt.Errorf("posting to %s: %w", benchRequestURL, errBenchCause)},

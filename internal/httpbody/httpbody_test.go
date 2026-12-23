@@ -155,24 +155,37 @@ func TestLimitNoBody(t *testing.T) {
 	require.NoError(t, limited.Close())
 }
 
-// TestLimitMalformedTrailer verifies that the read error of a body with a
-// malformed trailer does not repeat the trailer, which net/http quotes.
-func TestLimitMalformedTrailer(t *testing.T) {
+// TestMalformedTrailer verifies that the read error of a body with a malformed
+// trailer does not repeat the trailer, which net/http quotes. A body from
+// [httpbody.Limit] and [httpbody.Read] each remove it on their own.
+func TestMalformedTrailer(t *testing.T) {
 	t.Parallel()
 
 	const reply = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nOK\r\n0\r\nsecret trailer\r\n\r\n"
 
-	res, err := http.ReadResponse(bufio.NewReader(strings.NewReader(reply)), nil)
-	require.NoError(t, err)
+	// tests lists the ways to read a reply by name.
+	tests := map[string]func(res *http.Response) ([]byte, error){
+		"Limit": func(res *http.Response) ([]byte, error) {
+			return io.ReadAll(httpbody.Limit(res.Body, res.ContentLength))
+		},
+		"Read": func(res *http.Response) ([]byte, error) { return httpbody.Read(res.Body, httpbody.MaxSize) },
+	}
 
-	body := httpbody.Limit(res.Body, res.ContentLength)
+	for name, read := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	got, err := httpbody.Read(body, httpbody.MaxSize)
+			res, err := http.ReadResponse(bufio.NewReader(strings.NewReader(reply)), nil)
+			require.NoError(t, err)
 
-	assert.Equal(t, "OK", string(got))
-	require.ErrorContains(t, err, "malformed MIME header")
-	assert.NotContains(t, err.Error(), "secret")
-	require.NoError(t, body.Close())
+			got, err := read(res)
+
+			assert.Equal(t, "OK", string(got))
+			require.ErrorContains(t, err, "malformed MIME header")
+			assert.NotContains(t, err.Error(), "secret")
+			require.NoError(t, res.Body.Close())
+		})
+	}
 }
 
 // TestRead verifies that a body within the limit is returned whole, and that a

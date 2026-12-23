@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 // redactedError is an error whose message has had its URLs or its quoted text
@@ -19,8 +20,13 @@ type redactedError struct {
 	msg string
 }
 
-// Placeholder replaces a URL that cannot be reduced to its scheme and host.
-const Placeholder = "[redacted]"
+// Texts that replace redacted ones.
+const (
+	// Placeholder replaces a URL that cannot be reduced to its scheme and host.
+	Placeholder = "[redacted]"
+	// quotedPlaceholder replaces a quoted string.
+	quotedPlaceholder = `"` + Placeholder + `"`
+)
 
 // ErrInvalidURL replaces the detail of a URL parse error, which can quote the URL.
 var ErrInvalidURL = errors.New("invalid URL")
@@ -29,19 +35,32 @@ var ErrInvalidURL = errors.New("invalid URL")
 var (
 	// urlPattern matches an absolute URL in free text.
 	urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'\\]+`)
-	// quotedPatterns match the values that net/http and net/url quote in parse
-	// errors, which can be relative URLs or URL fragments. Each is replaced with
-	// its label and a quoted [Placeholder].
-	quotedPatterns = []struct {
-		pattern *regexp.Regexp
-		label   string
-	}{
-		{regexp.MustCompile(`Location header "(?:[^"\\]|\\.)*"`), "Location header"},
-		{regexp.MustCompile(`parse "(?:[^"\\]|\\.)*"`), "parse"},
-		{regexp.MustCompile(`invalid port "(?:[^"\\]|\\.)*"`), "invalid port"},
-	}
 	// quotedText matches a string as the %q verb writes it.
 	quotedText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+	// quotedSpan matches everything from the first quote to the last.
+	quotedSpan = regexp.MustCompile(`(?s)".*"`)
+	// unsafeQuotes lists texts after which net/http and net/url quote a URL or
+	// the text of a server. Every string quoted from the first of them on is
+	// replaced.
+	unsafeQuotes = [...]string{
+		// A URL that could not be parsed, or a part of it.
+		`Location header "`,
+		`parse "`,
+		`invalid port "`,
+		`invalid host: ParseAddr("`,
+		// A reply that could not be read.
+		"HTTP/1.x transport connection broken: ",
+		"stream error: ",
+		"server sent GOAWAY",
+		// The same reports without the texts above, as in the errors for a
+		// proxy's reply to CONNECT and for a token reply that breaks off.
+		"malformed HTTP ",
+		"malformed MIME ",
+		"bad Content-Length ",
+		"multiple Content-Length headers",
+		"unsupported transfer encoding",
+		"too many transfer encodings",
+	}
 )
 
 // RequestURL reduces rawURL to its scheme and host, dropping userinfo, path, query
@@ -73,11 +92,16 @@ func RequestURL(rawURL string) string {
 // URL in them. An outermost *url.Error is rebuilt. Any other error, such as one
 // from a custom HTTP client, has the URLs in its message redacted instead.
 //
+// net/http also quotes the text of a reply it cannot parse, such as a malformed
+// header line. A server can repeat a credential from the request there. That
+// text is replaced with a quoted [Placeholder]. Other quoted text is kept, such
+// as an invalid request method or the error code of a token server.
+//
 // Parameters:
 //   - err: the error to redact, which may be nil.
 //
 // Returns:
-//   - error: the redacted error, or err when it quotes no URL.
+//   - error: the redacted error, or err when there is nothing to redact.
 func URLError(err error) error {
 	urlErr, ok := err.(*url.Error) //nolint:errorlint // Only an outermost *url.Error can be rebuilt.
 	if !ok {
@@ -112,7 +136,7 @@ func ReadError(err error) error {
 
 	msg := err.Error()
 
-	redacted := quotedText.ReplaceAllLiteralString(msg, `"`+Placeholder+`"`)
+	redacted := quotedText.ReplaceAllLiteralString(msg, quotedPlaceholder)
 	if redacted == msg {
 		return err
 	}
@@ -121,27 +145,52 @@ func ReadError(err error) error {
 }
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of
-// the Location header that net/http quotes for a malformed redirect.
+// the Location header that net/http quotes for a malformed redirect. It also
+// redacts the text that net/http quotes from a reply it cannot parse.
 //
 // Parameters:
 //   - cause: the error to redact, which may be nil.
 //
 // Returns:
-//   - error: cause itself when its message quotes no URL, otherwise a
-//     *redactedError with the redacted message.
+//   - error: cause itself when its message holds nothing to redact, otherwise
+//     a *redactedError with the redacted message.
 func redactCause(cause error) error {
 	if cause == nil {
 		return nil
 	}
 
 	msg := cause.Error()
-
 	redacted := msg
-	for _, quoted := range quotedPatterns {
-		redacted = quoted.pattern.ReplaceAllLiteralString(redacted, quoted.label+` "`+Placeholder+`"`)
+
+	// Most causes, such as a timeout or a refused connection, hold neither a
+	// quoted string nor a URL.
+	if strings.Contains(msg, `"`) {
+		// from is where the first of the unsafe quotes can start in msg.
+		from := len(msg)
+
+		for _, text := range unsafeQuotes {
+			if start := strings.Index(msg, text); start >= 0 {
+				from = min(from, start)
+			}
+		}
+
+		if from < len(msg) {
+			pattern := quotedText
+
+			// A custom HTTP client can quote one error in the message of another.
+			// When a quote is still open here, the next one closes it and the
+			// quotes that follow cannot be paired.
+			if strings.Contains(quotedText.ReplaceAllLiteralString(msg[:from], ""), `"`) {
+				pattern = quotedSpan
+			}
+
+			redacted = msg[:from] + pattern.ReplaceAllLiteralString(msg[from:], quotedPlaceholder)
+		}
 	}
 
-	redacted = urlPattern.ReplaceAllStringFunc(redacted, RequestURL)
+	if strings.Contains(redacted, "://") {
+		redacted = urlPattern.ReplaceAllStringFunc(redacted, RequestURL)
+	}
 
 	if redacted == msg {
 		return cause
