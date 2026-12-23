@@ -7,6 +7,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -86,6 +87,11 @@ func TestSendLeavesOutRepeatedLogin(t *testing.T) {
 			replies: []string{"535 5.7.8 Wrong password " + strings.Replace(password, " ", "\t", 1)},
 			want:    `535 "5.7.8 Wrong password [redacted]"`,
 		},
+		"PLAIN password broken inside a word": {
+			auth:    "plain",
+			replies: []string{"535-5.7.8 Wrong password " + password[:3] + "\r\n535-" + password[3:15] + "\r\n535 " + password[15:]},
+			want:    `535 "5.7.8 Wrong password [redacted]"`,
+		},
 		"PLAIN response alone": {
 			auth:    "plain",
 			replies: []string{plain},
@@ -144,7 +150,12 @@ func TestSendLeavesOutRepeatedLogin(t *testing.T) {
 		"XOAUTH2 token on two lines": {
 			auth:    "oauth2",
 			replies: []string{"535-5.7.8 Expired token " + password[:8] + "\r\n535 " + password[8:]},
-			want:    `535 "5.7.8 Expired token [redacted] [redacted]"`,
+			want:    `535 "5.7.8 Expired token [redacted]"`,
+		},
+		"XOAUTH2 command in short pieces": {
+			auth:    "oauth2",
+			replies: []string{"500-unknown command " + strings.Join(regexp.MustCompile(".{1,5}").FindAllString(xoauth2, -1), "\r\n500-") + "\r\n500 "},
+			want:    `500 "unknown command [redacted]"`,
 		},
 	}
 
@@ -263,14 +274,17 @@ func TestSendLongReply(t *testing.T) {
 }
 
 // TestReplyErrorShortPassword verifies that a password is removed in base64 too when it
-// is too short to be found by its parts.
+// is too short to be found by its parts. The server can change its letter case.
 func TestReplyErrorShortPassword(t *testing.T) {
 	t.Parallel()
 
 	config := &Config{Password: "abc"}
-	err := config.replyError(&textproto.Error{Code: 500, Msg: "unknown command YWJj"}, [][]byte{[]byte("abc")})
 
-	assert.Equal(t, &textproto.Error{Code: 500, Msg: "unknown command [redacted]"}, err)
+	for _, sent := range []string{"YWJj", "YWJJ", "ywjj"} {
+		err := config.replyError(&textproto.Error{Code: 500, Msg: "unknown command " + sent}, [][]byte{[]byte("abc")})
+
+		assert.Equal(t, &textproto.Error{Code: 500, Msg: "unknown command [redacted]"}, err, "the password was repeated as %q", sent)
+	}
 }
 
 // TestReplyErrorPasswordWithResponsePart verifies that a password is removed as a whole

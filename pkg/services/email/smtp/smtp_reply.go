@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/smtp"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -84,7 +85,9 @@ func (a *recordedAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 // the reply on one line and cuts it to 500 characters.
 //
 // A server can repeat the command it refuses, whole or shortened, or name the password
-// in its own words. The rest of the reply stays, because it says what went wrong.
+// in its own words. The rest of the reply stays, because it says what went wrong. A
+// server knows the login, so it can still write it in a form that is not recognized,
+// such as with other characters in between.
 //
 // Parameters:
 //   - err: the error of an SMTP command, which may be nil.
@@ -144,11 +147,27 @@ func (c *Config) replyText(text string, responses [][]byte) string {
 
 	// The error for a malformed reply quotes it as a Go string.
 	quoted := strconv.Quote(c.Password)
+	credentials := append([]string{c.Password, quoted[1 : len(quoted)-1]}, sent...)
+
+	// A sent value can be too short for the search for parts, which ignores the letter
+	// case.
+	for _, value := range sent {
+		credentials = append(credentials, strings.ToUpper(value), strings.ToLower(value))
+	}
+
+	// A server that breaks lines at a fixed length can break one inside a credential.
+	// Joining the lines puts the credential together again.
+	joined := strings.ReplaceAll(text, "\n", "")
+	if slices.ContainsFunc(credentials, func(credential string) bool {
+		return strings.Count(joined, credential) > strings.Count(text, credential)
+	}) {
+		text = joined
+	}
 
 	// Whole credentials go first. A part of a response can also occur inside the
 	// password, and the rest of the password would then stay. This also cuts the text,
 	// so the slower search for parts does not run on a whole reply.
-	text = redact.ServerText(text, nil, append(sent, c.Password, quoted[1:len(quoted)-1])...)
+	text = redact.ServerText(text, nil, credentials...)
 
 	// A placeholder can be longer than the part it replaces, so the text is cut again.
 	return redact.ServerText(removeParts(text, sent), nil)

@@ -29,6 +29,14 @@ type redactedError struct {
 	msg string
 }
 
+// replacement is one spelling of a credential.
+type replacement struct {
+	// form is the spelling.
+	form string
+	// shown is the text that replaces it.
+	shown string
+}
+
 // Placeholder replaces a URL that cannot be reduced to its scheme and host.
 const Placeholder = "[redacted]"
 
@@ -235,14 +243,11 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 		secrets = append(secrets, addresses(text, host, path)...)
 	}
 
-	// A credential can start with another one. The longer one must match first.
-	// Equal ones end up side by side, such as an address that the text repeats.
-	slices.SortFunc(secrets, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
-	})
+	// The same credential can be listed twice, such as an address that the text repeats.
+	slices.Sort(secrets)
 	secrets = slices.Compact(secrets)
 
-	var replacements []string
+	var replacements []replacement
 
 	for _, secret := range secrets {
 		shown := Placeholder
@@ -252,15 +257,15 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 		}
 
 		quoted, _ := jsontext.AppendQuote(nil, secret) //nolint:errcheck // Invalid UTF-8 is replaced, as in a request's JSON.
-		replacements = append(replacements, secret, shown, string(quoted[1:len(quoted)-1]), shown)
+		replacements = append(replacements, replacement{secret, shown}, replacement{string(quoted[1 : len(quoted)-1]), shown})
 
 		// Some servers write their escapes in lower case.
 		for _, escaped := range []string{url.QueryEscape(secret), url.PathEscape(secret)} {
-			replacements = append(replacements, escaped, shown, escapePattern.ReplaceAllStringFunc(escaped, strings.ToLower), shown)
+			replacements = append(replacements, replacement{escaped, shown}, replacement{escapePattern.ReplaceAllStringFunc(escaped, strings.ToLower), shown})
 		}
 	}
 
-	replacer := strings.NewReplacer(replacements...)
+	replacer := newReplacer(replacements)
 	replace := func(text string) string {
 		text = replacer.Replace(text)
 
@@ -300,19 +305,38 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	// A credential with a space in it matches only now when the text has other white
 	// space there, such as a line break. An invalid byte is now U+FFFD, which a
 	// credential can hold too.
-	var folded []string
+	var folded []replacement
 
-	for i := 0; i < len(replacements); i += 2 {
-		form := oneLine(replacements[i])
-		if form != "" && (form != replacements[i] || strings.ContainsAny(form, " \uFFFD")) {
-			folded = append(folded, form, replacements[i+1])
+	for _, spelling := range replacements {
+		form := oneLine(spelling.form)
+		if form != "" && (form != spelling.form || strings.ContainsAny(form, " \uFFFD")) {
+			folded = append(folded, replacement{form, spelling.shown})
 		}
 	}
 
-	text = strings.NewReplacer(folded...).Replace(text)
+	text = newReplacer(folded).Replace(text)
 
 	// The text is cut last, because a credential that is cut would not match.
 	return msgtext.Ellipsis(text, maxServerText)
+}
+
+// newReplacer makes a replacer for the spellings of credentials. It sorts them so that
+// the longest matches first, because a shorter one can be the start of it.
+//
+// Parameters:
+//   - replacements: the spellings.
+//
+// Returns:
+//   - *strings.Replacer: the replacer.
+func newReplacer(replacements []replacement) *strings.Replacer {
+	slices.SortStableFunc(replacements, func(a, b replacement) int { return cmp.Compare(len(b.form), len(a.form)) })
+
+	pairs := make([]string, 0, 2*len(replacements)) //nolint:mnd // The replacer takes pairs.
+	for _, spelling := range replacements {
+		pairs = append(pairs, spelling.form, spelling.shown)
+	}
+
+	return strings.NewReplacer(pairs...)
 }
 
 // addresses finds a host and path in text. The host matches in any letter case. The

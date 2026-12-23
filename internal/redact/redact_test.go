@@ -815,6 +815,15 @@ func TestServerTextForm(t *testing.T) {
 	}
 }
 
+// TestServerTextLongestForm verifies that the longest spelling of a credential is
+// removed when another credential is the start of it, even one that is longer itself.
+func TestServerTextLongestForm(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET%20b is wrong", nil, "SECRET b", "SECRET%20"))
+	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET b  cd is wrong", nil, "SECRET  b  c", "SECRET b cd"))
+}
+
 // TestServerTextFoldedCredential verifies that a credential with a space in it is
 // removed when the text has other white space there. The text shows one space for it,
 // which would complete the credential. That holds where the text is cut too.
@@ -824,6 +833,10 @@ func TestServerTextFoldedCredential(t *testing.T) {
 
 	start := strings.Repeat("a", 490)
 	assert.Equal(t, start+"[redacted]", ServerText(start+"SECRET\npass word", nil, "SECRET pass word"))
+
+	// The host of the request's address stays.
+	assert.Equal(t, "no route example.com/[redacted]",
+		ServerText("no route example.com/SECRET\tpath", newRequest(t, "https://example.com/SECRET%20path")))
 
 	// tests lists credentials with a text that spells each one with other white space.
 	tests := map[string]struct {
