@@ -395,6 +395,12 @@ func TestRecipientFailureDescribe(t *testing.T) {
 func TestRefusalError(t *testing.T) {
 	t.Parallel()
 
+	// tokens are more challenge tokens than the 500 characters of one text can hold.
+	tokens := make([]string, 0, 20)
+	for i := range cap(tokens) {
+		tokens = append(tokens, fmt.Sprintf("00000000-0000-4000-8000-%012d", i))
+	}
+
 	// tests lists error responses with the message each should produce.
 	tests := []struct {
 		name       string
@@ -424,6 +430,18 @@ func TestRefusalError(t *testing.T) {
 			name:       "challenge tokens only",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"rate limited","challenge_tokens":["abc"]}`,
+			want:       "failed to send Signal message: server returned status 429: rate limited (challenge tokens: abc)",
+		},
+		{
+			name:       "many challenge tokens",
+			statusCode: http.StatusTooManyRequests,
+			body:       `{"error":"rate limited","challenge_tokens":["` + strings.Join(tokens, `","`) + `"]}`,
+			want:       "failed to send Signal message: server returned status 429: rate limited (challenge tokens: " + strings.Join(tokens, ",") + ")",
+		},
+		{
+			name:       "results without a challenge token",
+			statusCode: http.StatusTooManyRequests,
+			body:       `{"error":"rate limited","challenge_tokens":["","abc",""]}`,
 			want:       "failed to send Signal message: server returned status 429: rate limited (challenge tokens: abc)",
 		},
 		{

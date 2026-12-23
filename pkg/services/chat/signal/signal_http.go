@@ -223,8 +223,19 @@ func refusalError(req *http.Request, res *http.Response) error {
 		details = append(details, "account "+account)
 	}
 
-	if tokens := redact.ServerText(strings.Join(reply.ChallengeTokens, ","), req); tokens != "" {
-		details = append(details, "challenge tokens: "+tokens)
+	// The user needs a whole token to lift the rate limit. Each is prepared on its own,
+	// because the joined list of a large group would be cut. The server lists an empty
+	// one for each recipient without a challenge.
+	var tokens []string
+
+	for _, token := range reply.ChallengeTokens {
+		if token = redact.ServerText(token, req); token != "" {
+			tokens = append(tokens, token)
+		}
+	}
+
+	if len(tokens) > 0 {
+		details = append(details, "challenge tokens: "+strings.Join(tokens, ","))
 	}
 
 	if len(details) > 0 {
