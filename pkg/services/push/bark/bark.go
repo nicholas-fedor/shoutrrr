@@ -253,8 +253,8 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // sendAPI sends a notification to the Bark server using the configured endpoint.
 //
 // It posts the payload as JSON and then reads the server's reply. A success
-// reply that breaks off counts as sent, because Bark reports every failure with
-// an error status.
+// reply that breaks off or is oversized counts as sent, because Bark reports
+// every failure with an error status.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
@@ -265,8 +265,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - error: the request error, or the error the Bark server reported. A
 //     status outside 200 to 299 whose body is not JSON or reports success
 //     gives an error wrapping [ErrUnexpectedStatus]. A success reply that
-//     is not a Bark reply gives the decoding error, which wraps
-//     [httpbody.ErrTooLarge] for an oversized body.
+//     is not a Bark reply gives the decoding error.
 func (s *Service) sendAPI(ctx context.Context, config *Config, message string) error {
 	response := APIResponse{}
 	request := PushPayload{
@@ -306,7 +305,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 
 	decodeErr := httpbody.DecodeJSON(httpResp.Body, &response)
 	if errors.Is(decodeErr, httpbody.ErrReadFailed) {
-		// A reply that breaks off before its code leaves the status to decide.
+		// A reply without its code leaves the status to decide.
 		decodeErr = nil
 		response.Code = cmp.Or(response.Code, http.StatusOK)
 	}

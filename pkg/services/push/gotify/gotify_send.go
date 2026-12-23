@@ -14,8 +14,9 @@ import (
 // sendRequest posts the message to the Gotify API and checks the response.
 // With header authentication, the token travels in the X-Gotify-Key header.
 // Otherwise the message URL carries it in its query. A success reply that
-// breaks off counts as sent, because Gotify reports every failure with an error
-// status.
+// breaks off or is oversized counts as sent, because Gotify reports every
+// failure with an error status. Its reply repeats the message, so a long
+// message gives an oversized one.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.

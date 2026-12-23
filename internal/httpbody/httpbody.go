@@ -23,7 +23,7 @@ type limitedBody struct {
 	drain bool
 	// done is true once the body has reached its end.
 	done bool
-	// failed is true once a read of the body failed.
+	// failed is true once a read of the body failed or went past the limit.
 	failed bool
 }
 
@@ -43,11 +43,12 @@ const (
 
 // Errors from reading response bodies.
 var (
-	// ErrReadFailed reports a JSON response body that broke off before its end,
-	// such as when the connection drops or the context ends. [DecodeJSON]
-	// returns it. A body that is not JSON does not give it. [Read] returns the
-	// plain read error instead, because callers read error replies with it and
-	// accept this error only for a success reply.
+	// ErrReadFailed reports a JSON response body that was not read to its end,
+	// because the connection dropped, the context ended, or the body is over
+	// the read limit. [DecodeJSON] returns it. A body that is not JSON does not
+	// give it. [Read] returns the plain read error or [ErrTooLarge] instead,
+	// because callers read error replies with it and accept this error only for
+	// a success reply.
 	ErrReadFailed = errors.New("response body could not be read")
 
 	// ErrTooLarge reports a response body larger than the read limit.
@@ -87,7 +88,8 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 }
 
 // Limit returns a response body that reads at most [MaxSize]+1 bytes of body,
-// the most any read of a response needs to detect an oversized one.
+// the most any read of a response needs to detect an oversized one. A read past
+// them fails with an error wrapping [ErrTooLarge].
 //
 // Its Close reads what is left of a body whose length the response declares,
 // up to [MaxSize], then closes body. The body is then read to its end, which
@@ -129,10 +131,10 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 //   - out: a non-nil pointer to the value to decode into.
 //
 // Returns:
-//   - error: an error wrapping [ErrTooLarge] when the body holds more than
-//     [MaxSize] bytes, an error wrapping [ErrReadFailed] and the body's read
-//     error when reading failed, or the decoding error. What out received
-//     before a failed read stays in it.
+//   - error: an error wrapping [ErrReadFailed] for a body that was not read to
+//     its end, or the decoding error. The first also wraps [ErrTooLarge] when
+//     the body holds more than [MaxSize] bytes, or else the body's read error.
+//     What out received before the end of the read stays in it.
 func DecodeJSON(body io.Reader, out any) error {
 	limited, ok := body.(*limitedBody)
 	if !ok {
@@ -141,15 +143,9 @@ func DecodeJSON(body io.Reader, out any) error {
 
 	err := json.UnmarshalRead(limited, out, jsonopts.Default)
 
-	// Decoding stops at the limit, so the value of an oversized body is cut
-	// short or followed by more than the limit allows.
-	if limited.left == 0 {
-		return fmt.Errorf(tooLargeFormat, ErrTooLarge, MaxSize)
-	}
-
 	if limited.failed && err != nil {
-		// A body that is already invalid before it breaks off, such as an HTML
-		// page, is reported as invalid.
+		// A body that is already invalid before it breaks off or reaches the
+		// limit, such as an HTML page, is reported as invalid.
 		_, invalid := errors.AsType[*jsontext.SyntacticError](err)
 		_, mismatched := errors.AsType[*json.SemanticError](err)
 
@@ -182,10 +178,17 @@ func (b *limitedBody) Close() error {
 //
 // Returns:
 //   - int: the number of bytes read.
-//   - error: [io.EOF] at the end of the body or its limit, or the body's read
+//   - error: [io.EOF] at the end of the body, an error wrapping [ErrTooLarge]
+//     once one byte more than [MaxSize] has been read, or the body's read
 //     error.
 func (b *limitedBody) Read(buf []byte) (int, error) {
-	if b.done || b.left <= 0 {
+	if b.left <= 0 {
+		b.failed = true
+
+		return 0, fmt.Errorf(tooLargeFormat, ErrTooLarge, MaxSize)
+	}
+
+	if b.done {
 		return 0, io.EOF
 	}
 

@@ -226,18 +226,18 @@ Every service follows the same rules, so services behave alike for users and for
 - Fail the send when a reply with a success status says the provider did not take the message.
   Slack's `ok` field, the `code` of Lark and Signalgrid, and the `OK (not found)` text of Healthchecks.io report this.
   When only the reply's body tells an accepted message from a refused one, a body that cannot be read fails the send too.
-- Count the message as sent when the provider reports refusals by status and the body of a success reply cannot be read.
+- Count the message as sent when the provider reports refusals by status and the body of a success reply cannot be read or is larger than `httpbody.MaxSize`.
   This includes a provider whose success replies also carry an outcome, such as Pushover.
   The provider already has the message, so an error would make a caller that retries send it twice.
-  `httpbody.DecodeJSON` reports such a body as `httpbody.ErrReadFailed`, also through `jsonclient.Do`.
+  `httpbody.DecodeJSON` reports both kinds of body as `httpbody.ErrReadFailed`, also through `jsonclient.Do`.
   A service may still fail a success reply that is not JSON.
   An HTML page can come from an intermediate server and does not show that the provider has the message.
-- An outcome that was read before the body broke off may decide the send in either direction.
+- An outcome that was read before the body broke off or reached the limit may decide the send in either direction.
   Slack's `ok` then counts the message as sent, and an error that Telegram names or a failure `code` from Bark fails the send.
 - Name the HTTP status in the error when the body of an error reply cannot be read.
   The read error alone would not tell the user what the provider answered.
   A wait that the reply's headers ask for still applies.
-- Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body fails with `httpbody.ErrTooLarge` instead of being read on.
+- Read at most `httpbody.MaxSize` plus one byte of a response body, so an oversized body gives `httpbody.ErrTooLarge` instead of being read on.
 - Within that limit, read each response body to its end before closing it, so the next request or send can reuse the connection.
   `httpbody.Read` and decoding a reply read it to its end.
   Wrapping the body with `httpbody.Limit` right after the request caps every read, and its close reads the rest of a body whose declared length is within the limit.
@@ -426,6 +426,7 @@ Every service follows the same rules, so services behave alike for users and for
 - The `cut_off_reply` contract check answers every request of an HTTP service with a success status and a body that cannot be read.
   A service passes when the send succeeds.
   A service on the check's list of those that need the reply passes only when the send fails.
+  `TestIntegrationResponseBodyLimit` checks the same with a reply over `httpbody.MaxSize`, and has its own list.
 - The `cut_off_error_reply` contract check does the same with a 400, a 429 and a 500.
   A service passes only when each send fails with an error that names the status.
   A service that retries must name it once its attempts run out.

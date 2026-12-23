@@ -200,7 +200,7 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //     send no body.
 //   - response: the value the JSON response is decoded into, or nil when the
 //     caller does not need the reply. The request then succeeds even when a
-//     success reply breaks off.
+//     success reply breaks off or is oversized.
 //
 // Returns:
 //   - error: the Matrix API error for a status outside 200 to 299,
@@ -209,8 +209,8 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //     a wait, the error of logging in again (returned by later requests too,
 //     unless ctx ended the login), or the request or decoding error.
 //     Reading stops at [httpbody.MaxSize]. A status outside 200 to 299 is
-//     reported from the bytes read, and an oversized success body wraps
-//     [httpbody.ErrTooLarge].
+//     reported from the bytes read, and an oversized success body that the
+//     caller needs wraps [httpbody.ErrTooLarge].
 func (c *client) apiDo(ctx context.Context, method, path string, body []byte, response any) error {
 	if c.loginErr != nil {
 		return c.loginErr
@@ -441,7 +441,7 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - body: the JSON request body, or nil to send none.
 //   - response: the value the JSON response is decoded into, or nil when the
 //     caller does not need the reply. The request then succeeds even when a
-//     success reply breaks off.
+//     success reply breaks off or is oversized.
 //
 // Returns:
 //   - time.Duration: for a rate-limited request, the wait the homeserver
@@ -451,8 +451,8 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //     from the first [httpbody.MaxSize] bytes of the body. Such a status
 //     without one gives [ErrUnexpectedStatus], which also wraps the read error
 //     when the body breaks off. Otherwise it is the request or decoding error,
-//     which wraps [httpbody.ErrTooLarge] for a 2xx body larger than
-//     [httpbody.MaxSize].
+//     which wraps [httpbody.ErrTooLarge] for a 2xx body that the caller needs
+//     and that is larger than [httpbody.MaxSize].
 func (c *client) send(ctx context.Context, method, path string, body []byte, response any) (time.Duration, error) {
 	var reader io.Reader = http.NoBody
 	if body != nil {
@@ -523,9 +523,9 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 
 	// A reply the caller does not need is decoded only to reject one that is
 	// not JSON, such as a page from an intermediate server. Whether it may break
-	// off is decided here, for this one reply. The code that sends a message
-	// could not tell it from the broken reply of a new login, which leaves the
-	// message unsent.
+	// off or be oversized is decided here, for this one reply. The code that
+	// sends a message could not tell it from the unreadable reply of a new
+	// login, which leaves the message unsent.
 	target := response
 	if target == nil {
 		target = &struct{}{}

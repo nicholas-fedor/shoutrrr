@@ -174,7 +174,8 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 
 // doSend sends a push to the target it names. The API answers every failure
 // with an error status, so a push counts as sent once the API accepts it,
-// whatever its copy of the push says and even when that copy breaks off.
+// whatever its copy of the push says and even when that copy breaks off or is
+// oversized.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.

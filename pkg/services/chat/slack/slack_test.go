@@ -440,6 +440,42 @@ func TestSendCutOffReply(t *testing.T) {
 	}
 }
 
+// TestSendAPIOversizedReply verifies how an API send treats a reply over
+// [httpbody.MaxSize]. It counts as sent only when it says within the limit that
+// the request succeeded, because Slack reports a failure with a 200 status.
+func TestSendAPIOversizedReply(t *testing.T) {
+	t.Parallel()
+
+	filler := strings.Repeat("a", httpbody.MaxSize)
+
+	tests := []struct {
+		name    string
+		body    string
+		wantErr bool
+	}{
+		{name: "ok before the limit", body: `{"ok":true,"channel":"` + filler + `"}`},
+		{name: "failure before the limit", body: `{"ok":false,"error":"not_in_channel","channel":"` + filler + `"}`, wantErr: true},
+		{name: "ok past the limit", body: `{"channel":"` + filler + `","ok":true}`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, _ := newRecordingClient(t, http.StatusOK, tt.body)
+
+			err := newTestService(t, testAPIServiceURL, client, io.Discard).Send("Message", nil)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
 // TestSendWebhookCutOffErrorReply verifies that a webhook reply that breaks off
 // with a status other than 200 fails with that status and the read error,
 // whatever the part read before the break says.

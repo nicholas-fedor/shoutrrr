@@ -80,11 +80,11 @@ func (c *closeRecorder) Close() error {
 }
 
 // TestLimit verifies that a limited body reads at most [httpbody.MaxSize]+1
-// bytes. Its Close reads the rest of a body whose declared length is within
-// the limit before it closes the body, and closes a body of unknown or larger
-// length without reading on. A body that declares no bytes but holds some, as
-// a client other than net/http can return, is still limited and read to its
-// end.
+// bytes and then fails with [httpbody.ErrTooLarge]. Its Close reads the rest of
+// a body whose declared length is within the limit before it closes the body,
+// and closes a body of unknown or larger length without reading on. A body that
+// declares no bytes but holds some, as a client other than net/http can return,
+// is still limited and read to its end.
 func TestLimit(t *testing.T) {
 	t.Parallel()
 
@@ -113,7 +113,12 @@ func TestLimit(t *testing.T) {
 
 			read, err := io.Copy(io.Discard, limited)
 
-			require.NoError(t, err)
+			if tt.size > httpbody.MaxSize {
+				require.ErrorIs(t, err, httpbody.ErrTooLarge)
+			} else {
+				require.NoError(t, err)
+			}
+
 			assert.Equal(t, tt.wantRead, read)
 			assert.False(t, body.closed)
 
@@ -262,9 +267,9 @@ func TestReadError(t *testing.T) {
 }
 
 // TestDecodeJSON verifies that a body is decoded up to the limit and that a
-// body over the limit fails as too large, both through a body from
-// [httpbody.Limit] and through a bare reader. A body from Limit is closed
-// afterwards without being read further.
+// body over the limit fails as too large and as one that could not be read, both
+// through a body from [httpbody.Limit] and through a bare reader. A body from
+// Limit is closed afterwards without being read further.
 func TestDecodeJSON(t *testing.T) {
 	t.Parallel()
 
@@ -345,6 +350,7 @@ func TestDecodeJSON(t *testing.T) {
 			err := httpbody.DecodeJSON(reader, &got)
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
+				require.ErrorIs(t, err, httpbody.ErrReadFailed)
 			} else {
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, got.Name)
@@ -364,8 +370,8 @@ func TestDecodeJSON(t *testing.T) {
 // TestDecodeJSONErrors verifies that a body that is not one JSON value fails
 // with the decoding error. A JSON body that breaks off fails with
 // [httpbody.ErrReadFailed] and the read error. A body that is invalid before it
-// breaks off, or that ends early without a read error, is not reported as a
-// failed read.
+// breaks off or reaches the limit, or that ends early without a read error, is
+// not reported as a failed read.
 func TestDecodeJSONErrors(t *testing.T) {
 	t.Parallel()
 
@@ -399,6 +405,12 @@ func TestDecodeJSONErrors(t *testing.T) {
 		},
 		"not JSON with a read error": {
 			reader:  iotest.DataErrReader(io.MultiReader(strings.NewReader("<html>"), iotest.ErrReader(errRead))),
+			wantErr: nil,
+		},
+		"not JSON before the limit": {
+			// The string ends just before the limit, so the decoder has read all
+			// the limit allows by the time it reaches the invalid x.
+			reader:  strings.NewReader(`{"name":"` + strings.Repeat("a", httpbody.MaxSize-30) + `"x` + strings.Repeat(" ", httpbody.MaxSize)),
 			wantErr: nil,
 		},
 		"read error before any byte": {

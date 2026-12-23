@@ -1174,9 +1174,9 @@ func TestSendMessage(t *testing.T) {
 // TestSendMessageToRoom verifies that a failed message request is reported. It
 // also checks that a room ID without the ! sigil is rejected without a request,
 // and that a room ID goes on the wire escaped as one path segment. A success
-// reply that breaks off counts as sent, because the homeserver reports every
-// failure with an error status. An error reply that breaks off fails. A
-// success reply that is not JSON fails too.
+// reply that breaks off or is over [httpbody.MaxSize] counts as sent, because
+// the homeserver reports every failure with an error status. An error reply that
+// breaks off fails. A success reply that is not JSON fails too.
 func TestSendMessageToRoom(t *testing.T) {
 	t.Parallel()
 
@@ -1191,6 +1191,14 @@ func TestSendMessageToRoom(t *testing.T) {
 		t.Parallel()
 
 		c, httpClient := newScriptedClient(t, reply{status: http.StatusOK, rawBody: errorReadCloser{}})
+		require.NoError(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
+		assert.Len(t, httpClient.requests, 1)
+	})
+
+	t.Run("oversized success reply", func(t *testing.T) {
+		t.Parallel()
+
+		c, httpClient := newScriptedClient(t, ok(`{"event_id":"$event"}`+strings.Repeat(" ", httpbody.MaxSize)))
 		require.NoError(t, c.sendMessageToRoom(t.Context(), testEvent, "!room:matrix.example.com"))
 		assert.Len(t, httpClient.requests, 1)
 	})

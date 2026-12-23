@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	typesmocks "github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
@@ -291,6 +292,12 @@ func TestSendReportsFailures(t *testing.T) {
 			transport:       respondWith(http.StatusOK, `{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}`),
 			wantCode:        403,
 			wantDescription: "Forbidden: bot was blocked by the user",
+		},
+		{
+			name:            "Telegram error in an oversized reply",
+			transport:       respondWith(http.StatusOK, `{"ok":false,"error_code":403,"description":"Forbidden"}`+strings.Repeat(" ", httpbody.MaxSize)),
+			wantCode:        403,
+			wantDescription: "Forbidden",
 		},
 	}
 

@@ -548,8 +548,8 @@ func encodedBody[Body string | []byte](body Body) io.Reader {
 //   - error: an [Error]. For a status outside 200 to 299 it wraps
 //     [ErrUnexpectedStatus] and holds up to [httpbody.MaxSize] bytes of the
 //     body, which is not decoded. For a 2xx reply it wraps the decoding
-//     error, or [httpbody.ErrTooLarge] for a body larger than
-//     [httpbody.MaxSize].
+//     error, or [httpbody.ErrReadFailed] for a body that breaks off or is
+//     larger than [httpbody.MaxSize].
 func parseResponse(res *http.Response, response any) error {
 	// A redirect the HTTP client did not follow never reached the endpoint,
 	// so only a 2xx status counts as an answer.

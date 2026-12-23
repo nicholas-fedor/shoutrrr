@@ -552,8 +552,7 @@ func TestSendItems(t *testing.T) {
 // without a message as ErrUnexpectedStatus. An error status or a redirect
 // whose body is not JSON, or whose JSON body reports success, gives
 // ErrUnexpectedStatus with the HTTP status. A success status with a body that
-// is not JSON gives a decoding error, and a body over [httpbody.MaxSize] gives
-// [httpbody.ErrTooLarge].
+// is not JSON gives a decoding error.
 func TestSendServerErrors(t *testing.T) {
 	t.Parallel()
 
@@ -585,6 +584,20 @@ func TestSendServerErrors(t *testing.T) {
 		assert.Contains(t, err.Error(), "500")
 	})
 
+	t.Run("code in an oversized reply", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "bark://:devicekey@hostname")
+		client, _ := newRespondingClient(t, http.StatusOK, deviceErrorBody+strings.Repeat(" ", httpbody.MaxSize))
+		service.SetHTTPClient(client)
+
+		err := service.Send("Message", nil)
+
+		apiErr, ok := errors.AsType[*APIResponse](err)
+		require.True(t, ok, "error %v is not an *APIResponse", err)
+		assert.Equal(t, int64(http.StatusBadRequest), apiErr.Code)
+	})
+
 	// statusTests lists statuses outside 2xx whose body is not JSON, or whose
 	// JSON body reports success, by the status the error names.
 	statusTests := []struct {
@@ -594,6 +607,7 @@ func TestSendServerErrors(t *testing.T) {
 	}{
 		{name: "error status with a body that is not JSON", status: http.StatusBadGateway, body: "<html>Bad Gateway</html>"},
 		{name: "error status with a JSON body that reports success", status: http.StatusBadGateway, body: successBody},
+		{name: "error status with an oversized body that reports success", status: http.StatusBadGateway, body: successBody + strings.Repeat(" ", httpbody.MaxSize)},
 		{name: "redirect with a body that is not JSON", status: http.StatusFound, body: "<html>Found</html>"},
 		{name: "redirect with a JSON body that reports success", status: http.StatusTemporaryRedirect, body: successBody},
 	}
@@ -624,19 +638,6 @@ func TestSendServerErrors(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "decoding response")
-	})
-
-	t.Run("body too large", func(t *testing.T) {
-		t.Parallel()
-
-		service := newTestService(t, "bark://:devicekey@hostname")
-		body := `{"code":200,"message":"success"}` + strings.Repeat(" ", httpbody.MaxSize)
-		client, _ := newRespondingClient(t, http.StatusOK, body)
-		service.SetHTTPClient(client)
-
-		err := service.Send("Message", nil)
-
-		require.ErrorIs(t, err, httpbody.ErrTooLarge)
 	})
 }
 
