@@ -2,10 +2,8 @@ package oauthredact
 
 import (
 	"encoding/json/v2"
-	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"golang.org/x/oauth2"
 
@@ -128,11 +126,7 @@ func refusal(refused *oauth2.RetrieveError, sent *http.Request, secrets []string
 	// Without a code, the message of the oauth2 package holds the whole reply. A code
 	// with nothing printable counts as none.
 	if shown.ErrorCode == "" {
-		// The status text is Go's own, because a server can put anything in the
-		// one it sends. Some codes have none.
-		code := refused.Response.StatusCode
-
-		return strings.TrimSpace(fmt.Sprintf("oauth2: cannot fetch token: %d %s", code, http.StatusText(code)))
+		return "oauth2: cannot fetch token: " + redact.Status(refused.Response.StatusCode)
 	}
 
 	shown.ErrorDescription = redact.ServerText(refused.ErrorDescription, sent, secrets...)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -52,7 +53,8 @@ const (
 var errTransport = errors.New("connection refused")
 
 // newRecordingClient returns a client that records each request and answers
-// it with status and body.
+// it with status and body. The status text ends with the webhook's URL, because a
+// server can put anything there.
 //
 // Parameters:
 //   - t: the test.
@@ -78,7 +80,7 @@ func newRecordingClient(t *testing.T, status int, body string) (*mocks.MockHTTPC
 
 		return &http.Response{
 			StatusCode: status,
-			Status:     http.StatusText(status),
+			Status:     fmt.Sprintf("%d %s %s", status, http.StatusText(status), testWebhookURL),
 			Header:     http.Header{"Content-Type": {"application/json"}},
 			Body:       io.NopCloser(strings.NewReader(body)),
 			Request:    req,
@@ -89,7 +91,8 @@ func newRecordingClient(t *testing.T, status int, body string) (*mocks.MockHTTPC
 }
 
 // newCutOffClient returns a client that expects one request and answers it with
-// status and a body that breaks off.
+// status and a body that breaks off. The status text ends with the webhook's URL,
+// because a server can put anything there.
 //
 // Parameters:
 //   - t: the test.
@@ -104,7 +107,7 @@ func newCutOffClient(t *testing.T, status int, body string) *mocks.MockHTTPClien
 	client := mocks.NewMockHTTPClient(t)
 	client.EXPECT().Do(mock.Anything).Return(&http.Response{
 		StatusCode: status,
-		Status:     http.StatusText(status),
+		Status:     fmt.Sprintf("%d %s %s", status, http.StatusText(status), testWebhookURL),
 		Body:       io.NopCloser(io.MultiReader(strings.NewReader(body), iotest.ErrReader(io.ErrUnexpectedEOF))),
 	}, nil).Once()
 
@@ -249,7 +252,7 @@ func TestSendWebhookErrors(t *testing.T) {
 			status:   http.StatusBadGateway,
 			body:     "<html>" + testWebhookURL + "</html>",
 			wantErr:  ErrWebhookStatusFailure,
-			wantText: "Bad Gateway",
+			wantText: "502 Bad Gateway",
 		},
 		{
 			name:     "page with OK status",
@@ -258,8 +261,8 @@ func TestSendWebhookErrors(t *testing.T) {
 			wantErr:  ErrWebhookResponseFailure,
 			wantText: "the reply is not an error code",
 		},
-		{name: "short page", status: http.StatusBadGateway, body: "<p>T0</p>", wantErr: ErrWebhookStatusFailure, wantText: "Bad Gateway"},
-		{name: "token", status: http.StatusBadRequest, body: "a1b2c3", wantErr: ErrWebhookStatusFailure, wantText: "Bad Request"},
+		{name: "short page", status: http.StatusBadGateway, body: "<p>T0</p>", wantErr: ErrWebhookStatusFailure, wantText: "502 Bad Gateway"},
+		{name: "token", status: http.StatusBadRequest, body: "a1b2c3", wantErr: ErrWebhookStatusFailure, wantText: "400 Bad Request"},
 		{
 			name:     "code of 64 characters",
 			status:   http.StatusBadRequest,
@@ -272,19 +275,19 @@ func TestSendWebhookErrors(t *testing.T) {
 			status:   http.StatusBadRequest,
 			body:     strings.Repeat("a", 65),
 			wantErr:  ErrWebhookStatusFailure,
-			wantText: "Bad Request",
+			wantText: "400 Bad Request",
 		},
-		{name: "spaces with an error status", status: http.StatusBadRequest, body: "  ", wantErr: ErrWebhookStatusFailure, wantText: "Bad Request"},
-		{name: "empty error response", status: http.StatusInternalServerError, body: "", wantErr: ErrWebhookStatusFailure, wantText: "Internal Server Error"},
-		{name: "ok with an error status", status: http.StatusInternalServerError, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "Internal Server Error"},
-		{name: "ok with a redirect status", status: http.StatusTemporaryRedirect, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "Temporary Redirect"},
-		{name: "empty redirect response", status: http.StatusFound, body: "", wantErr: ErrWebhookStatusFailure, wantText: "Found"},
+		{name: "spaces with an error status", status: http.StatusBadRequest, body: "  ", wantErr: ErrWebhookStatusFailure, wantText: "400 Bad Request"},
+		{name: "empty error response", status: http.StatusInternalServerError, body: "", wantErr: ErrWebhookStatusFailure, wantText: "500 Internal Server Error"},
+		{name: "ok with an error status", status: http.StatusInternalServerError, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "500 Internal Server Error"},
+		{name: "ok with a redirect status", status: http.StatusTemporaryRedirect, body: "ok", wantErr: ErrWebhookStatusFailure, wantText: "307 Temporary Redirect"},
+		{name: "empty redirect response", status: http.StatusFound, body: "", wantErr: ErrWebhookStatusFailure, wantText: "302 Found"},
 		{
 			name:     "redirect with an HTML page",
 			status:   http.StatusMovedPermanently,
 			body:     "<html><title>301 Moved Permanently</title></html>",
 			wantErr:  ErrWebhookStatusFailure,
-			wantText: "Moved Permanently",
+			wantText: "301 Moved Permanently",
 		},
 		{
 			name:     "oversized error code",
@@ -557,7 +560,7 @@ func TestSendWebhookCutOffErrorReply(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrWebhookStatusFailure)
 			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-			require.ErrorContains(t, err, http.StatusText(tt.status))
+			require.ErrorContains(t, err, fmt.Sprintf(": %d %s: ", tt.status, http.StatusText(tt.status)))
 		})
 	}
 }

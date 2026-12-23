@@ -64,7 +64,7 @@ type fixture struct {
 	serverKey string
 	// refusal is the provider's reply to a message it refuses, in the format that
 	// the provider documents. Each text that the service shows from it is
-	// [refusalText]. It is empty for a service that shows none.
+	// [refusalText]. It is empty for a service that shows none or only error codes.
 	refusal string
 }
 

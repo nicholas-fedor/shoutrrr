@@ -8,6 +8,6 @@
 // Errors from net/http can also quote what a server sent. [URLError] removes that
 // text from the error of a request. [ReadError] removes it from the error of
 // reading a response body. [ServerText] prepares the message that a provider gave in
-// its reply. The errors of an OAuth2 token request go through package oauthredact
-// instead.
+// its reply. [Status] writes the status of a reply without the server's own text. The
+// errors of an OAuth2 token request go through package oauthredact instead.
 package redact

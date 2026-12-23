@@ -232,7 +232,7 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 	resBytes, err := httpbody.Read(res.Body)
 	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
 		if res.StatusCode != http.StatusOK {
-			return fmt.Errorf("%w: %v: failed to read response body: %w", ErrWebhookStatusFailure, res.Status, err)
+			return fmt.Errorf("%w: %s: failed to read response body: %w", ErrWebhookStatusFailure, redact.Status(res.StatusCode), err)
 		}
 
 		if strings.HasPrefix(webhookAccepted, string(resBytes)) {
@@ -256,7 +256,7 @@ func (s *Service) sendWebhook(ctx context.Context, config *Config, payload *Mess
 	case !redirected && !accepted && isErrorCode(reply):
 		return fmt.Errorf("%w: %s", ErrWebhookResponseFailure, reply)
 	case res.StatusCode != http.StatusOK:
-		return fmt.Errorf("%w: %v", ErrWebhookStatusFailure, res.Status)
+		return fmt.Errorf("%w: %s", ErrWebhookStatusFailure, redact.Status(res.StatusCode))
 	case !accepted:
 		return fmt.Errorf("%w: the reply is not an error code", ErrWebhookResponseFailure)
 	default:

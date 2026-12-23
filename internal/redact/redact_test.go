@@ -480,6 +480,15 @@ func TestReadErrorPassesThroughOtherErrors(t *testing.T) {
 	assert.NoError(t, ReadError(nil))
 }
 
+// TestStatus verifies the text of a status code with a standard phrase and of one
+// without.
+func TestStatus(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "404 Not Found", Status(http.StatusNotFound))
+	assert.Equal(t, "599", Status(599))
+}
+
 // newRequest returns a request to a URL.
 //
 // Parameters:

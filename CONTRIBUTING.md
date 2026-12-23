@@ -450,6 +450,8 @@ Every service follows the same rules, so services behave alike for users and for
   A service passes only when neither its errors nor its logs show a credential and the provider's own message still reaches the error for each of those parts.
   Set `refusal` in the service's fixture to the error reply that the provider documents, with `"REFUSAL"` as the value of each text that the service shows.
   The check adds a part of the request to each of these values and looks for `REFUSAL` in the error.
+  Leave `refusal` empty for a service that shows only error codes, such as Fluxer or Slack's webhooks, because the marker does not have the form of a code.
+  Test in the service's own package that its error shows a code and leaves out a reply that repeats a credential.
 - The `no_secret_leaks` contract checks look only for the values in the fixture's `secrets`.
   List every credential in the fixture's URL there.
   `TestIntegrationMaskedConfig` fails when the list leaves out the value of a config field that has the `sensitive` tag.

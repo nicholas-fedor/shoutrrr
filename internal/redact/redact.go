@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -155,6 +156,20 @@ func ReadError(err error) error {
 	}
 
 	return &redactedError{err: err, msg: redacted}
+}
+
+// Status writes an HTTP status for an error, such as "404 Not Found". The phrase is
+// Go's own, because a server can put anything in the one it sends, such as the path of
+// the request.
+//
+// Parameters:
+//   - code: the status code.
+//
+// Returns:
+//   - string: the code and its phrase, or the code alone when it has no standard
+//     phrase.
+func Status(code int) string {
+	return strings.TrimSpace(strconv.Itoa(code) + " " + http.StatusText(code))
 }
 
 // ServerText prepares text that a server sent for an error or a log record, such as
