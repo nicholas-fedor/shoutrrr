@@ -31,17 +31,6 @@ type named struct {
 	Name string `json:"name"`
 }
 
-// lastChunkReader returns all of its data with an error in a single read,
-// as an [io.Reader] may.
-type lastChunkReader struct {
-	// data is the content returned by the first read.
-	data string
-	// err is the error returned with the data and by every later read.
-	err error
-	// done records that the data has been returned.
-	done bool
-}
-
 // closeRecorder is a response body that counts the bytes read through it and
 // records whether it was closed.
 type closeRecorder struct {
@@ -168,7 +157,7 @@ func TestMalformedTrailer(t *testing.T) {
 		"Limit": func(res *http.Response) ([]byte, error) {
 			return io.ReadAll(httpbody.Limit(res.Body, res.ContentLength))
 		},
-		"Read": func(res *http.Response) ([]byte, error) { return httpbody.Read(res.Body, httpbody.MaxSize) },
+		"Read": func(res *http.Response) ([]byte, error) { return httpbody.Read(res.Body) },
 	}
 
 	for name, read := range tests {
@@ -194,72 +183,37 @@ func TestMalformedTrailer(t *testing.T) {
 func TestRead(t *testing.T) {
 	t.Parallel()
 
+	// tests lists body sizes with the bytes that are read and returned.
 	tests := map[string]struct {
-		body     string
-		limit    int64
-		want     string
+		size     int
+		want     int
 		wantRead int64
-		tooLarge bool
 	}{
-		"empty body": {
-			body:     "",
-			limit:    4,
-			want:     "",
-			wantRead: 0,
-			tooLarge: false,
-		},
-		"under the limit": {
-			body:     "abc",
-			limit:    4,
-			want:     "abc",
-			wantRead: 3,
-			tooLarge: false,
-		},
-		"at the limit": {
-			body:     "abcd",
-			limit:    4,
-			want:     "abcd",
-			wantRead: 4,
-			tooLarge: false,
-		},
-		"one byte over the limit": {
-			body:     "abcde",
-			limit:    4,
-			want:     "abcd",
-			wantRead: 5,
-			tooLarge: true,
-		},
-		"far over the limit": {
-			body:     strings.Repeat("x", 1000),
-			limit:    4,
-			want:     "xxxx",
-			wantRead: 5,
-			tooLarge: true,
-		},
-		"zero limit with a body": {
-			body:     "a",
-			limit:    0,
-			want:     "",
-			wantRead: 1,
-			tooLarge: true,
-		},
+		"empty body":              {size: 0, want: 0, wantRead: 0},
+		"under the limit":         {size: 3, want: 3, wantRead: 3},
+		"at the limit":            {size: httpbody.MaxSize, want: httpbody.MaxSize, wantRead: httpbody.MaxSize},
+		"one byte over the limit": {size: httpbody.MaxSize + 1, want: httpbody.MaxSize, wantRead: httpbody.MaxSize + 1},
+		"far over the limit":      {size: 3 * httpbody.MaxSize, want: httpbody.MaxSize, wantRead: httpbody.MaxSize + 1},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			reader := &countingReader{r: strings.NewReader(tc.body), n: 0}
+			body := strings.Repeat("a", tc.size)
+			reader := &countingReader{r: strings.NewReader(body), n: 0}
 
-			got, err := httpbody.Read(reader, tc.limit)
+			got, err := httpbody.Read(reader)
 
-			if tc.tooLarge {
+			if tc.size > httpbody.MaxSize {
 				require.ErrorIs(t, err, httpbody.ErrTooLarge)
 			} else {
 				require.NoError(t, err)
 			}
 
-			assert.Equal(t, tc.want, string(got))
+			// A failed comparison of the bodies would print up to 1 MiB.
+			assert.Len(t, got, tc.want)
+			assert.True(t, strings.HasPrefix(body, string(got)), "the bytes differ from the body")
 			assert.Equal(t, tc.wantRead, reader.n)
 		})
 	}
@@ -270,20 +224,22 @@ func TestRead(t *testing.T) {
 func TestReadError(t *testing.T) {
 	t.Parallel()
 
+	// tests lists failing readers with the number of bytes each gives.
 	tests := map[string]struct {
 		reader io.Reader
-		limit  int64
-		want   string
+		want   int
 	}{
 		"after a partial body": {
 			reader: io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(errRead)),
-			limit:  httpbody.MaxSize,
-			want:   "partial",
+			want:   len("partial"),
 		},
 		"with the byte past the limit": {
-			reader: &lastChunkReader{data: "abcde", err: errRead, done: false},
-			limit:  4,
-			want:   "abcd",
+			// DataErrReader gives the last bytes together with the error.
+			reader: iotest.DataErrReader(io.MultiReader(
+				strings.NewReader(strings.Repeat("a", httpbody.MaxSize+1)),
+				iotest.ErrReader(errRead),
+			)),
+			want: httpbody.MaxSize,
 		},
 	}
 
@@ -291,11 +247,11 @@ func TestReadError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := httpbody.Read(tc.reader, tc.limit)
+			got, err := httpbody.Read(tc.reader)
 
 			require.ErrorIs(t, err, errRead)
 			require.NotErrorIs(t, err, httpbody.ErrTooLarge)
-			assert.Equal(t, tc.want, string(got))
+			assert.Len(t, got, tc.want)
 		})
 	}
 }
@@ -488,6 +444,76 @@ func TestDecodeJSONErrors(t *testing.T) {
 	}
 }
 
+// TestDecodeErrorReply verifies that only an error reply that decodes whole is
+// returned. A body in another format gives the zero value without an error, also
+// when a part of it did decode. A JSON body that was not read to its end gives the
+// zero value with [httpbody.ErrReadFailed].
+func TestDecodeErrorReply(t *testing.T) {
+	t.Parallel()
+
+	// tests lists bodies with the reply and the error each gives.
+	tests := map[string]struct {
+		body    io.Reader
+		want    named
+		wantErr error
+	}{
+		"error reply": {
+			body:    strings.NewReader(`{"name":"refused"}`),
+			want:    named{Name: "refused"},
+			wantErr: nil,
+		},
+		"empty body": {
+			body:    strings.NewReader(""),
+			want:    named{Name: ""},
+			wantErr: nil,
+		},
+		"error page": {
+			body:    strings.NewReader("<html>"),
+			want:    named{Name: ""},
+			wantErr: nil,
+		},
+		"text after the reply": {
+			body:    strings.NewReader(`{"name":"refused"} trailing`),
+			want:    named{Name: ""},
+			wantErr: nil,
+		},
+		"error page that breaks off": {
+			body:    io.MultiReader(strings.NewReader("<html>"), iotest.ErrReader(errRead)),
+			want:    named{Name: ""},
+			wantErr: nil,
+		},
+		"reply that breaks off": {
+			body:    io.MultiReader(strings.NewReader(`{"name":"refused"`), iotest.ErrReader(errRead)),
+			want:    named{Name: ""},
+			wantErr: errRead,
+		},
+		"reply past the limit": {
+			body:    strings.NewReader(`{"name":"` + strings.Repeat("a", httpbody.MaxSize) + `"}`),
+			want:    named{Name: ""},
+			wantErr: httpbody.ErrTooLarge,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := httpbody.DecodeErrorReply[named](tc.body)
+
+			assert.Equal(t, tc.want, got)
+
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, httpbody.ErrReadFailed)
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
 // TestDecodeJSONOversizedWhitespace verifies that a body with only whitespace up
 // to the limit is too large but is not reported as a failed read, because it
 // does not show that the reply is JSON.
@@ -532,23 +558,4 @@ func TestDecodeJSONAllocations(t *testing.T) { //nolint:paralleltest // Allocati
 	})
 
 	assert.LessOrEqual(t, limited, direct)
-}
-
-// Read returns all of the data with the reader's error on the first call, and
-// only the error after that.
-//
-// Parameters:
-//   - p: the buffer to read into.
-//
-// Returns:
-//   - int: the number of bytes read.
-//   - error: the reader's error.
-func (l *lastChunkReader) Read(p []byte) (int, error) {
-	if l.done {
-		return 0, l.err
-	}
-
-	l.done = true
-
-	return copy(p, l.data), l.err
 }

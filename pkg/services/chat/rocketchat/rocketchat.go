@@ -2,7 +2,6 @@ package rocketchat
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -164,20 +163,16 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusOK {
-		resBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
-		if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-			return fmt.Errorf(
-				"%w: %d",
-				ErrNotificationFailed,
-				res.StatusCode,
-			)
+		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
+		if err != nil {
+			return fmt.Errorf("%w: %d: %w", ErrNotificationFailed, res.StatusCode, err)
 		}
 
-		return fmt.Errorf("%w: %d %s",
-			ErrNotificationFailed,
-			res.StatusCode,
-			resBody,
-		)
+		if message := redact.ServerText(reply.Error, req, config.TokenA, config.TokenB); message != "" {
+			return fmt.Errorf("%w: %d %s", ErrNotificationFailed, res.StatusCode, message)
+		}
+
+		return fmt.Errorf("%w: %d", ErrNotificationFailed, res.StatusCode)
 	}
 
 	return nil

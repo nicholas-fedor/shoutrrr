@@ -14,13 +14,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
-	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -107,10 +105,6 @@ const (
 	closeTimeout = 50 * time.Millisecond
 	// serverErrorStatusCode is the HTTP status code for server errors (5xx).
 	serverErrorStatusCode = 500
-	// maxReasonLength is the most characters of Discord's error message, and
-	// of its list of invalid fields, that an error quotes. Discord's messages
-	// are short, such as "Unknown Webhook".
-	maxReasonLength = 200
 	// maxFieldErrors is the most invalid fields an error names.
 	maxFieldErrors = 5
 	// fieldErrorsKey is the key of the list of errors at each level of a
@@ -309,14 +303,18 @@ func (b errorBody) fieldErrors() []string {
 // alone for an error about the whole request. Discord's per-field messages
 // are left out, since they can quote the request.
 //
-// Text from the body is kept to one line, and the message and the list of
-// fields to 200 characters each, which leaves the reason safe to log and to
-// match on.
+// The message and the list of fields are each kept to one line and to 500
+// characters, without the credentials of the request.
+//
+// Parameters:
+//   - req: the request to the webhook URL, whose path ends with the token.
 //
 // Returns:
 //   - string: the reason, or empty when the body has no message.
-func (b errorBody) reason() string {
-	message := quotable(b.Message)
+func (b errorBody) reason(req *http.Request) string {
+	_, token, _ := strings.CutLast(req.URL.Path, "/")
+
+	message := redact.ServerText(b.Message, req, token)
 	if message == "" {
 		return ""
 	}
@@ -326,7 +324,7 @@ func (b errorBody) reason() string {
 	}
 
 	if fields := b.fieldErrors(); len(fields) > 0 {
-		message += ": " + quotable(strings.Join(fields, ", "))
+		message += ": " + redact.ServerText(strings.Join(fields, ", "), req, token)
 	}
 
 	return message
@@ -458,6 +456,7 @@ func retryRequest(ctx context.Context, req *http.Request) (*http.Request, error)
 //
 // Parameters:
 //   - ctx: bounds the wait.
+//   - req: the request to the webhook URL.
 //   - res: the 429 or 5xx response.
 //   - attempt: the attempt that got the response, from zero.
 //   - startTime: when the send started, for the retry time limit.
@@ -469,6 +468,7 @@ func retryRequest(ctx context.Context, req *http.Request) (*http.Request, error)
 //     error, and the response's status error.
 func waitForRetry(
 	ctx context.Context,
+	req *http.Request,
 	res *http.Response,
 	attempt int,
 	startTime time.Time,
@@ -529,7 +529,7 @@ func waitForRetry(
 	}
 
 	if err != nil {
-		return fmt.Errorf("%w: %w", err, statusError(res, body))
+		return fmt.Errorf("%w: %w", err, statusError(req, res, body))
 	}
 
 	return nil
@@ -652,11 +652,11 @@ func sendAttempt(
 	switch {
 	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= serverErrorStatusCode:
 		created = res.StatusCode >= serverErrorStatusCode && res.StatusCode != http.StatusBadGateway
-		err = waitForRetry(ctx, res, attempt, startTime, sleeper)
+		err = waitForRetry(ctx, req, res, attempt, startTime, sleeper)
 
 		return created, err == nil, err
 	case res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusOK:
-		return false, false, statusError(res, readErrorBody(ctx, res, detailLimit(ctx)))
+		return false, false, statusError(req, res, readErrorBody(ctx, res, detailLimit(ctx)))
 	default:
 		body := httpbody.Limit(res.Body, res.ContentLength)
 
@@ -841,23 +841,24 @@ func detailLimit(ctx context.Context) time.Duration {
 // {"message": "Unknown Webhook", "code": 10015}. The error names the status,
 // then that message and code when the body has them. For a request with
 // invalid fields, up to five of those fields follow, each with Discord's code
-// for its error. Text from the body is kept to one line. The error never
-// quotes a body that is not Discord's error JSON.
+// for its error. The error never quotes a body that is not Discord's error
+// JSON.
 //
 // Parameters:
+//   - req: the request to the webhook URL.
 //   - res: the response.
 //   - body: the decoded body of the response.
 //
 // Returns:
 //   - error: an error wrapping [ErrRateLimited] for a 429, or
 //     [ErrUnexpectedStatus] for any other status.
-func statusError(res *http.Response, body errorBody) error {
+func statusError(req *http.Request, res *http.Response, body errorBody) error {
 	sentinel := ErrUnexpectedStatus
 	if res.StatusCode == http.StatusTooManyRequests {
 		sentinel = ErrRateLimited
 	}
 
-	reason := body.reason()
+	reason := body.reason(req)
 	if reason == "" {
 		return fmt.Errorf("%w: %s", sentinel, res.Status)
 	}
@@ -936,28 +937,6 @@ func walkFieldErrors(dec *jsontext.Decoder, path string, found *[]string) bool {
 	_, err := dec.ReadToken()
 
 	return err == nil
-}
-
-// quotable returns text from a provider's response as an error can quote it.
-//
-// The text is kept to one line and to 200 characters. Each run of characters
-// that are not printable, such as newlines and tabs, becomes one space.
-//
-// Parameters:
-//   - text: the provider's text.
-//
-// Returns:
-//   - string: the cleaned text, empty when nothing printable is left.
-func quotable(text string) string {
-	printable := strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
-			return r
-		}
-
-		return ' '
-	}, text)
-
-	return msgtext.Ellipsis(strings.Join(strings.Fields(printable), " "), maxReasonLength)
 }
 
 // backoff returns the exponential backoff before a retry, which doubles from

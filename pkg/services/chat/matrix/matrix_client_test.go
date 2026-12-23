@@ -335,6 +335,37 @@ func TestAPIRequestFailures(t *testing.T) {
 	}
 }
 
+// TestErrorReplyInAnotherFormat verifies that an error status is reported without the
+// text of a body that is not a Matrix error. The JSON decoder quotes the member names of
+// a body, which can repeat the access token.
+func TestErrorReplyInAnotherFormat(t *testing.T) {
+	t.Parallel()
+
+	// tests lists error bodies that do not decode.
+	tests := map[string]string{
+		"page":                    "<html>SECRETtoken</html>",
+		"repeated member":         `{"SECRETtoken":1,"SECRETtoken":2}`,
+		"malformed member":        `{"SECRETtoken": @}`,
+		"member of another type":  `{"errcode":"M_FORBIDDEN","error":{"request":"SECRETtoken"}}`,
+		"text after a JSON value": `{"errcode":"M_FORBIDDEN","error":"SECRETtoken"} trailing`,
+	}
+
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, _ := newScriptedClient(t, reply{status: http.StatusBadGateway, body: body})
+			c.accessToken = "SECRETtoken"
+
+			_, err := c.send(t.Context(), http.MethodGet, apiJoinedRooms, nil, nil)
+
+			require.ErrorIs(t, err, ErrUnexpectedStatus)
+			require.ErrorContains(t, err, "Bad Gateway")
+			assert.NotContains(t, err.Error(), "SECRET")
+		})
+	}
+}
+
 // TestAPIDo verifies that apiDo reports request creation and path escape
 // errors without sending. It also checks that a body goes byte for byte with
 // the given method and that a nil body sends no body.
@@ -976,6 +1007,20 @@ func TestLoginLog(t *testing.T) {
 	assert.NotContains(t, output.String(), "myt")
 }
 
+// TestLoginLogWithPassword verifies that the password is removed from the homeserver and
+// device that a login reports.
+func TestLoginLogWithPassword(t *testing.T) {
+	t.Parallel()
+
+	var output bytes.Buffer
+
+	c, _ := newScriptedClient(t, ok(`{"access_token":"mytoken123","home_server":"SECRETword","device_id":"for SECRETword"}`))
+	c.logger.SetLogger(log.New(&output, "", 0))
+
+	require.NoError(t, c.loginPassword(t.Context(), "user", "SECRETword"))
+	assert.Equal(t, "DEBUG logged in homeserver=[redacted] device=\"for [redacted]\"\n", output.String())
+}
+
 // TestLogin verifies that login reports a failed flows request. It reports
 // unsupported flows when the homeserver offers no password flow, or when it
 // answers the flows request with M_UNRECOGNIZED and still lists its versions.
@@ -1094,7 +1139,8 @@ func TestLogin(t *testing.T) {
 // TestLoginPassword verifies that a password login sends the user, password,
 // and device ID and stores the access token, for plain and fully qualified
 // user names. A failed request or a reply without a token fails the login and
-// stores no token.
+// stores no token. The password stays out of the homeserver's error, which can
+// repeat the request.
 func TestLoginPassword(t *testing.T) {
 	t.Parallel()
 
@@ -1130,6 +1176,15 @@ func TestLoginPassword(t *testing.T) {
 		c, _ := newScriptedClient(t, failed("mock error"))
 		require.Error(t, c.loginPassword(t.Context(), "user", "password"))
 		assert.Empty(t, c.accessToken)
+	})
+
+	t.Run("error with the password", func(t *testing.T) {
+		t.Parallel()
+
+		refused := reply{status: http.StatusForbidden, body: `{"errcode":"M_FORBIDDEN","error":"Invalid password SECRET\\\"word"}`}
+
+		c, _ := newScriptedClient(t, refused)
+		require.EqualError(t, c.loginPassword(t.Context(), "user", `SECRET"word`), "failed to log in: Invalid password [redacted]")
 	})
 
 	t.Run("reply without a token", func(t *testing.T) {

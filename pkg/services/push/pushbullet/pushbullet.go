@@ -10,6 +10,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -202,6 +203,8 @@ func doSend(ctx context.Context, client types.HTTPClient, token string, push *Pu
 		// as a proxy's, is not the API's error.
 		errorResponse := &ResponseError{}
 		if jsonclient.ErrorResponse(err, errorResponse) && errorResponse.ErrorData.Message != "" {
+			errorResponse.ErrorData.Message = redact.ServerText(errorResponse.ErrorData.Message, req, token)
+
 			return fmt.Errorf("API error: %w", errorResponse)
 		}
 

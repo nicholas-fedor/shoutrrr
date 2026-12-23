@@ -867,8 +867,8 @@ func TestSendValidation(t *testing.T) {
 }
 
 // TestSendErrors verifies that a send reports an error status from the
-// messages endpoint with the response body, cut at 4 KiB, and a transport
-// error without the bot credentials.
+// messages endpoint with the message and code of an error reply, and a transport
+// error. None of them shows the bot credentials.
 func TestSendErrors(t *testing.T) {
 	t.Parallel()
 
@@ -883,7 +883,19 @@ func TestSendErrors(t *testing.T) {
 			name:      "API error",
 			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"result":"error","msg":"Channel 'nope' does not exist","code":"STREAM_DOES_NOT_EXIST"}`},
 			wantErr:   ErrResponseStatusFailure,
-			wantError: `failed to send zulip message: response status code unexpected: 400, body: {"result":"error","msg":"Channel 'nope' does not exist","code":"STREAM_DOES_NOT_EXIST"}`,
+			wantError: `failed to send zulip message: response status code unexpected: 400: Channel 'nope' does not exist (STREAM_DOES_NOT_EXIST)`,
+		},
+		{
+			name:      "API error without a code",
+			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"result":"error","msg":"Invalid request"}`},
+			wantErr:   ErrResponseStatusFailure,
+			wantError: "failed to send zulip message: response status code unexpected: 400: Invalid request",
+		},
+		{
+			name:      "code without a message",
+			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"result":"error","code":"BAD_REQUEST"}`},
+			wantErr:   ErrResponseStatusFailure,
+			wantError: "failed to send zulip message: response status code unexpected: 400",
 		},
 		{
 			name:      "error status without a body",
@@ -892,10 +904,10 @@ func TestSendErrors(t *testing.T) {
 			wantError: "failed to send zulip message: response status code unexpected: 401",
 		},
 		{
-			name:      "long error body",
-			response:  cannedResponse{statusCode: http.StatusBadGateway, body: strings.Repeat("a", maxErrorBodySize) + "tail"},
+			name:      "page",
+			response:  cannedResponse{statusCode: http.StatusBadGateway, body: "<html>Bad Gateway</html>"},
 			wantErr:   ErrResponseStatusFailure,
-			wantError: "failed to send zulip message: response status code unexpected: 502, body: " + strings.Repeat("a", maxErrorBodySize) + " [truncated]",
+			wantError: "failed to send zulip message: response status code unexpected: 502",
 		},
 		{
 			name:      "transport error",

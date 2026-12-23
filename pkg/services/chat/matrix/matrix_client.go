@@ -201,6 +201,8 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //   - response: the value the JSON response is decoded into, or nil when the
 //     caller does not need the reply. The request then succeeds even when a
 //     success reply breaks off or is oversized.
+//   - secrets: the credentials in the body, which are removed from the text of
+//     the homeserver's error.
 //
 // Returns:
 //   - error: the Matrix API error for a status outside 200 to 299,
@@ -211,7 +213,13 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //     Reading stops at [httpbody.MaxSize]. A status outside 200 to 299 is
 //     reported from the bytes read, and an oversized success body that the
 //     caller needs wraps [httpbody.ErrTooLarge].
-func (c *client) apiDo(ctx context.Context, method, path string, body []byte, response any) error {
+func (c *client) apiDo(
+	ctx context.Context,
+	method, path string,
+	body []byte,
+	response any,
+	secrets ...string,
+) error {
 	if c.loginErr != nil {
 		return c.loginErr
 	}
@@ -222,7 +230,7 @@ func (c *client) apiDo(ctx context.Context, method, path string, body []byte, re
 		}
 	}
 
-	retryAfter, err := c.send(ctx, method, path, body, response)
+	retryAfter, err := c.send(ctx, method, path, body, response, secrets...)
 
 	for retries := 0; ; {
 		if c.renewal.service != nil && hasErrorCode(err, errCodeUnknownToken) {
@@ -230,7 +238,7 @@ func (c *client) apiDo(ctx context.Context, method, path string, body []byte, re
 				return err
 			}
 
-			retryAfter, err = c.send(ctx, method, path, body, response)
+			retryAfter, err = c.send(ctx, method, path, body, response, secrets...)
 
 			continue
 		}
@@ -253,7 +261,7 @@ func (c *client) apiDo(ctx context.Context, method, path string, body []byte, re
 		case <-timer.C:
 		}
 
-		retryAfter, err = c.send(ctx, method, path, body, response)
+		retryAfter, err = c.send(ctx, method, path, body, response, secrets...)
 	}
 }
 
@@ -376,7 +384,7 @@ func (c *client) loginPassword(ctx context.Context, user, password string) error
 		return fmt.Errorf("encoding login request: %w", err)
 	}
 
-	if err := c.apiDo(ctx, http.MethodPost, apiLogin, body, &response); err != nil {
+	if err := c.apiDo(ctx, http.MethodPost, apiLogin, body, &response, password); err != nil {
 		return fmt.Errorf("failed to log in: %w", err)
 	}
 
@@ -388,9 +396,16 @@ func (c *client) loginPassword(ctx context.Context, user, password string) error
 
 	c.accessToken = response.AccessToken
 
-	// The access token is a credential, so the record leaves it out.
-	c.logger.LogAttrs(ctx, slog.LevelDebug, "logged in",
-		slog.String(logging.KeyHomeserver, response.HomeServer), slog.String(logging.KeyDevice, response.DeviceID))
+	// The access token is a credential, so the record leaves it out. The rest of the
+	// reply can repeat the password, the only credential of the request. It is
+	// prepared only for a logger that records it.
+	if c.logger.Slog().Enabled(ctx, slog.LevelDebug) {
+		req := &http.Request{URL: &url.URL{}}
+
+		c.logger.LogAttrs(ctx, slog.LevelDebug, "logged in",
+			slog.String(logging.KeyHomeserver, redact.ServerText(response.HomeServer, req, password)),
+			slog.String(logging.KeyDevice, redact.ServerText(response.DeviceID, req, password)))
+	}
 
 	return nil
 }
@@ -442,6 +457,8 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - response: the value the JSON response is decoded into, or nil when the
 //     caller does not need the reply. The request then succeeds even when a
 //     success reply breaks off or is oversized.
+//   - secrets: the credentials in the body, which are removed from the text of
+//     the homeserver's error.
 //
 // Returns:
 //   - time.Duration: for a rate-limited request, the wait the homeserver
@@ -453,7 +470,13 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //     when the body breaks off. Otherwise it is the request or decoding error,
 //     which wraps [httpbody.ErrTooLarge] for a 2xx body that the caller needs
 //     and that is larger than [httpbody.MaxSize].
-func (c *client) send(ctx context.Context, method, path string, body []byte, response any) (time.Duration, error) {
+func (c *client) send(
+	ctx context.Context,
+	method, path string,
+	body []byte,
+	response any,
+	secrets ...string,
+) (time.Duration, error) {
 	var reader io.Reader = http.NoBody
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -490,7 +513,7 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 	// included, is reported from the first bytes of an oversized body.
 	accepted := res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices
 	if !accepted {
-		resBody, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
+		resBody, readErr := httpbody.Read(res.Body)
 
 		// Only a body that decodes whole gives a wait, because a wait at the end
 		// of a cut body can have lost digits. The Retry-After header counts
@@ -502,11 +525,13 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 
 		resError := &apiResError{}
 		if err := json.Unmarshal(resBody, resError, jsonopts.Default); err != nil {
+			// The decoder quotes member names of the body, which can repeat a
+			// credential of the request.
 			return retryWait(res, &apiResError{}), fmt.Errorf(
 				"%w: %v (unmarshal error: %w)",
 				ErrUnexpectedStatus,
 				res.Status,
-				err,
+				redact.ReadError(err),
 			)
 		}
 
@@ -517,6 +542,8 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, res
 		if resError.Code == "" {
 			return wait, fmt.Errorf("%w: %v", ErrUnexpectedStatus, res.Status)
 		}
+
+		resError.Message = redact.ServerText(resError.Message, req, secrets...)
 
 		return wait, resError
 	}

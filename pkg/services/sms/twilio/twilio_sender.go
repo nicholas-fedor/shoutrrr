@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -171,7 +168,7 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		return parseAPIError(res)
+		return parseAPIError(req, res)
 	}
 
 	// The reply only feeds a Debug record, so without Debug it is not decoded.
@@ -188,7 +185,7 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 		return nil
 	}
 
-	s.LogAttrs(ctx, slog.LevelDebug, "message created", slog.String(logging.KeyMessageID, reply.SID))
+	s.LogAttrs(ctx, slog.LevelDebug, "message created", slog.String(logging.KeyMessageID, redact.ServerText(reply.SID, req)))
 
 	return nil
 }
@@ -196,22 +193,20 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 // parseAPIError reads the Twilio API error response body and returns a descriptive error.
 //
 // Parameters:
-//   - res: the error response. At most [httpbody.MaxSize] bytes of its body are read.
+//   - req: the request, whose credentials are removed from Twilio's message.
+//   - res: the error response.
 //
 // Returns:
 //   - error: [ErrSendFailed] with the Twilio message and code, or with the
 //     status when the body holds no Twilio error.
-func parseAPIError(res *http.Response) error {
-	respBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
-	if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
+func parseAPIError(req *http.Request, res *http.Response) error {
+	apiErr, err := httpbody.DecodeErrorReply[apiErrorResponse](res.Body)
+	if err != nil {
 		return fmt.Errorf("%w: response status %q (failed to read body)", ErrSendFailed, res.Status)
 	}
 
-	var apiErr apiErrorResponse
-
-	err = json.Unmarshal(respBody, &apiErr, jsonopts.Default)
-	if err == nil && apiErr.Message != "" {
-		return fmt.Errorf("%w: %s (code %d)", ErrSendFailed, apiErr.Message, apiErr.Code)
+	if message := redact.ServerText(apiErr.Message, req); message != "" {
+		return fmt.Errorf("%w: %s (code %d)", ErrSendFailed, message, apiErr.Code)
 	}
 
 	return fmt.Errorf("%w: response status %q", ErrSendFailed, res.Status)

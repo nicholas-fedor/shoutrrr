@@ -107,7 +107,9 @@ type Error struct {
 	// decoding error.
 	err error
 	// Body holds up to [httpbody.MaxSize] bytes of the body of a response
-	// whose status is outside 200 to 299. It is empty for a 2xx reply.
+	// whose status is outside 200 to 299. It is empty for a 2xx reply. The text
+	// is the server's own and can repeat a credential of the request, so the
+	// error message leaves it out.
 	Body string
 	// StatusCode is the response status code.
 	StatusCode int
@@ -561,7 +563,7 @@ func parseResponse(res *http.Response, response any) error {
 		return nil
 	}
 
-	body, err := httpbody.Read(res.Body, httpbody.MaxSize)
+	body, err := httpbody.Read(res.Body)
 	if err != nil {
 		err = fmt.Errorf("%w: %v: %w", ErrUnexpectedStatus, res.Status, err)
 	} else {

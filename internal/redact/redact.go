@@ -3,11 +3,17 @@ package redact
 import (
 	"cmp"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
 )
 
 // redactedError is an error whose message has had its URLs or its quoted text
@@ -26,9 +32,16 @@ type redactedError struct {
 // Placeholder replaces a URL that cannot be reduced to its scheme and host.
 const Placeholder = "[redacted]"
 
-// minURLSecret is the length from which the password or a part of the query of a URL
-// is taken for a credential.
-const minURLSecret = 6
+// Limits on the text of a server.
+const (
+	// minRequestSecret is the length from which a password or a part of the query
+	// of a request is taken for a credential.
+	minRequestSecret = 6
+	// maxServerText is the most characters of a server's text that is shown. The
+	// longest texts that providers document are about 350 characters, such as
+	// Microsoft's OAuth2 error descriptions.
+	maxServerText = 500
+)
 
 // ErrInvalidURL replaces the detail of a URL parse error, which can quote the URL.
 var ErrInvalidURL = errors.New("invalid URL")
@@ -37,6 +50,8 @@ var ErrInvalidURL = errors.New("invalid URL")
 var (
 	// urlPattern matches an absolute URL in free text.
 	urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'\\]+`)
+	// escapePattern matches a percent escape.
+	escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 	// unsafeQuotes lists texts after which net/http and net/url quote a URL or
 	// the text of a server.
 	unsafeQuotes = [...]string{
@@ -142,65 +157,125 @@ func ReadError(err error) error {
 	return &redactedError{err: err, msg: redacted}
 }
 
-// Secrets removes the credentials of a request from text that a server sent, such as
-// an OAuth2 provider's error description.
+// ServerText prepares text that a server sent for an error or a log record, such as
+// the message in a provider's error reply. It removes the credentials of the request,
+// puts the text on one line and cuts it to 500 characters.
 //
-// A URL that holds one of them, percent-encoded or not, is reduced to its scheme
-// and host. So is a URL whose escapes cannot be decoded. Elsewhere a credential is
-// replaced with [Placeholder], whether it is plain or encoded as form data. Other
-// text is kept, including any other URL.
+// Give it only text from a reply in the provider's own format. An error page can
+// repeat the request in ways that no list of credentials covers.
 //
-// The request URL's own credentials are its path, password and query. The password
-// is also matched as net/http sends it in the Authorization header. The path is
-// matched together with the host, whose letter case does not matter. Parts of the
-// query and a password that are shorter than 6 characters are kept, because other
-// text can hold them by chance. A version number is one example.
+// The credentials in the request's URL and Authorization header are known. A
+// credential that was sent anywhere else must be passed, such as a token in the path,
+// in another header or in the body.
+//
+// A URL that holds a credential, percent-encoded up to twice or not at all, is reduced
+// to its scheme and host. So is a URL whose escapes cannot be decoded. A URL with a
+// credential before its path is replaced with [Placeholder]. So is a credential
+// elsewhere, whether it is plain or encoded as form data, as a part of a path or in
+// JSON. The letter case of an escape does not matter. Other text is kept, including any
+// other URL.
+//
+// The path of the request URL is replaced only after the host, whose letter case does
+// not matter. The host itself stays, except when a credential is a part of it.
+//
+// A password or a part of the query that the request's URL or header holds is kept
+// when it is shorter than 6 characters, because other text can hold it by chance. A
+// version number is one example. A passed credential is removed at any length.
 //
 // Parameters:
-//   - text: the text to redact.
-//   - requestURL: the URL the request was sent to.
+//   - text: the text to prepare.
+//   - req: the request that the server answered.
 //   - secrets: the other credentials the request carried. Empty ones are ignored.
 //
 // Returns:
-//   - string: the redacted text.
-func Secrets(text, requestURL string, secrets ...string) string {
-	secrets = slices.DeleteFunc(slices.Clone(secrets), func(secret string) bool { return secret == "" })
+//   - string: the text, which is empty when nothing printable is left.
+func ServerText(text string, req *http.Request, secrets ...string) string {
+	if text == "" {
+		return ""
+	}
+
+	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return secret == "" })
+
+	// The host of an address stays, because it tells which server the text is about.
+	// It goes when a credential is a part of it, such as a password that repeats the
+	// server's name.
+	hostIsSafe := !slices.ContainsFunc(secrets, func(secret string) bool {
+		return strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(secret))
+	})
 
 	// The request URL is matched without its scheme, because a server behind a TLS
 	// proxy names itself with http.
 	var host, path string
 
-	if sent, err := url.Parse(requestURL); err == nil {
-		secrets = append(secrets, urlSecrets(sent)...)
-
-		// Without a path, the host alone would match every help link on that host.
-		if strings.Trim(sent.Path, "/") != "" {
-			host, path = sent.Host, sent.Path
-			secrets = append(secrets, host+path)
-		}
+	// Without a path, the host alone would match every help link on that host.
+	if strings.Trim(req.URL.Path, "/") != "" {
+		host, path = req.URL.Host, req.URL.Path
+		secrets = append(secrets, host+path)
+		secrets = append(secrets, addresses(text, host, path)...)
 	}
-
-	text = urlPattern.ReplaceAllStringFunc(text, func(rawURL string) string {
-		decoded, err := url.PathUnescape(rawURL)
-		holds := func(secret string) bool { return strings.Contains(decoded, secret) }
-
-		if err != nil || slices.ContainsFunc(secrets, holds) || len(addresses(decoded, host, path)) > 0 {
-			return RequestURL(rawURL)
-		}
-
-		return rawURL
-	})
 
 	// A credential can start with another one. The longer one must match first.
-	secrets = append(secrets, addresses(text, host, path)...)
-	slices.SortFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	// Equal ones end up side by side, such as an address that the text repeats.
+	slices.SortFunc(secrets, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
+	})
+	secrets = slices.Compact(secrets)
 
-	replacements := make([]string, 0, 4*len(secrets)) //nolint:mnd // Two pairs for each secret.
+	var replacements []string
+
 	for _, secret := range secrets {
-		replacements = append(replacements, secret, Placeholder, url.QueryEscape(secret), Placeholder)
+		shown := Placeholder
+
+		if name, found := strings.CutSuffix(secret, path); found && path != "" && hostIsSafe && strings.EqualFold(name, host) {
+			shown = name + "/" + Placeholder
+		}
+
+		quoted, _ := jsontext.AppendQuote(nil, secret) //nolint:errcheck // Invalid UTF-8 is replaced, as in a request's JSON.
+		replacements = append(replacements, secret, shown, string(quoted[1:len(quoted)-1]), shown)
+
+		// Some servers write their escapes in lower case.
+		for _, escaped := range []string{url.QueryEscape(secret), url.PathEscape(secret)} {
+			replacements = append(replacements, escaped, shown, escapePattern.ReplaceAllStringFunc(escaped, strings.ToLower), shown)
+		}
 	}
 
-	return strings.NewReplacer(replacements...).Replace(text)
+	replacer := strings.NewReplacer(replacements...)
+	replace := func(text string) string {
+		text = replacer.Replace(text)
+
+		// Escapes in both letter cases match once all of them are in upper case. That
+		// comes second, because a percent sign right before a credential can look
+		// like the start of an escape.
+		if upper := escapePattern.ReplaceAllStringFunc(text, strings.ToUpper); upper != text {
+			if replaced := replacer.Replace(upper); replaced != upper {
+				return replaced
+			}
+		}
+
+		return text
+	}
+
+	text = replace(text)
+
+	// The credentials are replaced first, because one can run into the scheme or the
+	// host of a URL. Most messages hold no URL, and searching for the pattern costs
+	// more than the rest of the function.
+	if strings.Contains(text, "://") {
+		text = urlPattern.ReplaceAllStringFunc(text, func(rawURL string) string {
+			decoded, err := url.PathUnescape(rawURL)
+
+			// A URL inside the query of another one is escaped twice, so the
+			// decoded text can still hold a credential in its encoded form.
+			if err != nil || strings.Contains(rawURL, Placeholder) || replace(decoded) != decoded || len(addresses(decoded, host, path)) > 0 {
+				return RequestURL(rawURL)
+			}
+
+			return rawURL
+		})
+	}
+
+	// The text is cut last, because a credential that is cut would not match.
+	return shortLine(text)
 }
 
 // addresses finds a host and path in text. The host matches in any letter case. The
@@ -235,24 +310,70 @@ func addresses(text, host, path string) []string {
 	}
 }
 
-// urlSecrets returns the password and the query of a URL, which can be credentials.
+// requestSecrets returns the credentials in the URL and the Authorization header of a
+// request.
 //
 // Parameters:
-//   - sent: the URL.
+//   - req: the request.
 //
 // Returns:
-//   - []string: the password, the Basic credentials with it, the whole query and each
-//     query value, except for those shorter than 6 characters.
-func urlSecrets(sent *url.URL) []string {
-	password, _ := sent.User.Password()
-	basic := base64.StdEncoding.EncodeToString([]byte(sent.User.Username() + ":" + password))
-	parts := []string{password, basic, sent.RawQuery}
+//   - []string: the credentials after the scheme of the Authorization header. The
+//     password of either place, the URL's Basic credentials, its whole query and each
+//     query value follow, except for those shorter than 6 characters.
+func requestSecrets(req *http.Request) []string {
+	_, credentials, _ := strings.Cut(req.Header.Get("Authorization"), " ")
+	_, headerPassword, _ := req.BasicAuth()
 
-	for _, values := range sent.Query() {
+	// net/http sends the user information of a URL as Basic credentials.
+	urlPassword, _ := req.URL.User.Password()
+	basic := base64.StdEncoding.EncodeToString([]byte(req.URL.User.Username() + ":" + urlPassword))
+
+	parts := []string{headerPassword, urlPassword, basic, req.URL.RawQuery}
+	for _, values := range req.URL.Query() {
 		parts = append(parts, values...)
 	}
 
-	return slices.DeleteFunc(parts, func(part string) bool { return len(part) < minURLSecret })
+	parts = slices.DeleteFunc(parts, func(part string) bool { return len(part) < minRequestSecret })
+
+	return append(parts, credentials)
+}
+
+// shortLine puts text on one line and cuts it to 500 characters. Each run of spaces
+// and unprintable characters becomes one space. A run at either end is left out.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the line, which is empty when nothing printable is left.
+func shortLine(text string) string {
+	var line strings.Builder
+
+	spaced := false
+
+	for _, char := range text {
+		if char == ' ' || !unicode.IsPrint(char) {
+			spaced = line.Len() > 0
+
+			continue
+		}
+
+		if spaced {
+			line.WriteByte(' ')
+
+			spaced = false
+		}
+
+		line.WriteRune(char)
+
+		// The line then holds more than 500 characters, so it is cut whatever
+		// follows. Text can be as large as a whole reply.
+		if line.Len() > maxServerText*utf8.UTFMax {
+			break
+		}
+	}
+
+	return msgtext.Ellipsis(line.String(), maxServerText)
 }
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of

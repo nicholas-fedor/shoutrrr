@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -303,9 +302,8 @@ func newEventPayload(message string, payloadFields *Config) (EventPayload, error
 //
 // Returns:
 //   - error: an error for an encoded event over 512 KB, before any request. An
-//     error for a status outside 2xx, with the message from up to
-//     [httpbody.MaxSize] bytes of the body. Otherwise the encoding or request
-//     error.
+//     error for a status outside 2xx, with the message of PagerDuty's error
+//     reply, or else the status. Otherwise the encoding or request error.
 func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *EventPayload) error {
 	// Marshal the payload into JSON format
 	jsonBody, err := json.Marshal(payload, jsonopts.Default)
@@ -333,35 +331,17 @@ func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *Event
 
 	// Check if the response status indicates success (2xx)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// Parse error response body for better error reporting
-		errorMsg := fmt.Sprintf("HTTP %d", resp.StatusCode)
-		if resp.Body != nil {
-			bodyBytes, err := httpbody.Read(resp.Body, httpbody.MaxSize)
-			if (err == nil || errors.Is(err, httpbody.ErrTooLarge)) && len(bodyBytes) > 0 {
-				// Try to parse as PagerDuty error response
-				var errorResponse struct {
-					Status  string   `json:"status"`
-					Message string   `json:"message"`
-					Error   string   `json:"error"`
-					Errors  []string `json:"errors"`
-				}
-				if jsonErr := json.Unmarshal(bodyBytes, &errorResponse, jsonopts.Default); jsonErr == nil {
-					switch {
-					case errorResponse.Message != "":
-						errorMsg = errorResponse.Message
-					case errorResponse.Error != "":
-						errorMsg = errorResponse.Error
-					case len(errorResponse.Errors) > 0:
-						errorMsg = strings.Join(errorResponse.Errors, "; ")
-					}
-				} else {
-					// Fallback to raw body if JSON parsing fails
-					errorMsg = string(bodyBytes)
-				}
-			}
+		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
+		if err != nil {
+			return fmt.Errorf("%w: HTTP %d: %w", errPagerDutyNotificationFailed, resp.StatusCode, err)
 		}
 
-		return fmt.Errorf("%w: %s", errPagerDutyNotificationFailed, errorMsg)
+		reason := cmp.Or(reply.Message, reply.Error, strings.Join(reply.Errors, "; "))
+		if message := redact.ServerText(reason, req, payload.RoutingKey); message != "" {
+			return fmt.Errorf("%w: %s", errPagerDutyNotificationFailed, message)
+		}
+
+		return fmt.Errorf("%w: HTTP %d", errPagerDutyNotificationFailed, resp.StatusCode)
 	}
 
 	return nil

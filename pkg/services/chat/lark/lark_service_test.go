@@ -693,7 +693,7 @@ func TestServiceSendRequestInvalidURL(t *testing.T) {
 	service := &Service{}
 	service.SetHTTPClient(mocks.NewMockHTTPClient(t))
 
-	err := service.sendRequest(t.Context(), "https://open.larksuite.com/\x7f", []byte("{}"))
+	err := service.sendRequest(t.Context(), &Config{Host: "open.larksuite.com\x7f", Path: "token"}, []byte("{}"))
 
 	var urlErr *url.Error
 	require.ErrorAs(t, err, &urlErr)

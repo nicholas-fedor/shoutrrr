@@ -293,15 +293,21 @@ func TestSendParamsLeaveConfigUnchanged(t *testing.T) {
 func TestSendContextErrors(t *testing.T) {
 	t.Parallel()
 
-	// statusTests lists error responses with the status they report.
+	// statusTests lists error responses with the text that follows the status in
+	// the error.
 	statusTests := []struct {
 		name       string
 		status     string
 		body       string
+		want       string
 		statusCode int
 	}{
-		{name: "server error", status: "500 Internal Server Error", statusCode: http.StatusInternalServerError, body: "boom"},
-		{name: "unauthorized", status: "401 Unauthorized", statusCode: http.StatusUnauthorized, body: "denied"},
+		{name: "server error", status: "500 Internal Server Error", statusCode: http.StatusInternalServerError, body: "<html>clientkey</html>"},
+		{name: "unauthorized", status: "401 Unauthorized", statusCode: http.StatusUnauthorized, body: `{"text":"denied","code":"401"}`, want: `: "denied"`},
+		{
+			name: "text with the credentials", status: "401 Unauthorized", statusCode: http.StatusUnauthorized,
+			body: `{"text":"no clientkey on channeltoken","code":"401"}`, want: `: "no [redacted] on [redacted]"`,
+		},
 		{name: "redirect", status: "302 Found", statusCode: http.StatusFound, body: ""},
 	}
 
@@ -317,8 +323,7 @@ func TestSendContextErrors(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrSendFailed)
 			require.ErrorIs(t, err, ErrUnexpectedStatus)
-			assert.Contains(t, err.Error(), tt.status)
-			assert.Contains(t, err.Error(), tt.body)
+			assert.True(t, strings.HasSuffix(err.Error(), ": "+tt.status+tt.want), err.Error())
 		})
 	}
 
@@ -420,6 +425,8 @@ func TestSendReplyCode(t *testing.T) {
 		{name: "accepted escaped string", body: `{"text":"OK","code":"\u0032\u0030\u0030"}`, wantErr: ""},
 		{name: "accepted then broken off", body: `{"text":"OK","code":"200","node":"dp`, wantErr: ""},
 		{name: "refused string", body: `{"text":"Unauthorized","code":"401"}`, wantErr: `code "401": "Unauthorized"`},
+		{name: "refused with the credentials", body: `{"text":"no channeltoken","code":"clientkey"}`, wantErr: `code "[redacted]": "no [redacted]"`},
+		{name: "no code with the credentials", body: `{"text":"no channeltoken"}`, wantErr: `no code in the reply: "no [redacted]"`},
 		{name: "refused number", body: `{"text":"Unauthorized","code":401}`, wantErr: `code "401": "Unauthorized"`},
 		{
 			name:    "refused then broken off",

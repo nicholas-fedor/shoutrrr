@@ -1,7 +1,6 @@
 package oauthredact
 
 import (
-	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -28,12 +27,11 @@ type refusedError struct {
 
 // TokenError removes the credentials that the error of a token request can hold.
 //
-// The error of a refused request shows the provider's OAuth2 error code,
-// description and help link without the secrets and the credentials in the token
-// URL. A reply without a code may be any page. Its error names only the HTTP
-// status. Either way, errors.As finds an [oauth2.RetrieveError] with everything the
-// provider sent. From any other error, the path of the token URL and the text
-// quoted from the reply are removed.
+// The error of a refused request shows the provider's OAuth2 error code, description
+// and help link, each as [redact.ServerText] prepares it. A reply without a code may be
+// any page. Its error names only the HTTP status. Either way, errors.As finds an
+// [oauth2.RetrieveError] with everything the provider sent. From any other error, the
+// path of the token URL and the text quoted from the reply are removed.
 //
 // Parameters:
 //   - err: the error that golang.org/x/oauth2 returned for the token request,
@@ -52,13 +50,20 @@ func TokenError(err error, tokenURL, clientID, clientSecret string, grants ...st
 	// belongs to a different request.
 	switch tokenErr := err.(type) { //nolint:errorlint // The oauth2 package returns these errors unwrapped.
 	case *oauth2.RetrieveError:
-		// The oauth2 package sends the client's credentials in the body or in the
+		// The oauth2 package keeps the request it sent to itself. This one holds the
+		// same credentials.
+		sent := &http.Request{URL: &url.URL{}, Header: http.Header{}}
+		if target, err := url.Parse(tokenURL); err == nil {
+			sent.URL = target
+		}
+
+		// The package sends the client's credentials in the body or in the
 		// Authorization header, which holds both of them form-encoded.
-		basic := base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(clientID) + ":" + url.QueryEscape(clientSecret)))
-		secrets := append([]string{clientSecret, basic}, grants...)
+		sent.SetBasicAuth(url.QueryEscape(clientID), url.QueryEscape(clientSecret))
+
 		refused := readCode(tokenErr)
 
-		return &refusedError{err: refused, msg: refusal(refused, tokenURL, secrets)}
+		return &refusedError{err: refused, msg: refusal(refused, sent, append([]string{clientSecret}, grants...))}
 	case *url.Error:
 		// The path of the token URL may identify the account, such as a
 		// Microsoft tenant.
@@ -110,14 +115,19 @@ func readCode(refused *oauth2.RetrieveError) *oauth2.RetrieveError {
 //
 // Parameters:
 //   - refused: the error of the refused request. It is not changed.
-//   - tokenURL: the URL the request was sent to.
-//   - secrets: the credentials the request carried.
+//   - sent: a request with the URL and the Authorization header of the refused one.
+//   - secrets: the other credentials the request carried.
 //
 // Returns:
 //   - string: the redacted code, description and help link, or the HTTP status when
-//     there is no code.
-func refusal(refused *oauth2.RetrieveError, tokenURL string, secrets []string) string {
-	if refused.ErrorCode == "" {
+//     there is no printable code.
+func refusal(refused *oauth2.RetrieveError, sent *http.Request, secrets []string) string {
+	shown := *refused
+	shown.ErrorCode = redact.ServerText(refused.ErrorCode, sent, secrets...)
+
+	// Without a code, the message of the oauth2 package holds the whole reply. A code
+	// with nothing printable counts as none.
+	if shown.ErrorCode == "" {
 		// The status text is Go's own, because a server can put anything in the
 		// one it sends. Some codes have none.
 		code := refused.Response.StatusCode
@@ -125,10 +135,8 @@ func refusal(refused *oauth2.RetrieveError, tokenURL string, secrets []string) s
 		return strings.TrimSpace(fmt.Sprintf("oauth2: cannot fetch token: %d %s", code, http.StatusText(code)))
 	}
 
-	shown := *refused
-	shown.ErrorCode = redact.Secrets(refused.ErrorCode, tokenURL, secrets...)
-	shown.ErrorDescription = redact.Secrets(refused.ErrorDescription, tokenURL, secrets...)
-	shown.ErrorURI = redact.Secrets(refused.ErrorURI, tokenURL, secrets...)
+	shown.ErrorDescription = redact.ServerText(refused.ErrorDescription, sent, secrets...)
+	shown.ErrorURI = redact.ServerText(refused.ErrorURI, sent, secrets...)
 
 	return shown.Error()
 }

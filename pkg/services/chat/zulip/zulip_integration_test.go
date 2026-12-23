@@ -617,8 +617,8 @@ func TestIntegrationSendSkipTLSVerify(t *testing.T) {
 }
 
 // TestIntegrationSendErrorStatus verifies that a send reports an error status
-// from the messages endpoint as ErrResponseStatusFailure with the status and
-// any response body, without the bot API key.
+// from the messages endpoint as ErrResponseStatusFailure with the status and the
+// message and code of an error reply, without the bot API key.
 func TestIntegrationSendErrorStatus(t *testing.T) {
 	t.Parallel()
 
@@ -631,12 +631,12 @@ func TestIntegrationSendErrorStatus(t *testing.T) {
 		{
 			name:      "bad request",
 			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"result":"error","msg":"Invalid request","code":"BAD_REQUEST"}`},
-			wantError: `failed to send zulip message: response status code unexpected: 400, body: {"result":"error","msg":"Invalid request","code":"BAD_REQUEST"}`,
+			wantError: `failed to send zulip message: response status code unexpected: 400: Invalid request (BAD_REQUEST)`,
 		},
 		{
 			name:      "unauthorized",
 			response:  cannedResponse{statusCode: http.StatusUnauthorized, body: `{"result":"error","msg":"Invalid API key","code":"INVALID_API_KEY"}`},
-			wantError: `failed to send zulip message: response status code unexpected: 401, body: {"result":"error","msg":"Invalid API key","code":"INVALID_API_KEY"}`,
+			wantError: `failed to send zulip message: response status code unexpected: 401: Invalid API key (INVALID_API_KEY)`,
 		},
 		{
 			name:      "service unavailable without a body",

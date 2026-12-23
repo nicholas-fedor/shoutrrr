@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -388,10 +389,10 @@ func TestRecipientFailureDescribe(t *testing.T) {
 	}
 }
 
-// TestFormatSendError verifies the error for a failed send: the status, the
-// API error with its account and challenge tokens, or else the trimmed body,
-// and a marker when the body was truncated.
-func TestFormatSendError(t *testing.T) {
+// TestRefusalError verifies the error for a reply with an error status. It has the
+// message of an API error with its account and challenge tokens. Any other reply gives
+// the status alone. The bearer token must not reach the error.
+func TestRefusalError(t *testing.T) {
 	t.Parallel()
 
 	// tests lists error responses with the message each should produce.
@@ -400,7 +401,6 @@ func TestFormatSendError(t *testing.T) {
 		body       string
 		want       string
 		statusCode int
-		truncated  bool
 	}{
 		{
 			name:       "API error",
@@ -427,40 +427,27 @@ func TestFormatSendError(t *testing.T) {
 			want:       "failed to send Signal message: server returned status 429: rate limited (challenge tokens: abc)",
 		},
 		{
-			name:       "truncated API error",
+			name:       "bearer token in every field",
 			statusCode: http.StatusTooManyRequests,
-			body:       `{"error":"rate limited","account":"+15550000000"}`,
-			truncated:  true,
-			want:       "failed to send Signal message: server returned status 429: rate limited (account +15550000000) [truncated]",
+			body:       `{"error":"unknown SECRETtoken","account":"SECRETtoken","challenge_tokens":["SECRETtoken","abc"]}`,
+			want:       "failed to send Signal message: server returned status 429: unknown [redacted] (account [redacted]; challenge tokens: [redacted],abc)",
 		},
 		{
 			name:       "plain body",
 			statusCode: http.StatusBadGateway,
-			body:       "  upstream unavailable\n",
-			want:       "failed to send Signal message: server returned status 502: upstream unavailable",
+			body:       "upstream unavailable for Bearer SECRETtoken",
+			want:       "failed to send Signal message: server returned status 502",
 		},
 		{
 			name:       "JSON without an error",
 			statusCode: http.StatusInternalServerError,
 			body:       `{"message":"oops"}`,
-			want:       `failed to send Signal message: server returned status 500: {"message":"oops"}`,
+			want:       "failed to send Signal message: server returned status 500",
 		},
 		{
 			name:       "empty body",
 			statusCode: http.StatusInternalServerError,
 			want:       "failed to send Signal message: server returned status 500",
-		},
-		{
-			name:       "truncated empty body",
-			statusCode: http.StatusInternalServerError,
-			truncated:  true,
-			want:       "failed to send Signal message: server returned status 500 [truncated]",
-		},
-		{
-			name:       "long plain body",
-			statusCode: http.StatusBadGateway,
-			body:       strings.Repeat("a", maxErrorBodySize) + "tail",
-			want:       "failed to send Signal message: server returned status 502: " + strings.Repeat("a", maxErrorBodySize) + " [truncated]",
 		},
 	}
 
@@ -468,7 +455,10 @@ func TestFormatSendError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := formatSendError(tt.statusCode, []byte(tt.body), tt.truncated)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://signal.example.com/v2/send", http.NoBody)
+			req.Header.Set("Authorization", "Bearer SECRETtoken")
+
+			err := refusalError(req, &http.Response{StatusCode: tt.statusCode, Body: io.NopCloser(strings.NewReader(tt.body))})
 
 			require.ErrorIs(t, err, ErrSendFailed)
 			assert.EqualError(t, err, tt.want)

@@ -509,6 +509,14 @@ func TestSendReplies(t *testing.T) {
 			answer:  reply{statusCode: http.StatusEarlyHints, body: ""},
 			wantErr: "server returned unexpected status: 103 Early Hints",
 		},
+		{
+			name: "webhook token as a code and as a field",
+			answer: reply{
+				statusCode: http.StatusBadRequest,
+				body:       `{"code":"` + testToken + `","errors":[{"path":"` + testToken + `","code":"content.` + testToken + `"}]}`,
+			},
+			wantErr: "server returned unexpected status: 400 Bad Request: [redacted] ([redacted]: content.[redacted])",
+		},
 	}
 
 	for _, tt := range tests {

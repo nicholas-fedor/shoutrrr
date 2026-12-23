@@ -219,7 +219,7 @@ func (s *Service) post(ctx context.Context, client types.HTTPClient, target stri
 		return nil
 	}
 
-	return statusError(res)
+	return statusError(req, res)
 }
 
 // sendClient returns the client for a send. A send that skips certificate

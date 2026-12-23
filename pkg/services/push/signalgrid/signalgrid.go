@@ -2,7 +2,6 @@ package signalgrid
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -232,12 +231,16 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		responseBody, err := httpbody.Read(res.Body, httpbody.MaxSize)
-		if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-			return fmt.Errorf("%w: %s: reading response body: %w", ErrUnexpectedStatus, res.Status, err)
+		reply, err := httpbody.DecodeErrorReply[apiResponse](res.Body)
+		if err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, res.Status, err)
 		}
 
-		return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, string(responseBody))
+		if text := redact.ServerText(reply.Text, req, config.ClientKey, config.Channel); text != "" {
+			return fmt.Errorf("%w: %s: %q", ErrUnexpectedStatus, res.Status, text)
+		}
+
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
 	}
 
 	// Signalgrid refuses a notification with a success status too, so only the
@@ -255,8 +258,17 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 			return fmt.Errorf("decoding response: %w", decodeErr)
 		}
 
-		return fmt.Errorf("%w: no code in the reply: %q", ErrUnexpectedStatus, response.Text)
+		return fmt.Errorf(
+			"%w: no code in the reply: %q",
+			ErrUnexpectedStatus,
+			redact.ServerText(response.Text, req, config.ClientKey, config.Channel),
+		)
 	default:
-		return fmt.Errorf("%w: code %q: %q", ErrUnexpectedStatus, fmt.Sprint(response.Code), response.Text)
+		return fmt.Errorf(
+			"%w: code %q: %q",
+			ErrUnexpectedStatus,
+			redact.ServerText(fmt.Sprint(response.Code), req, config.ClientKey, config.Channel),
+			redact.ServerText(response.Text, req, config.ClientKey, config.Channel),
+		)
 	}
 }

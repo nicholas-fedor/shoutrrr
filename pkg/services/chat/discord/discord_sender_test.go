@@ -181,8 +181,8 @@ func stalledResponse(req *http.Request, status int, length int64) *http.Response
 	return res
 }
 
-// newJSONRequest returns a JSON POST with a small payload, whose body a retry
-// can replay.
+// newJSONRequest returns a JSON POST to a webhook with a small payload, whose body a
+// retry can replay. The webhook token is SECRETtoken.
 //
 // Parameters:
 //   - tb: the test that owns the request.
@@ -193,7 +193,7 @@ func stalledResponse(req *http.Request, status int, length int64) *http.Response
 func newJSONRequest(tb testing.TB, ctx context.Context) *http.Request {
 	tb.Helper()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example.com", strings.NewReader(`{"content":"test"}`))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, HooksBaseURL+"/123456789/SECRETtoken?wait=true", strings.NewReader(`{"content":"test"}`))
 	require.NoError(tb, err)
 
 	return req
@@ -633,9 +633,8 @@ func TestSendWithRetryMayHaveCreated(t *testing.T) {
 	}
 }
 
-// TestErrorBodyReason verifies that Discord's error message is quoted on one
-// line, with characters that are not printable replaced, and cut to 200
-// characters.
+// TestErrorBodyReason verifies that Discord's error message is quoted on one line
+// without the webhook token. A message with nothing printable gives no reason.
 func TestErrorBodyReason(t *testing.T) {
 	t.Parallel()
 
@@ -648,17 +647,14 @@ func TestErrorBodyReason(t *testing.T) {
 		{name: "plain", message: "Unknown Webhook", want: "Unknown Webhook"},
 		{name: "empty", message: "", want: ""},
 		{name: "only spaces and control characters", message: " \n\t\x07 ", want: ""},
-		{name: "line breaks and tabs", message: "Invalid\r\nForm\tBody\n", want: "Invalid Form Body"},
-		{name: "bidirectional override", message: "Unknown\u202eWebhook", want: "Unknown Webhook"},
-		{name: "at the limit", message: strings.Repeat("a", 200), want: strings.Repeat("a", 200)},
-		{name: "over the limit", message: strings.Repeat("é", 201), want: strings.Repeat("é", 194) + " [...]"},
+		{name: "webhook token", message: "Unknown Webhook SECRETtoken", want: "Unknown Webhook [redacted]"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, errorBody{RetryAfter: nil, Errors: nil, Code: nil, Message: tt.message}.reason())
+			assert.Equal(t, tt.want, errorBody{RetryAfter: nil, Errors: nil, Code: nil, Message: tt.message}.reason(newJSONRequest(t, t.Context())))
 		})
 	}
 }
@@ -750,8 +746,13 @@ func TestErrorBodyReasonFields(t *testing.T) {
 		},
 		{
 			name: "long list",
-			body: `{"code": 50035, "message": "Invalid Form Body", "errors": {"` + strings.Repeat("p", 300) + `": {"_errors": [{"code": "X"}]}}}`,
-			want: invalid + ": " + strings.Repeat("p", 194) + " [...]",
+			body: `{"code": 50035, "message": "Invalid Form Body", "errors": {"` + strings.Repeat("p", 600) + `": {"_errors": [{"code": "X"}]}}}`,
+			want: invalid + ": " + strings.Repeat("p", 494) + " [...]",
+		},
+		{
+			name: "webhook token as a field",
+			body: `{"message": "Invalid Form Body", "code": 50035, "errors": {"SECRETtoken": {"_errors": [{"code": "UNKNOWN_FIELD"}]}}}`,
+			want: "Invalid Form Body (code 50035): [redacted]: UNKNOWN_FIELD",
 		},
 		{
 			name: "no code",
@@ -773,7 +774,7 @@ func TestErrorBodyReasonFields(t *testing.T) {
 
 			require.NoError(t, httpbody.DecodeJSON(strings.NewReader(tt.body), &body), "the body decodes")
 
-			assert.Equal(t, tt.want, body.reason())
+			assert.Equal(t, tt.want, body.reason(newJSONRequest(t, t.Context())))
 		})
 	}
 }
@@ -1041,7 +1042,7 @@ func TestWaitForRetry(t *testing.T) {
 			res := statusResponse(tt.status, header)
 			res.Body = io.NopCloser(strings.NewReader(tt.body))
 
-			require.ErrorIs(t, waitForRetry(t.Context(), res, tt.attempt, time.Now(), sleeper), tt.wantErr)
+			require.ErrorIs(t, waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, tt.attempt, time.Now(), sleeper), tt.wantErr)
 		})
 	}
 }
@@ -1074,7 +1075,7 @@ func TestWaitForRetryLeavesBodyUnread(t *testing.T) {
 			sleeper := mocks.NewMockSleeper(t)
 			sleeper.EXPECT().Sleep(time.Second).Return().Once()
 
-			require.NoError(t, waitForRetry(t.Context(), res, 0, time.Now(), sleeper))
+			require.NoError(t, waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, 0, time.Now(), sleeper))
 			assert.Equal(t, body.Size(), int64(body.Len()), "the body was read")
 		})
 	}
@@ -1120,7 +1121,7 @@ func TestWaitForRetryClosesBodyOnce(t *testing.T) {
 					sleeper.EXPECT().Sleep(time.Second).Return().Once()
 				}
 
-				err := waitForRetry(t.Context(), res, tt.attempt, time.Now(), sleeper)
+				err := waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, tt.attempt, time.Now(), sleeper)
 				assert.Equal(t, tt.retried, err == nil)
 
 				synctest.Wait()
@@ -1143,7 +1144,7 @@ func TestWaitForRetryBrokenBody(t *testing.T) {
 	sleeper := mocks.NewMockSleeper(t)
 	sleeper.EXPECT().Sleep(time.Second).Return().Once()
 
-	require.NoError(t, waitForRetry(t.Context(), res, 0, time.Now(), sleeper))
+	require.NoError(t, waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, 0, time.Now(), sleeper))
 }
 
 // TestWaitForRetrySlowClose verifies that a body that takes 6 seconds to close
@@ -1175,7 +1176,7 @@ func TestWaitForRetrySlowClose(t *testing.T) {
 				res.Body = slowCloseBody{Reader: strings.NewReader(`{"message":"Try again","retry_after":2}`), delay: 6 * time.Second}
 
 				start := time.Now()
-				err := waitForRetry(t.Context(), res, tt.attempt, start, nil)
+				err := waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, tt.attempt, start, nil)
 
 				assert.Equal(t, tt.wantWait, time.Since(start))
 
@@ -1222,7 +1223,7 @@ func TestWaitForRetryChecksTimeAfterClose(t *testing.T) {
 				start := time.Now()
 				startTime := start.Add(1020*time.Millisecond - maxRetryTimeout)
 
-				err := waitForRetry(t.Context(), res, 0, startTime, nil)
+				err := waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, 0, startTime, nil)
 				require.ErrorIs(t, err, errRetryTooLate)
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Equal(t, 40*time.Millisecond, time.Since(start))
@@ -1252,7 +1253,7 @@ func TestWaitForRetryLateBody(t *testing.T) {
 
 		start := time.Now()
 
-		require.NoError(t, waitForRetry(t.Context(), res, 0, start, nil))
+		require.NoError(t, waitForRetry(t.Context(), newJSONRequest(t, t.Context()), res, 0, start, nil))
 		assert.Equal(t, 23*time.Second, time.Since(start))
 	})
 }
@@ -1271,7 +1272,7 @@ func TestWaitForRetryCanceledDuringPlainSleep(t *testing.T) {
 
 	res := statusResponse(http.StatusTooManyRequests, http.Header{"Retry-After": {"1"}})
 
-	err := waitForRetry(ctx, res, 0, time.Now(), sleeper)
+	err := waitForRetry(ctx, newJSONRequest(t, ctx), res, 0, time.Now(), sleeper)
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorIs(t, err, ErrRateLimited)
 }
@@ -1447,7 +1448,7 @@ func TestWaitForRetryLateWakeUp(t *testing.T) {
 
 				startTime := time.Now().Add(2*time.Second - maxRetryTimeout)
 
-				err := waitForRetry(ctx, statusResponse(tt.status, tt.header), 0, startTime, sleeper)
+				err := waitForRetry(ctx, newJSONRequest(t, ctx), statusResponse(tt.status, tt.header), 0, startTime, sleeper)
 				require.ErrorIs(t, err, ErrMaxRetries)
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Equal(t, tt.canceled, errors.Is(err, context.Canceled))
@@ -1467,7 +1468,7 @@ func TestWaitForRetryRateLimitDate(t *testing.T) {
 		sleeper := mocks.NewMockSleeper(t)
 		sleeper.EXPECT().Sleep(3 * time.Second).Return().Once()
 
-		require.NoError(t, waitForRetry(t.Context(), statusResponse(http.StatusTooManyRequests, header), 0, time.Now(), sleeper))
+		require.NoError(t, waitForRetry(t.Context(), newJSONRequest(t, t.Context()), statusResponse(http.StatusTooManyRequests, header), 0, time.Now(), sleeper))
 	})
 }
 

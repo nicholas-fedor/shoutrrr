@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -206,36 +207,33 @@ func TestIntegrationSend(t *testing.T) {
 }
 
 // TestIntegrationSendErrors verifies that a send rejected by the API fails with
-// ErrSendFailed and ErrUnexpectedStatus and reports the status and body, as a
-// caller sees it over real HTTP.
+// ErrSendFailed and ErrUnexpectedStatus and reports the status and the message of
+// the API's error reply, as a caller sees it over real HTTP.
 func TestIntegrationSendErrors(t *testing.T) {
 	t.Parallel()
 
-	// tests lists tokens and fake API responses with the status line and body
-	// the error should report.
+	// tests lists tokens and fake API responses with the status line and the
+	// message the error should report.
 	tests := []struct {
-		name       string
-		token      string
-		body       string
-		wantStatus string
-		wantBody   string
-		status     int
+		name   string
+		token  string
+		body   string
+		want   string
+		status int
 	}{
 		{
-			name:       "wrong token",
-			token:      "wrong",
-			status:     http.StatusOK,
-			body:       "[]",
-			wantStatus: "401 Unauthorized",
-			wantBody:   "401: Unauthorized",
+			name:   "wrong token",
+			token:  "wrong",
+			status: http.StatusOK,
+			body:   "[]",
+			want:   ": 401 Unauthorized",
 		},
 		{
-			name:       "internal server error",
-			token:      testToken,
-			status:     http.StatusInternalServerError,
-			body:       "boom",
-			wantStatus: "500 Internal Server Error",
-			wantBody:   "boom",
+			name:   "internal server error",
+			token:  testToken,
+			status: http.StatusInternalServerError,
+			body:   `{"message":"boom"}`,
+			want:   ": 500 Internal Server Error: boom",
 		},
 	}
 
@@ -250,8 +248,7 @@ func TestIntegrationSendErrors(t *testing.T) {
 
 			require.ErrorIs(t, err, homeassistant.ErrSendFailed)
 			require.ErrorIs(t, err, homeassistant.ErrUnexpectedStatus)
-			assert.Contains(t, err.Error(), tt.wantStatus)
-			assert.Contains(t, err.Error(), tt.wantBody)
+			assert.True(t, strings.HasSuffix(err.Error(), tt.want), err.Error())
 		})
 	}
 }

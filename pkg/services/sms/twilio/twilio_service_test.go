@@ -291,6 +291,20 @@ func TestSendLogsMessageSID(t *testing.T) {
 			reply:   cannedResponse{status: "201 Created", statusCode: http.StatusCreated, body: "created"},
 			wantLog: "DEBUG message created, reply not read error=",
 		},
+		{
+			name:    "SID with the auth token",
+			reply:   cannedResponse{status: "201 Created", statusCode: http.StatusCreated, body: `{"sid":"SM-authToken"}`},
+			wantLog: "DEBUG message created messageid=SM-[redacted]\n",
+		},
+		{
+			name: "SID with the Authorization header",
+			reply: cannedResponse{
+				status:     "201 Created",
+				statusCode: http.StatusCreated,
+				body:       `{"sid":"SM ` + basicAuthorization(testAccountSID, "authToken") + `"}`,
+			},
+			wantLog: "DEBUG message created messageid=\"SM Basic [redacted]\"\n",
+		},
 	}
 
 	for _, tt := range tests {

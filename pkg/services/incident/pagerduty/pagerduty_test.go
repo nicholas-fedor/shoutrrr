@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -569,9 +570,9 @@ func TestSendEventSizeLimit(t *testing.T) {
 }
 
 // TestSendErrorResponses verifies that a send fails with
-// errPagerDutyNotificationFailed for an error status, reporting the message,
-// error, or errors from a JSON body, the raw body otherwise, and the status
-// when there is no body.
+// errPagerDutyNotificationFailed for an error status. The error reports the
+// message, error, or errors of a JSON reply without the integration key. Any other
+// reply gives the status alone.
 func TestSendErrorResponses(t *testing.T) {
 	t.Parallel()
 
@@ -586,7 +587,13 @@ func TestSendErrorResponses(t *testing.T) {
 		{name: "error field", statusCode: http.StatusTooManyRequests, body: `{"error":"rate limited"}`, want: "rate limited"},
 		{name: "errors list", statusCode: http.StatusBadRequest, body: `{"errors":["first","second"]}`, want: "first; second"},
 		{name: "JSON without a message", statusCode: http.StatusBadRequest, body: `{"status":"invalid event"}`, want: "HTTP 400"},
-		{name: "not JSON", statusCode: http.StatusBadGateway, body: "<html>Bad Gateway</html>", want: "<html>Bad Gateway</html>"},
+		{name: "not JSON", statusCode: http.StatusBadGateway, body: "<html>" + testIntegrationKey + "</html>", want: "HTTP 502"},
+		{
+			name:       "message with the integration key",
+			statusCode: http.StatusBadRequest,
+			body:       `{"message":"unknown key ` + testIntegrationKey + `"}`,
+			want:       "unknown key [redacted]",
+		},
 		{name: "empty body", statusCode: http.StatusInternalServerError, body: "", want: "HTTP 500"},
 	}
 
@@ -601,9 +608,26 @@ func TestSendErrorResponses(t *testing.T) {
 			err := service.SendContext(t.Context(), "message", nil)
 
 			require.ErrorIs(t, err, errPagerDutyNotificationFailed)
-			assert.Contains(t, err.Error(), tt.want)
+			assert.EqualError(t, err, errPagerDutyNotificationFailed.Error()+": "+tt.want)
 		})
 	}
+
+	t.Run("unreadable reply", func(t *testing.T) {
+		t.Parallel()
+
+		client := mocks.NewMockHTTPClient(t)
+		client.EXPECT().Do(mock.Anything).
+			Return(&http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))}, nil).Once()
+
+		service := newTestService(t, testServiceURL)
+		service.SetHTTPClient(client)
+
+		err := service.Send("message", nil)
+
+		require.ErrorIs(t, err, errPagerDutyNotificationFailed)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		assert.ErrorContains(t, err, "HTTP 502")
+	})
 }
 
 // TestSendContextErrors verifies that a send wraps a transport error without

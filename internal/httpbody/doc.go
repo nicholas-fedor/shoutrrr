@@ -5,5 +5,6 @@
 // service buffer all of it. Reading through this package stops one byte past
 // the limit and reports an oversized body as [ErrTooLarge]. [DecodeJSON]
 // decodes a JSON reply without buffering it first. It reports one that breaks off
-// or is oversized as [ErrReadFailed].
+// or is oversized as [ErrReadFailed]. [DecodeErrorReply] decodes the error reply of
+// a provider and leaves out a body in any other format.
 package httpbody

@@ -1,9 +1,7 @@
 package signal
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -14,7 +12,6 @@ import (
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
@@ -27,8 +24,6 @@ import (
 const (
 	// batchTimeout is the time each recipient batch of a send is budgeted.
 	batchTimeout = 30 * time.Second
-	// maxErrorBodySize caps how much of a plain error body goes into an error.
-	maxErrorBodySize = 4 * 1024
 )
 
 // buildAPIURL constructs the Signal API endpoint URL from the configuration.
@@ -84,13 +79,16 @@ func (s *Service) createRequest(
 // that cannot be decoded is logged, because the API accepted the message.
 //
 // Parameters:
-//   - ctx: the context of the send, passed to its log records.
+//   - req: the request, whose context is passed to the log records and whose
+//     credentials are removed from the server's texts.
 //   - body: the response body, read up to [httpbody.MaxSize]+1 bytes.
 //
 // Returns:
 //   - error: [ErrSendFailed] wrapping [ErrRecipientsFailed] with each failed
 //     recipient and its reason, or nil.
-func (s *Service) handleSendResults(ctx context.Context, body io.Reader) error {
+func (s *Service) handleSendResults(req *http.Request, body io.Reader) error {
+	ctx := req.Context()
+
 	var results sendResults
 
 	err := httpbody.DecodeJSON(body, &results)
@@ -116,7 +114,7 @@ func (s *Service) handleSendResults(ctx context.Context, body io.Reader) error {
 	for _, result := range results {
 		if result.Errors != nil && len(result.Errors.Recipients) > 0 {
 			for _, failure := range result.Errors.Recipients {
-				failed = append(failed, failure.describe())
+				failed = append(failed, redact.ServerText(failure.describe(), req))
 			}
 
 			continue
@@ -159,17 +157,10 @@ func (s *Service) sendRequest(req *http.Request, config *Config) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-		return s.handleSendResults(req.Context(), resp.Body)
+		return s.handleSendResults(req, resp.Body)
 	}
 
-	body, err := httpbody.Read(resp.Body, httpbody.MaxSize)
-
-	truncated := errors.Is(err, httpbody.ErrTooLarge)
-	if err != nil && !truncated {
-		return fmt.Errorf("%w: server returned status %d: reading response body: %w", ErrSendFailed, resp.StatusCode, err)
-	}
-
-	return formatSendError(resp.StatusCode, body, truncated)
+	return refusalError(req, resp)
 }
 
 // sendClient returns the client for a send. A send that skips certificate
@@ -206,62 +197,39 @@ func (s *Service) setAuthentication(req *http.Request, config *Config) {
 	}
 }
 
-// formatSendError builds an error from a non-success API response.
+// refusalError returns the error for a reply whose status is not a success.
 //
 // Parameters:
-//   - statusCode: the HTTP status code
-//   - body: the raw response body
-//   - truncated: whether the body was cut at [httpbody.MaxSize] bytes
+//   - req: the request, whose credentials are removed from the server's texts.
+//   - res: the reply.
 //
 // Returns:
-//   - error: ErrSendFailed wrapped with status and API details, or with the
-//     trimmed body cut at 4 KiB
-func formatSendError(statusCode int, body []byte, truncated bool) error {
-	suffix := ""
-	if truncated {
-		suffix = " [truncated]"
+//   - error: [ErrSendFailed] with the status. The message, the account and the
+//     challenge tokens of the server's error reply follow when it has a message.
+//     The read error follows when the reply breaks off.
+func refusalError(req *http.Request, res *http.Response) error {
+	reply, err := httpbody.DecodeErrorReply[sendErrorResponse](res.Body)
+	if err != nil {
+		return fmt.Errorf("%w: server returned status %d: %w", ErrSendFailed, res.StatusCode, err)
 	}
 
-	var apiErr sendErrorResponse
-	if err := json.Unmarshal(body, &apiErr, jsonopts.Default); err == nil && apiErr.Error != "" {
-		var details []string
-		if apiErr.Account != "" {
-			details = append(details, "account "+apiErr.Account)
-		}
-
-		if len(apiErr.ChallengeTokens) > 0 {
-			details = append(details, "challenge tokens: "+strings.Join(apiErr.ChallengeTokens, ","))
-		}
-
-		if len(details) > 0 {
-			return fmt.Errorf(
-				"%w: server returned status %d: %s (%s)%s",
-				ErrSendFailed,
-				statusCode,
-				apiErr.Error,
-				strings.Join(details, "; "),
-				suffix,
-			)
-		}
-
-		return fmt.Errorf("%w: server returned status %d: %s%s", ErrSendFailed, statusCode, apiErr.Error, suffix)
+	message := redact.ServerText(reply.Error, req)
+	if message == "" {
+		return fmt.Errorf("%w: server returned status %d", ErrSendFailed, res.StatusCode)
 	}
 
-	body = bytes.TrimSpace(body)
-	if len(body) > maxErrorBodySize {
-		body = body[:maxErrorBodySize]
-		suffix = " [truncated]"
+	var details []string
+	if account := redact.ServerText(reply.Account, req); account != "" {
+		details = append(details, "account "+account)
 	}
 
-	if len(body) > 0 {
-		return fmt.Errorf(
-			"%w: server returned status %d: %s%s",
-			ErrSendFailed,
-			statusCode,
-			body,
-			suffix,
-		)
+	if tokens := redact.ServerText(strings.Join(reply.ChallengeTokens, ","), req); tokens != "" {
+		details = append(details, "challenge tokens: "+tokens)
 	}
 
-	return fmt.Errorf("%w: server returned status %d%s", ErrSendFailed, statusCode, suffix)
+	if len(details) > 0 {
+		message += " (" + strings.Join(details, "; ") + ")"
+	}
+
+	return fmt.Errorf("%w: server returned status %d: %s", ErrSendFailed, res.StatusCode, message)
 }

@@ -185,7 +185,7 @@ func (s *Service) doSend(ctx context.Context, config Config, message string) err
 	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
 	defer func() { _ = resp.Body.Close() }()
 
-	return s.handleResponse(ctx, resp)
+	return s.handleResponse(req, resp)
 }
 
 // getRequestBody constructs the request body for the WeCom API, with each
@@ -231,7 +231,8 @@ func splitMentions(list string) []string {
 // handleResponse processes the API response and checks for errors.
 //
 // Parameters:
-//   - ctx: the context of the send, passed to its log records.
+//   - req: the request, whose credentials are removed from the server's message.
+//     Its context is passed to the log records.
 //   - resp: the API response. At most [httpbody.MaxSize]+1 bytes of its body
 //     are read.
 //
@@ -239,7 +240,7 @@ func splitMentions(list string) []string {
 //   - error: [ErrSendFailed] for an error status or a nonzero error code, or the
 //     error from decoding the body, which wraps [httpbody.ErrTooLarge] for an
 //     oversized body.
-func (s *Service) handleResponse(ctx context.Context, resp *http.Response) error {
+func (s *Service) handleResponse(req *http.Request, resp *http.Response) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, resp.Status)
 	}
@@ -254,11 +255,11 @@ func (s *Service) handleResponse(ctx context.Context, resp *http.Response) error
 			"%w: server returned error code %d: %s",
 			ErrSendFailed,
 			response.ErrCode,
-			response.ErrMsg,
+			redact.ServerText(response.ErrMsg, req),
 		)
 	}
 
-	s.Debug(ctx, "notification sent")
+	s.Debug(req.Context(), "notification sent")
 
 	return nil
 }

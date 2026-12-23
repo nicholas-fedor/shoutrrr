@@ -253,7 +253,8 @@ func newAlertPayload(message string, payloadFields *Config) AlertPayload {
 //
 // Returns:
 //   - error: the encoding or request error, or [ErrUnexpectedStatus] for a
-//     non-success status.
+//     non-success status, with the message and the invalid fields of OpsGenie's
+//     error reply.
 func (s *Service) sendAlert(ctx context.Context, serviceURL, apiKey string, payload *AlertPayload) error {
 	req, err := jsonclient.NewRequest(ctx, http.MethodPost, serviceURL, payload)
 	if err != nil {
@@ -271,22 +272,16 @@ func (s *Service) sendAlert(ctx context.Context, serviceURL, apiKey string, payl
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode > httpSuccessMax {
-		body, err := httpbody.Read(resp.Body, httpbody.MaxSize)
-		if err != nil && !errors.Is(err, httpbody.ErrTooLarge) {
-			return fmt.Errorf(
-				"%w: %d, cannot read body: %w",
-				ErrUnexpectedStatus,
-				resp.StatusCode,
-				err,
-			)
+		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
+		if err != nil {
+			return fmt.Errorf("%w: %d: %w", ErrUnexpectedStatus, resp.StatusCode, err)
 		}
 
-		return fmt.Errorf(
-			"%w: %d - %s",
-			ErrUnexpectedStatus,
-			resp.StatusCode,
-			body,
-		)
+		if reason := redact.ServerText(reply.reason(), req); reason != "" {
+			return fmt.Errorf("%w: %d - %s", ErrUnexpectedStatus, resp.StatusCode, reason)
+		}
+
+		return fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.StatusCode)
 	}
 
 	return nil

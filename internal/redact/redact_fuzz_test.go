@@ -1,11 +1,14 @@
 package redact
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -107,6 +110,58 @@ func FuzzURLError(f *testing.F) {
 		redacted = URLError(cause)
 		requireRedacted(t, redacted)
 		require.ErrorIs(t, redacted, errFuzzCause)
+	})
+}
+
+// FuzzServerText checks that a credential of a request is removed from a server's text
+// however the text spells it, and that the text is one line of at most 500 characters.
+// The credential is a fixed secret with a fuzzed end. The fuzzer also varies the text
+// around it, skipping text that repeats the secret. The seed corpus covers characters
+// that each encoding writes in its own way, credentials inside a URL, and text that is
+// too long or holds line breaks.
+func FuzzServerText(f *testing.F) {
+	for _, seed := range []struct {
+		end, prefix, suffix string
+	}{
+		{"", "unknown token ", ""},
+		{"/+= \"\\", "bad request token=", "&to=a"},
+		{"%2F", "see https://example.com/error?token=", " for help"},
+		{"\xff\u202e", "line\r\nbreak ", "\t"},
+		{"é", strings.Repeat("a", 490), strings.Repeat("b", 20)},
+	} {
+		f.Add(seed.end, seed.prefix, seed.suffix)
+	}
+
+	f.Fuzz(func(t *testing.T, end, prefix, suffix string) {
+		if strings.Contains(prefix+end+suffix, testSecret) {
+			t.Skip()
+		}
+
+		secret := testSecret + end
+
+		quoted, err := json.Marshal(secret, jsontext.AllowInvalidUTF8(true))
+		require.NoError(t, err)
+
+		// mixed has every other escape in lower case.
+		lower := false
+		mixed := escapePattern.ReplaceAllStringFunc(url.QueryEscape(secret), func(escape string) string {
+			lower = !lower
+			if lower {
+				return strings.ToLower(escape)
+			}
+
+			return escape
+		})
+
+		req := newRequest(t, "https://example.com/")
+
+		for _, sent := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret), mixed, string(quoted[1 : len(quoted)-1])} {
+			got := ServerText(prefix+sent+suffix, req, secret)
+
+			assert.NotContains(t, got, testSecret, "the credential was sent as %q", sent)
+			assert.LessOrEqual(t, utf8.RuneCountInString(got), 500)
+			assert.False(t, strings.ContainsAny(got, "\r\n\t"), "the text is not one line: %q", got)
+		}
 	})
 }
 

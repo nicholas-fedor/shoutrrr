@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
@@ -51,7 +52,7 @@ func (s *Service) sendRequest(
 		return nil
 	}
 
-	return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err))
+	return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err, req, config.Token))
 }
 
 // serverError returns the Gotify error in the body of an error status,
@@ -59,14 +60,19 @@ func (s *Service) sendRequest(
 //
 // Parameters:
 //   - err: the request error.
+//   - req: the request, whose credentials are removed from the server's texts.
+//   - token: the application token, which the request can hold in a header.
 //
 // Returns:
 //   - error: the labeled Gotify error, or err when its body holds none.
-func serverError(err error) error {
+func serverError(err error, req *http.Request, token string) error {
 	errorRes := &responseError{}
 	if !jsonclient.ErrorResponse(err, errorRes) || errorRes.Name == "" {
 		return err
 	}
+
+	errorRes.Name = redact.ServerText(errorRes.Name, req, token)
+	errorRes.Description = redact.ServerText(errorRes.Description, req, token)
 
 	// ErrorResponse matched, so err is a jsonclient.Error.
 	jsonErr, _ := errors.AsType[jsonclient.Error](err)

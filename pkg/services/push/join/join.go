@@ -210,7 +210,7 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 
 	defer func() { _ = res.Body.Close() }()
 
-	body, readErr := httpbody.Read(res.Body, httpbody.MaxSize)
+	body, readErr := httpbody.Read(res.Body)
 
 	// The unread part of a 200 reply could hold a refusal, so a read error
 	// fails the send. An error status fails it below either way.
@@ -246,13 +246,13 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 		}
 	}
 
-	if replyErr == nil && response.ErrorMessage != "" {
+	if message := redact.ServerText(response.ErrorMessage, req); replyErr == nil && message != "" {
 		return fmt.Errorf(
 			"%w: %q, response status %q: %s",
 			ErrSendFailed,
 			devices,
 			res.Status,
-			response.ErrorMessage,
+			message,
 		)
 	}
 
