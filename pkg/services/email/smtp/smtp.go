@@ -151,9 +151,10 @@ func (s *Service) Send(message string, params *types.Params) error {
 //     does not apply or a config that fails its checks returns a
 //     [FailApplySendParams] failure, such as one for [ErrFromAddressMissing]
 //     or [ErrInvalidOAuth2Settings]. A failed connection or delivery returns
-//     its error. A send that obtains no access token returns a
-//     [FailGetAccessToken] failure. When ctx ends the session, the error also
-//     matches ctx's error.
+//     its error. When the server refuses a command, errors.As finds a
+//     *textproto.Error with the reply's code and its text, without the login.
+//     A send that obtains no access token returns a [FailGetAccessToken]
+//     failure. When ctx ends the session, the error also matches ctx's error.
 func (s *Service) SendContext(ctx context.Context, message string, params *types.Params) error {
 	if s.Config == nil {
 		return types.ErrServiceNotInitialized
@@ -202,6 +203,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		config:    config,
 		mailboxes: parsed,
 		svc:       s,
+		responses: nil,
 		closed:    false,
 	}).run(ctx, message))
 }

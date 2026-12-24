@@ -30,6 +30,14 @@ type redactedError struct {
 	msg string
 }
 
+// replacement is one spelling of a credential.
+type replacement struct {
+	// form is the spelling.
+	form string
+	// shown is the text that replaces it.
+	shown string
+}
+
 // Placeholder replaces a URL that cannot be reduced to its scheme and host.
 const Placeholder = "[redacted]"
 
@@ -174,7 +182,9 @@ func Status(code int) string {
 
 // ServerText prepares text that a server sent for an error or a log record, such as
 // the message in a provider's error reply. It removes the credentials of the request,
-// puts the text on one line and cuts it to 500 characters.
+// puts the text on one line and cuts it to 500 characters. Each run of white space,
+// unprintable characters and invalid bytes becomes one space. A text that is cut ends
+// with " [...]".
 //
 // Give it only text from a reply in the provider's own format. An error page can
 // repeat the request in ways that no list of credentials covers.
@@ -187,8 +197,8 @@ func Status(code int) string {
 // to its scheme and host. So is a URL whose escapes cannot be decoded. A URL with a
 // credential before its path is replaced with [Placeholder]. So is a credential
 // elsewhere, whether it is plain or encoded as form data, as a part of a path or in
-// JSON. The letter case of an escape does not matter. Other text is kept, including any
-// other URL.
+// JSON. The letter case of an escape does not matter. Neither does the kind or amount of
+// white space inside a credential. Other text is kept, including any other URL.
 //
 // The path of the request URL is replaced only after the host, whose letter case does
 // not matter. The host itself stays, except when a credential is a part of it.
@@ -199,14 +209,23 @@ func Status(code int) string {
 //
 // Parameters:
 //   - text: the text to prepare.
-//   - req: the request that the server answered.
+//   - req: the request that the server answered, or nil when only the passed credentials
+//     apply, such as for a mail server.
 //   - secrets: the other credentials the request carried. Empty ones are ignored.
 //
 // Returns:
 //   - string: the text, which is empty when nothing printable is left.
 func ServerText(text string, req *http.Request, secrets ...string) string {
+	// The spellings of a credential are put on one line too, so it matches whatever white
+	// space the text has at its spaces.
+	text = oneLine(text)
 	if text == "" {
 		return ""
+	}
+
+	// An empty request holds no credentials and no address.
+	if req == nil {
+		req = &http.Request{URL: &url.URL{}}
 	}
 
 	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return secret == "" })
@@ -215,7 +234,9 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	// It goes when a credential is a part of it, such as a password that repeats the
 	// server's name.
 	hostIsSafe := !slices.ContainsFunc(secrets, func(secret string) bool {
-		return strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(secret))
+		line := oneLine(secret)
+
+		return line != "" && strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(line))
 	})
 
 	// The request URL is matched without its scheme, because a server behind a TLS
@@ -223,38 +244,36 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	var host, path string
 
 	// Without a path, the host alone would match every help link on that host.
-	if strings.Trim(req.URL.Path, "/") != "" {
-		host, path = req.URL.Host, req.URL.Path
-		secrets = append(secrets, host+path)
+	if line := oneLine(req.URL.Path); strings.Trim(line, "/") != "" {
+		host, path = req.URL.Host, line
+		// The text can hold the path with escapes, which keep each space.
+		secrets = append(secrets, host+req.URL.Path)
 		secrets = append(secrets, addresses(text, host, path)...)
 	}
 
-	// A credential can start with another one. The longer one must match first.
-	// Equal ones end up side by side, such as an address that the text repeats.
-	slices.SortFunc(secrets, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
-	})
+	// The same credential can be listed twice, such as an address that the text repeats.
+	slices.Sort(secrets)
 	secrets = slices.Compact(secrets)
 
-	var replacements []string
+	var replacements []replacement
 
 	for _, secret := range secrets {
 		shown := Placeholder
 
-		if name, found := strings.CutSuffix(secret, path); found && path != "" && hostIsSafe && strings.EqualFold(name, host) {
+		if name, found := strings.CutSuffix(oneLine(secret), path); found && path != "" && hostIsSafe && strings.EqualFold(name, host) {
 			shown = name + "/" + Placeholder
 		}
 
 		quoted, _ := jsontext.AppendQuote(nil, secret) //nolint:errcheck // Invalid UTF-8 is replaced, as in a request's JSON.
-		replacements = append(replacements, secret, shown, string(quoted[1:len(quoted)-1]), shown)
+		replacements = append(replacements, replacement{secret, shown}, replacement{string(quoted[1 : len(quoted)-1]), shown})
 
 		// Some servers write their escapes in lower case.
 		for _, escaped := range []string{url.QueryEscape(secret), url.PathEscape(secret)} {
-			replacements = append(replacements, escaped, shown, escapePattern.ReplaceAllStringFunc(escaped, strings.ToLower), shown)
+			replacements = append(replacements, replacement{escaped, shown}, replacement{escapePattern.ReplaceAllStringFunc(escaped, strings.ToLower), shown})
 		}
 	}
 
-	replacer := strings.NewReplacer(replacements...)
+	replacer := newReplacer(replacements)
 	replace := func(text string) string {
 		text = replacer.Replace(text)
 
@@ -278,6 +297,7 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	if strings.Contains(text, "://") {
 		text = urlPattern.ReplaceAllStringFunc(text, func(rawURL string) string {
 			decoded, err := url.PathUnescape(rawURL)
+			decoded = oneLine(decoded)
 
 			// A URL inside the query of another one is escaped twice, so the
 			// decoded text can still hold a credential in its encoded form.
@@ -290,7 +310,34 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	}
 
 	// The text is cut last, because a credential that is cut would not match.
-	return shortLine(text)
+	return msgtext.Ellipsis(text, maxServerText)
+}
+
+// newReplacer makes a replacer for the spellings of credentials in a text on one line.
+// The longest spelling matches first, because a shorter one can be the start of it.
+//
+// Parameters:
+//   - replacements: the spellings.
+//
+// Returns:
+//   - *strings.Replacer: the replacer.
+func newReplacer(replacements []replacement) *strings.Replacer {
+	for i := range replacements {
+		replacements[i].form = oneLine(replacements[i].form)
+	}
+
+	slices.SortStableFunc(replacements, func(a, b replacement) int { return cmp.Compare(len(b.form), len(a.form)) })
+
+	pairs := make([]string, 0, 2*len(replacements)) //nolint:mnd // The replacer takes pairs.
+
+	for _, spelling := range replacements {
+		// A credential of white space alone can only be found with escapes.
+		if spelling.form != "" {
+			pairs = append(pairs, spelling.form, spelling.shown)
+		}
+	}
+
+	return strings.NewReplacer(pairs...)
 }
 
 // addresses finds a host and path in text. The host matches in any letter case. The
@@ -357,21 +404,22 @@ func requestSecrets(req *http.Request) []string {
 	return append(secrets, parts...)
 }
 
-// shortLine puts text on one line and cuts it to 500 characters. Each run of spaces
-// and unprintable characters becomes one space. A run at either end is left out.
+// oneLine puts text on one line. Each run of spaces, unprintable characters and invalid
+// bytes becomes one space. So does U+FFFD, which stands for an invalid byte. A run at
+// either end is left out.
 //
 // Parameters:
 //   - text: the text.
 //
 // Returns:
 //   - string: the line, which is empty when nothing printable is left.
-func shortLine(text string) string {
+func oneLine(text string) string {
 	var line strings.Builder
 
 	spaced := false
 
 	for _, char := range text {
-		if char == ' ' || !unicode.IsPrint(char) {
+		if char == ' ' || char == utf8.RuneError || !unicode.IsPrint(char) {
 			spaced = line.Len() > 0
 
 			continue
@@ -384,15 +432,9 @@ func shortLine(text string) string {
 		}
 
 		line.WriteRune(char)
-
-		// The line then holds more than 500 characters, so it is cut whatever
-		// follows. Text can be as large as a whole reply.
-		if line.Len() > maxServerText*utf8.UTFMax {
-			break
-		}
 	}
 
-	return msgtext.Ellipsis(line.String(), maxServerText)
+	return line.String()
 }
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of

@@ -128,6 +128,7 @@ func FuzzServerText(f *testing.F) {
 		{"%2F", "see https://example.com/error?token=", " for help"},
 		{"\xff\u202e", "line\r\nbreak ", "\t"},
 		{"é", strings.Repeat("a", 490), strings.Repeat("b", 20)},
+		{"\uFFFDa", "wrong password ", " try again"},
 	} {
 		f.Add(seed.end, seed.prefix, seed.suffix)
 	}
@@ -155,12 +156,17 @@ func FuzzServerText(f *testing.F) {
 
 		req := newRequest(t, "https://example.com/")
 
-		for _, sent := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret), mixed, string(quoted[1 : len(quoted)-1])} {
+		// spaced has a line break and a tab in place of each space, and an invalid byte in
+		// place of each U+FFFD.
+		spaced := strings.NewReplacer(" ", "\r\n\t", "\uFFFD", "\xff").Replace(secret)
+
+		for _, sent := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret), mixed, string(quoted[1 : len(quoted)-1]), spaced} {
 			got := ServerText(prefix+sent+suffix, req, secret)
 
 			assert.NotContains(t, got, testSecret, "the credential was sent as %q", sent)
 			assert.LessOrEqual(t, utf8.RuneCountInString(got), 500)
 			assert.False(t, strings.ContainsAny(got, "\r\n\t"), "the text is not one line: %q", got)
+			assert.NotContains(t, ServerText(prefix+sent+suffix, nil, secret), testSecret, "without a request, the credential was sent as %q", sent)
 		}
 	})
 }

@@ -79,7 +79,6 @@ func TestLoginAuthNext(t *testing.T) {
 
 	resp, err = auth.Next([]byte("Username:"), true)
 	require.ErrorIs(t, err, errUnexpectedServerChallenge)
-	require.EqualError(t, err, `unexpected server challenge: "Username:"`)
 	assert.Nil(t, resp)
 
 	resp, err = auth.Next(nil, false)

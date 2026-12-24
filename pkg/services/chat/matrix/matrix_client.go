@@ -400,11 +400,9 @@ func (c *client) loginPassword(ctx context.Context, user, password string) error
 	// reply can repeat the password, the only credential of the request. It is
 	// prepared only for a logger that records it.
 	if c.logger.Slog().Enabled(ctx, slog.LevelDebug) {
-		req := &http.Request{URL: &url.URL{}}
-
 		c.logger.LogAttrs(ctx, slog.LevelDebug, "logged in",
-			slog.String(logging.KeyHomeserver, redact.ServerText(response.HomeServer, req, password)),
-			slog.String(logging.KeyDevice, redact.ServerText(response.DeviceID, req, password)))
+			slog.String(logging.KeyHomeserver, redact.ServerText(response.HomeServer, nil, password)),
+			slog.String(logging.KeyDevice, redact.ServerText(response.DeviceID, nil, password)))
 	}
 
 	return nil

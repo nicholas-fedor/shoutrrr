@@ -815,6 +815,92 @@ func TestServerTextForm(t *testing.T) {
 	}
 }
 
+// TestServerTextSpaceInPath verifies that the host stays when the path of the request's
+// address has white space in it. A path of white space alone is not a credential.
+func TestServerTextSpaceInPath(t *testing.T) {
+	t.Parallel()
+
+	req := newRequest(t, "https://example.com/SECRET%20%20path")
+	assert.Equal(t, "no route example.com/[redacted] or EXAMPLE.com/[redacted]",
+		ServerText("no route example.com/SECRET\tpath or EXAMPLE.com/SECRET  path", req))
+	assert.Equal(t, "no route example.com/[redacted]", ServerText("no route example.com%2FSECRET%20%20path", req))
+
+	assert.Equal(t, "see example.com/help", ServerText("see example.com/help", newRequest(t, "https://example.com/%20")))
+}
+
+// TestServerTextSpaceInHostCredential verifies that the host goes when it repeats a
+// credential, even one that has white space beside the name. White space alone is not a
+// credential, so the host then stays.
+func TestServerTextSpaceInHostCredential(t *testing.T) {
+	t.Parallel()
+
+	const text = "no route example.com/SECRETpath"
+
+	req := newRequest(t, "https://example.com/SECRETpath")
+
+	assert.Equal(t, "no route [redacted]", ServerText(text, req, "example.com\t"))
+	assert.Equal(t, "no route example.com/[redacted]", ServerText(text, req, "\t"))
+}
+
+// TestServerTextSpaceCredential verifies that a credential of white space alone is
+// removed where the text writes it with escapes.
+func TestServerTextSpaceCredential(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "bad password [redacted] here", ServerText("bad password %09%20 here", nil, "\t "))
+}
+
+// TestServerTextLongestForm verifies that the longest spelling of a credential is
+// removed when another credential is the start of it, even one that is longer itself.
+func TestServerTextLongestForm(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET%20b is wrong", nil, "SECRET b", "SECRET%20"))
+	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET b  cd is wrong", nil, "SECRET  b  c", "SECRET b cd"))
+	assert.Equal(t, "token [redacted] is wrong", ServerText("token SECRET\npass is wrong", nil, "SECRET", "SECRET pass"))
+}
+
+// TestServerTextFoldedCredential verifies that a credential with a space in it is
+// removed when the text has other white space there. The text shows one space for it,
+// which would complete the credential. That holds where the text is cut too.
+// An invalid byte is shown as U+FFFD, which can complete a credential in the same way.
+func TestServerTextFoldedCredential(t *testing.T) {
+	t.Parallel()
+
+	start := strings.Repeat("a", 490)
+	assert.Equal(t, start+"[redacted]", ServerText(start+"SECRET\npass word", nil, "SECRET pass word"))
+
+	// The text can complete a character that is cut off at the end of the credential.
+	assert.Equal(t, "bad token [redacted]é", ServerText("bad token SECRET\xc3\xa9", nil, "SECRET\xc3"))
+
+	// A URL can hold the credential with an escaped line break.
+	assert.Equal(t, "see https://help.example.com", ServerText("see https://help.example.com/?q=SECRET%0Apass", nil, "SECRET pass"))
+
+	// tests lists credentials with a text that spells each one with other white space.
+	tests := map[string]struct {
+		secret string
+		text   string
+	}{
+		"line break":           {secret: "SECRET pass word", text: "SECRET\r\npass word"},
+		"indented line":        {secret: "SECRET pass word", text: "SECRET pass \n\t word"},
+		"two spaces":           {secret: "SECRET pass word", text: "SECRET  pass  word"},
+		"no-break space":       {secret: "SECRET pass word", text: "SECRET\u00a0pass word"},
+		"one space for two":    {secret: "SECRET  pass", text: "SECRET pass"},
+		"space at the end":     {secret: "SECRET ", text: "SECRET\t"},
+		"tab and JSON escapes": {secret: `SECRET "pass"`, text: "SECRET\t" + `\"pass\"`},
+		"invalid byte":         {secret: "SECRET\ufffdpass", text: "SECRET\xffpass"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, "wrong password [redacted] try again",
+				ServerText("wrong  password "+tt.text+" try again", newRequest(t, "https://example.com/"), tt.secret))
+		})
+	}
+}
+
 // TestServerTextWithoutCredentials verifies that text stays whole when no credential is
 // known. Neither may a request without a URL or a header fail.
 func TestServerTextWithoutCredentials(t *testing.T) {
@@ -824,6 +910,18 @@ func TestServerTextWithoutCredentials(t *testing.T) {
 
 	assert.Equal(t, text, ServerText(text, newRequest(t, "https://login.example.com/")))
 	assert.Equal(t, text, ServerText(text, &http.Request{URL: &url.URL{}}, ""))
+	assert.Equal(t, text, ServerText(text, nil, "\t"))
+}
+
+// TestServerTextWithoutRequest verifies that only a passed credential is removed when
+// there is no request, and that all other text stays.
+func TestServerTextWithoutRequest(t *testing.T) {
+	t.Parallel()
+
+	const text = "5.7.8 Wrong password " + testSecret + ", see https://mail.example.com/help"
+
+	assert.Equal(t, "5.7.8 Wrong password [redacted], see https://mail.example.com/help", ServerText(text, nil, testSecret))
+	assert.Equal(t, text, ServerText(text, nil))
 }
 
 // TestRedactedErrorChainHidesCause verifies that no error reachable through the
