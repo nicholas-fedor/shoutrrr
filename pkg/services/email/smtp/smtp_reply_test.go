@@ -308,15 +308,36 @@ func TestReplyErrorPasswordWithResponsePart(t *testing.T) {
 	t.Parallel()
 
 	// The response starts with "user=", which is dXNlcj in base64.
-	const password = "SECRET-dXNlcj-SECRET"
+	const password = "SECRET-dXNlcj/SECRET"
 
 	config := &Config{Password: password}
-	err := config.replyError(
-		&textproto.Error{Code: 535, Msg: "5.7.8 Token " + password + " has expired"},
-		[][]byte{[]byte("user=me\x01auth=Bearer " + password + "\x01\x01")},
-	)
 
-	assert.Equal(t, &textproto.Error{Code: 535, Msg: "5.7.8 Token [redacted] has expired"}, err)
+	for _, sent := range []string{password, url.QueryEscape(password), "SECRET-dXNlcj/\nSECRET"} {
+		// The password crosses the place where a long text is cut.
+		for _, start := range []string{"5.7.8 Token ", strings.Repeat(".", 484)} {
+			err := config.replyError(
+				&textproto.Error{Code: 535, Msg: start + sent},
+				[][]byte{[]byte("user=me\x01auth=Bearer " + password + "\x01\x01")},
+			)
+
+			assert.Equal(t, &textproto.Error{Code: 535, Msg: start + "[redacted]"}, err, "the password was sent as %q", sent)
+		}
+	}
+}
+
+// TestReplyErrorPasswordInsidePart verifies that a password is removed as a whole when a
+// part of the response covers its start.
+func TestReplyErrorPasswordInsidePart(t *testing.T) {
+	t.Parallel()
+
+	// The username is dXNlcg== in base64.
+	config := &Config{Password: "XNlcg==/SECRET"}
+
+	for _, sent := range []string{"dXNlcg==/SECRET", "dXNlcg%3D%3D%2FSECRET"} {
+		err := config.replyError(&textproto.Error{Code: 535, Msg: "bad login " + sent + " here"}, [][]byte{[]byte("user")})
+
+		assert.Equal(t, &textproto.Error{Code: 535, Msg: "bad login [redacted] here"}, err, "the reply repeated %q", sent)
+	}
 }
 
 // TestReplyErrorManyParts verifies that a reply stays within 500 characters when the
@@ -416,6 +437,10 @@ func TestReplyErrorEscapedLogin(t *testing.T) {
 
 	assert.Equal(t, &textproto.Error{Code: 535, Msg: "See https://example.com for help"}, err)
 
+	err = config.replyError(&textproto.Error{Code: 535, Msg: "Bad password SECRET%2fword%26"}, nil)
+
+	assert.Equal(t, &textproto.Error{Code: 535, Msg: "Bad password [redacted]"}, err)
+
 	// The base64 form is "+/+/+/+/", so nothing is left of it between the escapes.
 	const response = "\xfb\xff\xbf\xfb\xff\xbf"
 
@@ -435,6 +460,15 @@ func TestReplyErrorMalformed(t *testing.T) {
 	err := config.replyError(textproto.ProtocolError(fmt.Sprintf("short response: %q", "bad "+password)), nil)
 
 	require.EqualError(t, err, `short response: "bad [redacted]"`)
+
+	// The quoted text writes a tab as two visible characters.
+	config.Password = "SECRET word"
+	err = config.replyError(textproto.ProtocolError(fmt.Sprintf("invalid response code: %q", "bad SECRET\tword")), nil)
+
+	require.EqualError(t, err, `invalid response code: "bad [redacted]"`)
+
+	// An error without a quoted text is cleaned as it is.
+	require.EqualError(t, config.replyError(textproto.ProtocolError("bad SECRET word"), nil), "bad [redacted]")
 
 	var malformed textproto.ProtocolError
 

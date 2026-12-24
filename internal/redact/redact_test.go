@@ -823,8 +823,23 @@ func TestServerTextSpaceInPath(t *testing.T) {
 	req := newRequest(t, "https://example.com/SECRET%20%20path")
 	assert.Equal(t, "no route example.com/[redacted] or EXAMPLE.com/[redacted]",
 		ServerText("no route example.com/SECRET\tpath or EXAMPLE.com/SECRET  path", req))
+	assert.Equal(t, "no route example.com/[redacted]", ServerText("no route example.com%2FSECRET%20%20path", req))
 
 	assert.Equal(t, "see example.com/help", ServerText("see example.com/help", newRequest(t, "https://example.com/%20")))
+}
+
+// TestServerTextSpaceInHostCredential verifies that the host goes when it repeats a
+// credential, even one that has white space beside the name. White space alone is not a
+// credential, so the host then stays.
+func TestServerTextSpaceInHostCredential(t *testing.T) {
+	t.Parallel()
+
+	const text = "no route example.com/SECRETpath"
+
+	req := newRequest(t, "https://example.com/SECRETpath")
+
+	assert.Equal(t, "no route [redacted]", ServerText(text, req, "example.com\t"))
+	assert.Equal(t, "no route example.com/[redacted]", ServerText(text, req, "\t"))
 }
 
 // TestServerTextLongestForm verifies that the longest spelling of a credential is

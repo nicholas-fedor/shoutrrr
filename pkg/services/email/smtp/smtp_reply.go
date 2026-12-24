@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/smtp"
 	"net/textproto"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,7 +104,15 @@ func (c *Config) replyError(err error, responses [][]byte) error {
 	}
 
 	if malformed, ok := errors.AsType[textproto.ProtocolError](err); ok {
-		return textproto.ProtocolError(c.replyText(string(malformed), responses)) //nolint:wrapcheck // The conversion makes a new error.
+		// The error quotes the reply as a Go string.
+		reason, quoted, _ := strings.Cut(string(malformed), `"`)
+
+		reply, unquoteErr := strconv.Unquote(`"` + quoted)
+		if unquoteErr != nil {
+			return textproto.ProtocolError(c.replyText(string(malformed), responses)) //nolint:wrapcheck // The conversion makes a new error.
+		}
+
+		return textproto.ProtocolError(reason + strconv.Quote(c.replyText(reply, responses))) //nolint:wrapcheck // The conversion makes a new error.
 	}
 
 	return err
@@ -145,37 +154,32 @@ func (c *Config) replyText(text string, responses [][]byte) string {
 		sent = append(sent, c.Password)
 	}
 
-	// The error for a malformed reply quotes it as a Go string.
-	quoted := strconv.Quote(c.Password)
-	passwords := []string{c.Password, quoted[1 : len(quoted)-1]}
-
 	// The login is removed before the text is cut, because the cut can leave a part that
-	// is too short to be recognized. ServerText finds the login with escapes too.
-	return redact.ServerText(removeLogin(text, passwords, sent), nil, slices.Concat(passwords, sent)...)
+	// is too short to be recognized.
+	return redact.ServerText(text, nil, slices.Concat([]string{c.Password}, sent, c.spellings(text, sent))...)
 }
 
-// removeLogin replaces the login in text. That covers each copy of a password or of a
-// sent value, and each part of a sent value that has at least 6 characters.
+// spellings finds the login in the text of a server's reply. That covers each copy of the
+// password or of a sent value, and each part of a sent value that has at least 6
+// characters.
 //
 // A server can break a line anywhere, so white space and unprintable characters do not
 // matter. It can also shorten a sent value or write it in upper case.
 //
 // Parameters:
-//   - text: the text of a reply.
-//   - passwords: the spellings of the password.
+//   - text: the text.
 //   - sent: the values that authentication has sent, such as the responses in base64.
 //
 // Returns:
-//   - string: the text with a placeholder for each copy and part.
-func removeLogin(text string, passwords, sent []string) string {
+//   - []string: each copy and part as text spells it. Those that overlap are one.
+func (c *Config) spellings(text string, sent []string) []string {
 	solid, offsets := withoutSpace(text)
 	lowered := lowerASCII(solid)
 
-	whole := make([]string, 0, len(passwords))
-
-	for _, password := range passwords {
-		value, _ := withoutSpace(password)
-		whole = append(whole, value)
+	// ServerText finds the escaped password too, but not where a part covers its start.
+	passwords := []string{c.Password, url.QueryEscape(c.Password), url.PathEscape(c.Password)}
+	for i, password := range passwords {
+		passwords[i], _ = withoutSpace(password)
 	}
 
 	partial := make([]string, 0, len(sent))
@@ -185,40 +189,46 @@ func removeLogin(text string, passwords, sent []string) string {
 		partial = append(partial, lowerASCII(value))
 	}
 
-	var cleaned strings.Builder
+	// spans holds where each match starts and ends in solid.
+	var spans [][2]int
 
-	// written is how much of text is in cleaned or replaced.
-	written := 0
+	// A part is not looked for inside another one, which ends at partEnd.
+	partEnd := 0
 
-	for start := 0; start < len(solid); {
+	for start := range len(solid) {
 		size := 0
 
-		for _, value := range whole {
+		for _, value := range passwords {
 			if strings.HasPrefix(solid[start:], value) {
 				size = max(size, len(value))
 			}
 		}
 
-		for _, value := range partial {
-			size = max(size, partSize(lowered[start:], value))
+		if start >= partEnd {
+			for _, value := range partial {
+				partEnd = max(partEnd, start+partSize(lowered[start:], value))
+			}
+
+			size = max(size, partEnd-start)
 		}
 
 		if size == 0 {
-			start++
-
 			continue
 		}
 
-		cleaned.WriteString(text[written:offsets[start]])
-		cleaned.WriteString(redact.Placeholder)
-
-		start += size
-		written = offsets[start-1] + 1
+		if last := len(spans) - 1; last >= 0 && start < spans[last][1] {
+			spans[last][1] = max(spans[last][1], start+size)
+		} else {
+			spans = append(spans, [2]int{start, start + size})
+		}
 	}
 
-	cleaned.WriteString(text[written:])
+	found := make([]string, 0, len(spans))
+	for _, span := range spans {
+		found = append(found, text[offsets[span[0]]:offsets[span[1]-1]+1])
+	}
 
-	return cleaned.String()
+	return found
 }
 
 // partSize finds a part of value at the start of text.

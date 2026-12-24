@@ -228,13 +228,14 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 		req = &http.Request{URL: &url.URL{}}
 	}
 
-	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return secret == "" })
+	// A credential of white space alone leaves nothing to look for.
+	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return oneLine(secret) == "" })
 
 	// The host of an address stays, because it tells which server the text is about.
 	// It goes when a credential is a part of it, such as a password that repeats the
 	// server's name.
 	hostIsSafe := !slices.ContainsFunc(secrets, func(secret string) bool {
-		return strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(secret))
+		return strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(oneLine(secret)))
 	})
 
 	// The request URL is matched without its scheme, because a server behind a TLS
@@ -244,7 +245,8 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	// Without a path, the host alone would match every help link on that host.
 	if line := oneLine(req.URL.Path); strings.Trim(line, "/") != "" {
 		host, path = req.URL.Host, line
-		secrets = append(secrets, host+path)
+		// The text can hold the path with escapes, which keep each space.
+		secrets = append(secrets, host+req.URL.Path)
 		secrets = append(secrets, addresses(text, host, path)...)
 	}
 
@@ -257,7 +259,7 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	for _, secret := range secrets {
 		shown := Placeholder
 
-		if name, found := strings.CutSuffix(secret, path); found && path != "" && hostIsSafe && strings.EqualFold(name, host) {
+		if name, found := strings.CutSuffix(oneLine(secret), path); found && path != "" && hostIsSafe && strings.EqualFold(name, host) {
 			shown = name + "/" + Placeholder
 		}
 
@@ -326,12 +328,8 @@ func newReplacer(replacements []replacement) *strings.Replacer {
 	slices.SortStableFunc(replacements, func(a, b replacement) int { return cmp.Compare(len(b.form), len(a.form)) })
 
 	pairs := make([]string, 0, 2*len(replacements)) //nolint:mnd // The replacer takes pairs.
-
 	for _, spelling := range replacements {
-		// A credential of white space alone leaves nothing to look for.
-		if spelling.form != "" {
-			pairs = append(pairs, spelling.form, spelling.shown)
-		}
+		pairs = append(pairs, spelling.form, spelling.shown)
 	}
 
 	return strings.NewReplacer(pairs...)
