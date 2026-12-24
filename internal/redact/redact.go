@@ -228,14 +228,15 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 		req = &http.Request{URL: &url.URL{}}
 	}
 
-	// A credential of white space alone leaves nothing to look for.
-	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return oneLine(secret) == "" })
+	secrets = slices.DeleteFunc(slices.Concat(secrets, requestSecrets(req)), func(secret string) bool { return secret == "" })
 
 	// The host of an address stays, because it tells which server the text is about.
 	// It goes when a credential is a part of it, such as a password that repeats the
 	// server's name.
 	hostIsSafe := !slices.ContainsFunc(secrets, func(secret string) bool {
-		return strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(oneLine(secret)))
+		line := oneLine(secret)
+
+		return line != "" && strings.Contains(strings.ToLower(req.URL.Host), strings.ToLower(line))
 	})
 
 	// The request URL is matched without its scheme, because a server behind a TLS
@@ -328,8 +329,12 @@ func newReplacer(replacements []replacement) *strings.Replacer {
 	slices.SortStableFunc(replacements, func(a, b replacement) int { return cmp.Compare(len(b.form), len(a.form)) })
 
 	pairs := make([]string, 0, 2*len(replacements)) //nolint:mnd // The replacer takes pairs.
+
 	for _, spelling := range replacements {
-		pairs = append(pairs, spelling.form, spelling.shown)
+		// A credential of white space alone can only be found with escapes.
+		if spelling.form != "" {
+			pairs = append(pairs, spelling.form, spelling.shown)
+		}
 	}
 
 	return strings.NewReplacer(pairs...)

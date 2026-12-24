@@ -34,6 +34,10 @@ const (
 	// maxReplyText is the size in bytes up to which an error shows a reply. A line of a
 	// reply holds at most 512 bytes, so this is enough for 32 full lines.
 	maxReplyText = 16 << 10
+	// maxSearch limits the size of a reply times the size of the login. The largest
+	// reply can be searched for 24 KiB, which is twice what RFC 4954 calls enough for a
+	// line of a login.
+	maxSearch = maxReplyText * 24 << 10
 	// minPartSize is the length from which a part of a sent value is removed from a
 	// reply. Shorter parts give away too little, and ordinary words would match them.
 	minPartSize = 6
@@ -119,7 +123,8 @@ func (c *Config) replyError(err error, responses [][]byte) error {
 }
 
 // replyText removes the login from the text of a server's reply. It leaves out the
-// whole text when that is larger than 16 KiB.
+// whole text when that is larger than 16 KiB. The limit is lower in proportion with a
+// login of more than 24 KiB.
 //
 // Parameters:
 //   - text: the text.
@@ -128,12 +133,6 @@ func (c *Config) replyError(err error, responses [][]byte) error {
 // Returns:
 //   - string: the text on one line of at most 500 characters.
 func (c *Config) replyText(text string, responses [][]byte) string {
-	// The search for the login is slow in a large text. The deadline of the send does
-	// not stop it.
-	if len(text) > maxReplyText {
-		return "the reply is too long to show"
-	}
-
 	// sent lists the generated values, whose parts match no ordinary words. A password
 	// that a user chose can hold such words, so only whole copies of it are removed.
 	sent := make([]string, 0, len(responses)+1)
@@ -152,6 +151,17 @@ func (c *Config) replyText(text string, responses [][]byte) string {
 	// long access token.
 	if c.Auth == AuthTypes.OAuth2 {
 		sent = append(sent, c.Password)
+	}
+
+	size := 0
+	for _, value := range sent {
+		size += len(value)
+	}
+
+	// The search compares the whole text with the whole login. The deadline of the send
+	// does not stop it.
+	if len(text) > maxReplyText || int64(len(text))*int64(size) > maxSearch {
+		return "the reply is too long to be searched for the login"
 	}
 
 	// The login is removed before the text is cut, because the cut can leave a part that

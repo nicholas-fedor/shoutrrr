@@ -423,7 +423,7 @@ func TestReplyErrorOversized(t *testing.T) {
 
 	assert.Equal(t, &textproto.Error{Code: 554, Msg: "[redacted]"},
 		config.replyError(&textproto.Error{Code: 554, Msg: text}, nil))
-	assert.Equal(t, &textproto.Error{Code: 554, Msg: "the reply is too long to show"},
+	assert.Equal(t, &textproto.Error{Code: 554, Msg: "the reply is too long to be searched for the login"},
 		config.replyError(&textproto.Error{Code: 554, Msg: text + " "}, nil))
 }
 
@@ -447,6 +447,19 @@ func TestReplyErrorEscapedLogin(t *testing.T) {
 	err = config.replyError(&textproto.Error{Code: 535, Msg: "Bad login " + url.QueryEscape(b64(response))}, [][]byte{[]byte(response)})
 
 	assert.Equal(t, &textproto.Error{Code: 535, Msg: "Bad login [redacted]"}, err)
+}
+
+// TestReplyErrorLargeLogin verifies that a long reply is left out when the login is large
+// too, because the time of the search grows with both sizes. A short reply stays.
+func TestReplyErrorLargeLogin(t *testing.T) {
+	t.Parallel()
+
+	config := &Config{Auth: AuthTypes.OAuth2, Password: strings.Repeat("SECRET", 8<<10)}
+
+	assert.Equal(t, &textproto.Error{Code: 500, Msg: "line too long: [redacted]"},
+		config.replyError(&textproto.Error{Code: 500, Msg: "line too long: " + config.Password[:60]}, nil))
+	assert.Equal(t, &textproto.Error{Code: 500, Msg: "the reply is too long to be searched for the login"},
+		config.replyError(&textproto.Error{Code: 500, Msg: strings.Repeat("line too long ", 1<<10)}, nil))
 }
 
 // TestReplyErrorMalformed verifies that the error for a malformed reply leaves out a

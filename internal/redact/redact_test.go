@@ -842,6 +842,14 @@ func TestServerTextSpaceInHostCredential(t *testing.T) {
 	assert.Equal(t, "no route example.com/[redacted]", ServerText(text, req, "\t"))
 }
 
+// TestServerTextSpaceCredential verifies that a credential of white space alone is
+// removed where the text writes it with escapes.
+func TestServerTextSpaceCredential(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "bad password [redacted] here", ServerText("bad password %09%20 here", nil, "\t "))
+}
+
 // TestServerTextLongestForm verifies that the longest spelling of a credential is
 // removed when another credential is the start of it, even one that is longer itself.
 func TestServerTextLongestForm(t *testing.T) {
