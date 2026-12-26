@@ -89,7 +89,8 @@ func defaultDial() types.DialContextFunc {
 func retryDelay(failures int, _ error) (time.Duration, bool) {
 	longest := min(firstRetryDelay<<min(failures-1, maxRetryDoublings), maxRetryDelay)
 
-	return longest - rand.N(longest/2), true //nolint:gosec,mnd // It is up to half of the time, and no secret.
+	// #nosec G404 -- The random part is no secret.
+	return longest - rand.N(longest/2), true //nolint:mnd // It is up to half of the time.
 }
 
 // close waits for the sends in progress and then disconnects from the broker, which

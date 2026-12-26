@@ -358,9 +358,8 @@ SHOUTRRR_MQTT_TLS_URL=mqtts://localhost:8883/test
 
 ### Over WebSocket
 
-```bash
-SHOUTRRR_MQTT_URL=mqtt://localhost:8083/test?websocketpath=/mqtt
-```
+The WebSocket tests use the host of `SHOUTRRR_MQTT_URL` with port 8083 or 8084 and their own `websocketpath`.
+Keep the plain MQTT port in that variable, because the TLS and lifecycle tests fail with a WebSocket URL.
 
 ### Retained Message
 

@@ -178,7 +178,7 @@ The broker keeps it as follows.
 | `no` without a `clientid` | The broker discards the session, since no later program can resume it | The broker keeps the session for 60 seconds |
 
 The QoS is that of the send that opens the connection.
-A send at QoS 1 or 2 replaces a connection that a send at QoS 0 has opened, so that it gets a session.
+A send at QoS 1 or 2 replaces a connection that a send at QoS 0 has opened with `cleansession=yes`, so that it gets a session.
 
 Shoutrrr asks for the 60 seconds.
 The broker may choose a different interval.
@@ -188,7 +188,7 @@ A broker with that version keeps the session until a client with the same ID dis
 ### Send Params
 
 Params apply to a single send and do not change the service configuration. The `qos` and `retained` params affect every send that uses them. The connection params (`clientid`, `cleansession`, `disabletls`, `skiptlsverify`, and `websocketpath`) apply when that send opens the connection, and are ignored while an existing connection is reused.
-A send with `qos=1` or `qos=2` opens a new connection when a send at QoS 0 has opened the existing one.
+A send with `qos=1` or `qos=2` opens a new connection when a send at QoS 0 has opened the existing one with `cleansession=yes`.
 When the URL names no port, `disabletls` and `websocketpath` also select the default port that belongs to them.
 
 ```go {filename="Example Send Params"}

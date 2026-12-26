@@ -183,9 +183,9 @@ func (s *Service) Send(message string, params *types.Params) error {
 //
 // Params apply to this send only. A send that opens the connection uses its own client
 // ID, session and TLS settings for it. A send that reuses the connection applies only
-// its QoS and retain flag. A send at QoS 1 or 2 replaces a connection without a session,
-// which a send at QoS 0 opens. When the broker cannot be reached or refuses the login, the
-// next send opens the connection instead.
+// its QoS and retain flag. A send at QoS 1 or 2 replaces a connection that a send at QoS 0
+// has opened with a clean session. When the broker cannot be reached or refuses the login,
+// the next send opens the connection instead.
 //
 // ctx bounds the wait for the connection and the publish. A context without a
 // deadline is bounded by the budget that [Service.ServiceTimeout] reports. The
@@ -293,7 +293,8 @@ func (s *Service) acquireConnection(ctx context.Context, config *Config) (*conne
 			s.takeConnectionLocked()
 
 			// The send stops waiting for the close when its own time runs out.
-			go conn.closeAndLog("disconnecting the replaced connection failed") //nolint:contextcheck,gosec // It outlives the send.
+			// #nosec G118 -- The close outlives the send.
+			go conn.closeAndLog("disconnecting the replaced connection failed") //nolint:contextcheck // The disconnect has its own 5 second timeout.
 		}
 
 		// Another send can open a connection during the wait, and another close can take it.

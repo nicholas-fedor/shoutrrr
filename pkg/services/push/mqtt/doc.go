@@ -123,8 +123,9 @@
 // # Connection Behavior
 //
 // The first Send opens a connection to the broker, and later sends reuse it.
-// A send at QoS 1 or 2 replaces a connection that a send at QoS 0 has opened,
-// because a message on that one would not survive the loss of the connection.
+// A send at QoS 1 or 2 replaces a connection that a send at QoS 0 has opened with
+// a clean session, because a message on that one would not survive the loss of the
+// connection.
 // A connection that no send has used for 60 seconds is closed, and the next Send
 // reconnects. Call Close to disconnect when the service is no longer needed.
 // SendContext bounds the wait for the connection and the publish by its
