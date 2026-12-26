@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support MQTT 3.1.1 brokers and WebSocket by @nicholas-fedor in [#2651](https://github.com/nicholas-fedor/shoutrrr/pull/2651)
+
 ### Fixed
 
 - Keep the login out of errors by @nicholas-fedor in [#2643](https://github.com/nicholas-fedor/shoutrrr/pull/2643)
