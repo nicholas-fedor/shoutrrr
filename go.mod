@@ -5,10 +5,11 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/eclipse/paho.golang v0.24.0
-	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
+	github.com/coder/websocket v1.8.17
 	github.com/jarcoal/httpmock v1.4.2
 	github.com/mattn/go-colorable v0.1.16
+	github.com/nicholas-fedor/mqtt-client v0.2.0
+	github.com/nicholas-fedor/mqtt-client/websocket v0.1.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1

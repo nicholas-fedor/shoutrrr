@@ -29,12 +29,12 @@ func parseTestURL(t *testing.T, rawURL string) *url.URL {
 	return parsed
 }
 
-// TestConfigPrepareDefaults verifies that prepare gives a config without a
-// host or port the defaults a URL without them gets.
+// TestConfigDefaults verifies the host and port that a config without them connects to.
 //
 // That is localhost, and the TLS port unless TLS is disabled, so a config built
-// in code connects with TLS as an mqtts URL does. A set host and port are kept.
-func TestConfigPrepareDefaults(t *testing.T) {
+// in code connects with TLS as an mqtts URL does. A connection over WebSocket gets the
+// ports of HTTP. A set host and port are kept.
+func TestConfigDefaults(t *testing.T) {
 	t.Parallel()
 
 	// tests lists configs with the host and port each should end with.
@@ -46,6 +46,11 @@ func TestConfigPrepareDefaults(t *testing.T) {
 	}{
 		{name: "topic only", config: Config{Topic: "t"}, wantHost: DefaultHost, wantPort: DefaultTLSPort},
 		{name: "TLS disabled", config: Config{Topic: "t", DisableTLS: true}, wantHost: DefaultHost, wantPort: DefaultPort},
+		{name: "WebSocket", config: Config{Topic: "t", WebSocketPath: "/mqtt"}, wantHost: DefaultHost, wantPort: 443},
+		{
+			name: "WebSocket with TLS disabled", config: Config{Topic: "t", WebSocketPath: "/mqtt", DisableTLS: true},
+			wantHost: DefaultHost, wantPort: 80,
+		},
 		{name: "set host and port", config: Config{Topic: "t", Host: "broker", Port: 1884}, wantHost: "broker", wantPort: 1884},
 	}
 
@@ -57,7 +62,7 @@ func TestConfigPrepareDefaults(t *testing.T) {
 			require.NoError(t, config.prepare())
 
 			assert.Equal(t, tt.wantHost, config.Host)
-			assert.Equal(t, tt.wantPort, config.Port)
+			assert.Equal(t, tt.wantPort, config.brokerPort())
 		})
 	}
 }
@@ -101,6 +106,7 @@ func TestConfigGetURL(t *testing.T) {
 			CleanSession:  false,
 			DisableTLS:    true,
 			SkipTLSVerify: true,
+			WebSocketPath: "/mqtt",
 		}
 
 		result := config.GetURL()
@@ -122,6 +128,7 @@ func TestConfigGetURL(t *testing.T) {
 			"retained":      {"Yes"},
 			"cleansession":  {"No"},
 			"skiptlsverify": {"Yes"},
+			"websocketpath": {"/mqtt"},
 		}, result.Query())
 	})
 
@@ -229,8 +236,8 @@ func TestConfigValidateCredentials(t *testing.T) {
 }
 
 // TestConfigSetURL verifies that SetURL reads the host, port, topic,
-// credentials, and query flags, applies the scheme's default port, and accepts
-// QoS as a number or a name.
+// credentials, and query flags, leaves an omitted port at 0, and accepts QoS as a
+// number or a name.
 func TestConfigSetURL(t *testing.T) {
 	t.Parallel()
 
@@ -243,11 +250,12 @@ func TestConfigSetURL(t *testing.T) {
 	}{
 		{
 			name:   "every component",
-			rawURL: "mqtt://testuser:testpass@broker.example.com:1883/notifications/alerts?clientid=myclient&qos=1&retained=yes&cleansession=no&disabletls=yes&skiptlsverify=yes",
+			rawURL: "mqtt://testuser:testpass@broker.example.com:1883/notifications/alerts?clientid=myclient&qos=1&retained=yes&cleansession=no&disabletls=yes&skiptlsverify=yes&websocketpath=/mqtt",
 			want: Config{
 				Host: "broker.example.com", Port: 1883, Topic: "notifications/alerts",
 				Username: "testuser", Password: "testpass", ClientID: "myclient", QoS: QoSAtLeastOnce,
 				Retained: true, CleanSession: false, DisableTLS: true, SkipTLSVerify: true,
+				WebSocketPath: "/mqtt",
 			},
 		},
 		{
@@ -258,7 +266,7 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "omitted host",
 			rawURL: "mqtt:///notifications/alerts",
-			want:   Config{Host: "localhost", Port: 1883, Topic: "notifications/alerts", DisableTLS: true},
+			want:   Config{Host: "localhost", Topic: "notifications/alerts", DisableTLS: true},
 		},
 		{
 			name:   "omitted host with a port",
@@ -286,9 +294,19 @@ func TestConfigSetURL(t *testing.T) {
 			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "sensor device/température", DisableTLS: true},
 		},
 		{
-			name:   "default mqtts port",
+			name:   "omitted port",
 			rawURL: "mqtts://broker.example.com/test/topic",
-			want:   Config{Host: "broker.example.com", Port: 8883, Topic: "test/topic"},
+			want:   Config{Host: "broker.example.com", Topic: "test/topic"},
+		},
+		{
+			name:   "WebSocket",
+			rawURL: "mqtts://broker.example.com/test/topic?websocketpath=/mqtt",
+			want:   Config{Host: "broker.example.com", Topic: "test/topic", WebSocketPath: "/mqtt"},
+		},
+		{
+			name:   "WebSocket without TLS",
+			rawURL: "mqtt://broker.example.com/test/topic?websocketpath=%2F",
+			want:   Config{Host: "broker.example.com", Topic: "test/topic", WebSocketPath: "/", DisableTLS: true},
 		},
 		{
 			name:   "QoS by number",
@@ -346,7 +364,7 @@ func TestConfigSetURLSchemeSelectsTLS(t *testing.T) {
 	}
 }
 
-// TestConfigSetURLResetsPort verifies that a URL without a port uses the
+// TestConfigSetURLResetsPort verifies that a URL without a port selects the
 // default port, even after an earlier URL set another one.
 func TestConfigSetURLResetsPort(t *testing.T) {
 	t.Parallel()
@@ -356,7 +374,8 @@ func TestConfigSetURLResetsPort(t *testing.T) {
 	require.Equal(t, 1884, config.Port)
 
 	require.NoError(t, config.SetURL(parseTestURL(t, "mqtt://broker.example.com/test/topic")))
-	assert.Equal(t, DefaultPort, config.Port)
+	assert.Zero(t, config.Port)
+	assert.Equal(t, DefaultPort, config.brokerPort())
 }
 
 // TestConfigPreparePort verifies that prepare rejects a port set in code
@@ -405,14 +424,15 @@ func TestConfigGetURLZeroPort(t *testing.T) {
 
 	restored := &Config{}
 	require.NoError(t, restored.SetURL(configURL))
-	assert.Equal(t, DefaultTLSPort, restored.Port)
+	assert.Equal(t, DefaultTLSPort, restored.brokerPort())
 }
 
 // TestConfigSetURLRejectsInvalidValues verifies that SetURL requires a topic
 // and rejects one with a wildcard or a null character. So are a topic that is
 // not valid UTF-8 and one longer than 65535 bytes. A URL whose unescaped #
 // starts a fragment is rejected too. So are a client ID with a null character
-// or invalid UTF-8 and one longer than 65535 bytes. So are a port above 65535
+// or invalid UTF-8 and one longer than 65535 bytes. So is a WebSocket path that does
+// not start with a slash or that holds a query or a fragment. So are a port above 65535
 // and a QoS value outside the enum.
 func TestConfigSetURLRejectsInvalidValues(t *testing.T) {
 	t.Parallel()
@@ -466,6 +486,16 @@ func TestConfigSetURLRejectsInvalidValues(t *testing.T) {
 			rawURL := "mqtt://broker.example.com:1883/test/topic?clientid=" + clientID
 
 			require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, rawURL)), ErrInvalidClientID)
+		})
+	}
+
+	for _, path := range []string{"yes", "mqtt", "ws://broker.example.com/mqtt", "/mqtt?token=1", "/mqtt%23"} {
+		t.Run("WebSocket path "+path, func(t *testing.T) {
+			t.Parallel()
+
+			rawURL := "mqtt://broker.example.com/test/topic?websocketpath=" + path
+
+			require.ErrorIs(t, (&Config{}).SetURL(parseTestURL(t, rawURL)), ErrInvalidWebSocketPath)
 		})
 	}
 
@@ -540,7 +570,7 @@ func TestConfigQueryFieldsAndEnums(t *testing.T) {
 
 	config := &Config{}
 
-	assert.Subset(t, config.QueryFields(), []string{"clientid", "qos", "retained", "cleansession", "disabletls", "disabletlsverification", "skiptlsverify"})
+	assert.Subset(t, config.QueryFields(), []string{"clientid", "qos", "retained", "cleansession", "disabletls", "disabletlsverification", "skiptlsverify", "websocketpath"})
 
 	enums := config.Enums()
 	assert.Len(t, enums, 1)

@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/homeassistant"
@@ -27,8 +28,9 @@ type haNotification struct {
 
 // Timeouts for the requests the tests make to Home Assistant directly.
 const (
-	// defaultHTTPTimeout bounds the WebSocket handshake, reads, and writes.
-	defaultHTTPTimeout = 10 * time.Second
+	// webSocketTimeout bounds a request through the WebSocket API, from the
+	// handshake to the answer.
+	webSocketTimeout = 10 * time.Second
 	// availabilityTimeout bounds the API check that decides whether to skip.
 	availabilityTimeout = 2 * time.Second
 )
@@ -164,33 +166,31 @@ func isHomeAssistantAvailable(ctx context.Context) bool {
 func fetchPersistentNotification(t *testing.T, token, nid string) haNotification {
 	t.Helper()
 
-	dialer := websocket.Dialer{HandshakeTimeout: defaultHTTPTimeout}
-	conn, resp, err := dialer.DialContext(t.Context(), "ws://localhost:8123/api/websocket", nil)
+	ctx, cancel := context.WithTimeout(t.Context(), webSocketTimeout)
+	defer cancel()
+
+	conn, _, err := websocket.Dial(ctx, "ws://localhost:8123/api/websocket", nil)
 	require.NoError(t, err)
 
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
+	defer func() { _ = conn.CloseNow() }()
 
-	defer func() { _ = conn.Close() }()
-
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(defaultHTTPTimeout)))
-	require.NoError(t, conn.SetWriteDeadline(time.Now().Add(defaultHTTPTimeout)))
+	// The answer holds every notification, which can exceed the default limit of 32 KiB.
+	conn.SetReadLimit(-1)
 
 	var hello map[string]any
-	require.NoError(t, conn.ReadJSON(&hello))
+	require.NoError(t, wsjson.Read(ctx, conn, &hello))
 	require.Equal(t, "auth_required", hello["type"])
 
-	require.NoError(t, conn.WriteJSON(map[string]string{
+	require.NoError(t, wsjson.Write(ctx, conn, map[string]string{
 		"type":         "auth",
 		"access_token": token,
 	}))
 
 	var auth map[string]any
-	require.NoError(t, conn.ReadJSON(&auth))
+	require.NoError(t, wsjson.Read(ctx, conn, &auth))
 	require.Equal(t, "auth_ok", auth["type"])
 
-	require.NoError(t, conn.WriteJSON(map[string]any{
+	require.NoError(t, wsjson.Write(ctx, conn, map[string]any{
 		"id":   1,
 		"type": "persistent_notification/get",
 	}))
@@ -199,7 +199,7 @@ func fetchPersistentNotification(t *testing.T, token, nid string) haNotification
 		Success bool             `json:"success"`
 		Result  []haNotification `json:"result"`
 	}
-	require.NoError(t, conn.ReadJSON(&result))
+	require.NoError(t, wsjson.Read(ctx, conn, &result))
 	require.True(t, result.Success)
 
 	for _, notification := range result.Result {

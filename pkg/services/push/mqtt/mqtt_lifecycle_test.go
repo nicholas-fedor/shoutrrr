@@ -1,675 +1,424 @@
-package mqtt
+package mqtt_test
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
-	"log"
-	"log/slog"
+	"io"
+	"net"
 	"net/url"
-	"regexp"
-	"slices"
-	"strings"
-	"sync"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/eclipse/paho.golang/autopaho"
-	"github.com/eclipse/paho.golang/paho"
-	"github.com/eclipse/paho.golang/paho/session"
+	"github.com/nicholas-fedor/mqtt-client/mqtttest"
+	"github.com/nicholas-fedor/mqtt-client/packet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
+	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/mqtt"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// fakeConnection is a connection manager whose lifetime ends with its context or
-// on Disconnect, like autopaho's.
-type fakeConnection struct {
-	// done is closed when the connection ends.
-	done chan struct{}
-	// endOnce closes done once.
-	endOnce sync.Once
-	// publishes counts successful publishes.
-	publishes atomic.Int32
-	// disconnects counts Disconnect calls.
-	disconnects atomic.Int32
-	// lastRetain records the Retain flag of the latest publish.
-	lastRetain atomic.Bool
-	// gate, when set, holds each publish until it is closed.
-	gate chan struct{}
+// breakableConn is a connection whose next write can be made to fail.
+type breakableConn struct {
+	net.Conn
+
+	// broken makes the next write fail when it is set.
+	broken *atomic.Bool
 }
 
-// fakeConnector creates fake connections and records them in order.
-type fakeConnector struct {
-	// mu guards connections.
-	mu sync.Mutex
-	// connections holds every connection created so far.
-	connections []*fakeConnection
-	// gateFirst, when set, becomes the publish gate of the first connection.
-	gateFirst chan struct{}
-	// tlsConfigs holds the TLS settings of each connection, nil for one
-	// without TLS.
-	tlsConfigs []*tls.Config
-	// servers holds the broker host and port of each connection.
-	servers []string
-	// schemes holds the scheme of each connection's broker URL, which decides
-	// whether autopaho dials TLS.
-	schemes []string
-	// clientIDs holds the client ID each connection sends.
-	clientIDs []string
-	// sessionManagers holds the session state each connection keeps.
-	sessionManagers []session.SessionManager
-	// maxPacketSize, when not zero, is the Maximum Packet Size each CONNACK
-	// announces.
-	maxPacketSize uint32
-	// connackDelay is how long after a connection opens its CONNACK arrives.
-	// Zero delivers it before connect returns.
-	connackDelay time.Duration
-}
-
-// warningContexts records the test value of the context each warning was
-// logged with, as a slog handler. It is safe for concurrent use.
-type warningContexts struct {
-	// values holds the test value of each warning's context.
-	values []any
-	// mu guards values.
-	mu sync.Mutex
-}
-
-// sendKey identifies the test value in a send's context.
-type sendKey struct{}
-
-// lifecycleURL is a broker URL for the lifecycle tests.
-const lifecycleURL = "mqtt://broker.example.invalid/test/topic"
-
-// errConnectionEnded is returned by a fake connection used after it ended.
-var errConnectionEnded = errors.New("connection ended")
-
-// TestConnectionOutlivesSendBudget verifies that a connection the service
-// creates is not bounded by a send's budget, so a send more than 10 seconds
-// after the first one reuses the same live connection.
-func TestConnectionOutlivesSendBudget(t *testing.T) {
+// TestConnectionIsReused verifies that a connection outlives the budget of the send that
+// opened it, and that later sends use it too.
+func TestConnectionIsReused(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL, broker.Dial, t.Output())
 
 		require.NoError(t, service.Send("first", nil))
 
 		time.Sleep(types.DefaultSendTimeout + time.Second)
 
 		require.NoError(t, service.Send("second", nil))
+		synctest.Wait()
 
-		connections := connector.created()
-		require.Len(t, connections, 1)
-		assert.False(t, connections[0].ended())
-		assert.Equal(t, int32(2), connections[0].publishes.Load())
+		conns := broker.Conns()
+		require.Len(t, conns, 1)
+		assert.Equal(t, []string{"first", "second"}, payloads(conns[0]))
+		assert.Empty(t, conns[0].Received[*packet.Disconnect]())
 	})
 }
 
-// TestIdleConnectionIsClosed verifies that a connection the service creates is
-// disconnected once no send has used it for the idle timeout, and that the next
-// send opens a new one.
+// TestIdleConnectionIsClosed verifies that a connection is disconnected once no send has
+// used it for 60 seconds. Each send starts that time again. The next send opens a new
+// connection.
 func TestIdleConnectionIsClosed(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL, broker.Dial, t.Output())
 
-		require.NoError(t, service.Send("first", nil))
+		for range 2 {
+			require.NoError(t, service.Send("message", nil))
 
-		time.Sleep(idleTimeout - time.Second)
+			time.Sleep(idleTimeout - time.Second)
+			synctest.Wait()
+		}
+
+		first := broker.Conns()[0]
+		assert.Empty(t, first.Received[*packet.Disconnect](), "the connection must stay open before the idle timeout")
+
+		time.Sleep(time.Second)
 		synctest.Wait()
 
-		first := connector.created()[0]
-		assert.False(t, first.ended(), "the connection must stay open before the idle timeout")
+		assert.Len(t, first.Received[*packet.Disconnect](), 1)
 
-		time.Sleep(2 * time.Second)
+		require.NoError(t, service.Send("after", nil))
 		synctest.Wait()
 
-		assert.Equal(t, int32(1), first.disconnects.Load())
-
-		require.NoError(t, service.Send("second", nil))
-		assert.Len(t, connector.created(), 2)
+		conns := broker.Conns()
+		require.Len(t, conns, 2)
+		assert.Equal(t, []string{"after"}, payloads(conns[1]))
 	})
 }
 
-// TestSendRestartsIdleTimeout verifies that each send restarts the idle period.
-func TestSendRestartsIdleTimeout(t *testing.T) {
+// TestSendLongerThanIdleTimeout verifies that a connection does not count as idle while
+// a send uses it. The broker answers the pings of the client. It acknowledges the
+// message only after two minutes.
+func TestSendLongerThanIdleTimeout(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
+		start := time.Now()
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+			switch received := received.(type) {
+			case *packet.Publish:
+				if string(received.Payload) == "slow" {
+					return
+				}
+			case *packet.PingReq:
+				if time.Since(start) > 2*idleTimeout {
+					publishes := conn.Received[*packet.Publish]()
+
+					conn.Send(&packet.PubAck{PacketID: publishes[len(publishes)-1].PacketID}, &packet.PingResp{})
+
+					return
+				}
+			default:
+			}
+
+			conn.Accept(received)
+		}
+		service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
 
 		require.NoError(t, service.Send("first", nil))
 
-		time.Sleep(idleTimeout - time.Second)
-		require.NoError(t, service.Send("second", nil))
+		ctx, cancel := context.WithTimeout(t.Context(), 3*idleTimeout)
+		defer cancel()
 
-		time.Sleep(idleTimeout - time.Second)
-		synctest.Wait()
-
-		connections := connector.created()
-		require.Len(t, connections, 1)
-		assert.False(t, connections[0].ended())
+		require.NoError(t, service.SendContext(ctx, "slow", nil))
+		assert.Len(t, broker.Conns(), 1)
 	})
 }
 
-// TestEndedConnectionIsReplaced verifies that a send replaces a connection the
-// service created once that connection has ended.
-func TestEndedConnectionIsReplaced(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
-
-		require.NoError(t, service.Send("first", nil))
-		connector.created()[0].end()
-
-		require.NoError(t, service.Send("second", nil))
-
-		connections := connector.created()
-		require.Len(t, connections, 2)
-		assert.Equal(t, int32(1), connections[1].publishes.Load())
-	})
-}
-
-// TestInjectedConnectionIsNotClosedWhenIdle verifies that a connection manager set
-// by the caller stays open past the idle timeout.
-func TestInjectedConnectionIsNotClosedWhenIdle(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
-
-		injected := newFakeConnection(context.Background())
-		service.SetConnectionManager(injected)
-
-		require.NoError(t, service.Send("message", nil))
-
-		time.Sleep(idleTimeout + time.Second)
-		synctest.Wait()
-
-		assert.Zero(t, injected.disconnects.Load())
-		assert.Empty(t, connector.created())
-	})
-}
-
-// TestEndedSendOpensNoConnection verifies that a send whose context has
-// already ended opens no connection. A caller that closes the service once it
-// stops waiting for the send, as the router's Route does, would otherwise miss
-// a connection the late send opens.
+// TestEndedSendOpensNoConnection verifies that a send whose context has already ended
+// opens no connection. A caller that closes the service once it stops waiting for the
+// send, as the router's Route does, would otherwise miss a connection that the late send
+// opens.
 func TestEndedSendOpensNoConnection(t *testing.T) {
 	t.Parallel()
 
-	connector := &fakeConnector{}
-	service := newLifecycleService(t, connector)
+	broker := mqtttest.NewBroker(t)
+	service := newService(t, brokerURL, broker.Dial, t.Output())
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := service.SendContext(ctx, "message", nil)
-
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, connector.created())
+	require.ErrorIs(t, service.SendContext(ctx, "message", nil), context.Canceled)
+	assert.Empty(t, broker.Conns())
 }
 
-// TestCloseDisconnectsAndAllowsReconnect verifies that Close disconnects the
-// connection, is safe to repeat, and that a later send reconnects.
-func TestCloseDisconnectsAndAllowsReconnect(t *testing.T) {
+// TestFailedConnectionIsGivenUp verifies that a send opens a connection with its own
+// settings after an earlier send could not open one with other settings.
+func TestFailedConnectionIsGivenUp(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+			if connect, ok := received.(*packet.Connect); ok && connect.ClientID == "unknown" {
+				conn.Send(&packet.ConnAck{ReasonCode: packet.NotAuthorized})
+
+				return
+			}
+
+			conn.Accept(received)
+		}
+		service := newService(t, brokerURL, broker.Dial, t.Output())
+
+		require.ErrorContains(t, service.Send("first", &types.Params{"clientid": "unknown"}), "Not authorized")
+		require.NoError(t, service.Send("second", nil))
+		synctest.Wait()
+
+		conns := broker.Conns()
+		require.Len(t, conns, 2)
+		assert.Equal(t, []string{"second"}, payloads(conns[1]))
+	})
+}
+
+// TestClose verifies that Close disconnects without a warning, that it can be called
+// again, and that a later send opens a new connection.
+func TestClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var logs syncBuffer
+
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL, broker.Dial, &logs)
 
 		require.NoError(t, service.Send("first", nil))
 		require.NoError(t, service.Close())
 		require.NoError(t, service.Close())
+		synctest.Wait()
 
-		first := connector.created()[0]
-		assert.Equal(t, int32(1), first.disconnects.Load())
-		assert.True(t, first.ended())
+		assert.Equal(t, []string{"WARN sending without TLS"}, warnings(logs.String()))
+
+		conns := broker.Conns()
+		require.Len(t, conns, 1)
+		assert.Len(t, conns[0].Received[*packet.Disconnect](), 1)
 
 		require.NoError(t, service.Send("second", nil))
-		assert.Len(t, connector.created(), 2)
+		assert.Len(t, broker.Conns(), 2)
 	})
 }
 
-// TestCloseWaitsForInFlightSend verifies that Close lets a send already using the
-// connection finish before disconnecting it, and that a send started meanwhile
-// opens a new connection.
-func TestCloseWaitsForInFlightSend(t *testing.T) {
+// TestCloseWaitsForSend verifies that Close lets a send that uses the connection finish
+// before it disconnects. A send that starts meanwhile gets a new connection after that.
+//
+// The two connections must not be open at once. That includes the login that ends a session
+// with MQTT 3.1.1.
+func TestCloseWaitsForSend(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the versions of MQTT with the number of logins.
+	tests := []struct {
+		name    string
+		version packet.Version
+		logins  int
+	}{
+		{name: "MQTT 5", version: packet.V5, logins: 2},
+		{name: "MQTT 3.1.1", version: packet.V311, logins: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				held := make(chan struct{})
+				broker := mqtttest.NewBroker(t)
+				broker.Version = tt.version
+				broker.Answer = oneAtATime(t, broker, hold(held))
+				service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
+
+				first, closed, second := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+
+				go func() { first <- service.Send("held", nil) }()
+
+				time.Sleep(time.Second)
+
+				go func() { closed <- service.Close() }()
+
+				synctest.Wait()
+
+				go func() { second <- service.Send("during close", nil) }()
+
+				time.Sleep(time.Second)
+
+				assert.Len(t, broker.Conns(), 1, "the send must wait for the close")
+				assert.Empty(t, broker.Conns()[0].Received[*packet.Disconnect](), "Close must wait for the send")
+
+				close(held)
+				require.NoError(t, <-first)
+				require.NoError(t, <-closed)
+				require.NoError(t, <-second)
+
+				conns := broker.Conns()
+				require.Len(t, conns, tt.logins)
+				assert.Len(t, conns[0].Received[*packet.Disconnect](), 1)
+				assert.Equal(t, []string{"during close"}, payloads(conns[tt.logins-1]))
+			})
+		})
+	}
+}
+
+// TestSendDuringIdleClose verifies that a send that starts while an idle connection is
+// being closed waits for that too. A broker with MQTT 3.1.1 takes another login to end the
+// session.
+func TestSendDuringIdleClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{gateFirst: make(chan struct{})}
-		service := newLifecycleService(t, connector)
+		broker := mqtttest.NewBroker(t)
+		broker.Version = packet.V311
+		broker.Answer = oneAtATime(t, broker, (*mqtttest.Conn).Accept)
+		service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
 
-		sendErr := make(chan error, 1)
+		require.NoError(t, service.Send("before", nil))
 
-		go func() { sendErr <- service.Send("in flight", nil) }()
-
+		time.Sleep(idleTimeout)
 		synctest.Wait()
-
-		closeErr := make(chan error, 1)
-
-		go func() { closeErr <- service.Close() }()
-
-		synctest.Wait()
-
-		first := connector.created()[0]
-		assert.Zero(t, first.disconnects.Load(), "Close must wait for the in-flight send")
 
 		require.NoError(t, service.Send("during close", nil))
 
-		connections := connector.created()
-		require.Len(t, connections, 2)
-		assert.Equal(t, int32(1), connections[1].publishes.Load())
-
-		close(connector.gateFirst)
-		require.NoError(t, <-sendErr)
-		require.NoError(t, <-closeErr)
-
-		assert.Equal(t, int32(1), first.publishes.Load())
-		assert.Equal(t, int32(1), first.disconnects.Load())
+		conns := broker.Conns()
+		require.Len(t, conns, 3)
+		assert.Equal(t, []string{"during close"}, payloads(conns[2]))
 	})
 }
 
-// TestSendParamsDoNotChangeConfig verifies that params apply to one send without
-// changing the service configuration used by later sends.
-func TestSendParamsDoNotChangeConfig(t *testing.T) {
+// TestSendEndsDuringClose verifies that a send that waits for a close ends with its
+// context, and that it opens no connection. The next send still waits for the close.
+func TestSendEndsDuringClose(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
+		held := make(chan struct{})
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = hold(held)
+		service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
 
-		require.NoError(t, service.Send("retained", &types.Params{"retained": "yes"}))
+		first, closed, next := make(chan error, 1), make(chan error, 1), make(chan error, 1)
 
-		connection := connector.created()[0]
-		assert.True(t, connection.lastRetain.Load())
-		assert.False(t, service.Config.Retained)
+		go func() { first <- service.Send("held", nil) }()
 
-		require.NoError(t, service.Send("plain", nil))
-		assert.False(t, connection.lastRetain.Load())
+		synctest.Wait()
+
+		go func() { closed <- service.Close() }()
+
+		synctest.Wait()
+
+		cause := errors.New("caller has left")
+
+		ctx, cancel := context.WithTimeoutCause(t.Context(), time.Second, cause)
+		defer cancel()
+
+		require.ErrorIs(t, service.SendContext(ctx, "during close", nil), cause)
+
+		go func() { next <- service.Send("next", nil) }()
+
+		synctest.Wait()
+		assert.Len(t, broker.Conns(), 1)
+
+		close(held)
+		require.NoError(t, <-first)
+		require.NoError(t, <-closed)
+		require.NoError(t, <-next)
+
+		conns := broker.Conns()
+		require.Len(t, conns, 2)
+		assert.Equal(t, []string{"next"}, payloads(conns[1]))
 	})
 }
 
-// TestSendChecksConfig verifies that a send checks a config built in code as
-// reading a URL does.
-//
-// An invalid config fails before a connection is opened, a host that holds a
-// port included. It also fails before a publish on a connection an earlier
-// send opened. A config without a host or port connects to the defaults a URL
-// without them uses.
-func TestSendChecksConfig(t *testing.T) {
-	t.Parallel()
-
-	t.Run("before the first connection", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-			*service.Config = Config{}
-
-			require.ErrorIs(t, service.Send("message", nil), ErrTopicRequired)
-			assert.Empty(t, connector.created())
-		})
-	})
-
-	t.Run("host with a port", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-			service.Config.Host = "broker.example.com:1883"
-
-			require.ErrorIs(t, service.Send("message", nil), serviceurl.ErrInvalidHost)
-			assert.Empty(t, connector.created())
-		})
-	})
-
-	t.Run("on an open connection", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-
-			require.NoError(t, service.Send("first", nil))
-
-			service.Config.Topic = "sensors/+"
-
-			require.ErrorIs(t, service.Send("second", nil), ErrInvalidTopic)
-			require.Len(t, connector.created(), 1)
-			assert.Equal(t, int32(1), connector.created()[0].publishes.Load())
-		})
-	})
-
-	t.Run("no host or port", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-			service.Config.Host, service.Config.Port = "", 0
-
-			require.NoError(t, service.Send("message", nil))
-
-			connector.mu.Lock()
-			defer connector.mu.Unlock()
-
-			assert.Equal(t, []string{"localhost:1883"}, connector.servers)
-		})
-	})
-}
-
-// TestSendContextCancel verifies that canceling the caller's context ends a
-// publish the broker does not answer.
-func TestSendContextCancel(t *testing.T) {
+// TestCloseTimeout verifies that Close gives up after 5 seconds on a broker that has
+// stopped reading.
+func TestCloseTimeout(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{gateFirst: make(chan struct{})}
-		service := newLifecycleService(t, connector)
+		held := make(chan struct{})
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = hold(held)
+		service := newService(t, brokerURL, broker.Dial, t.Output())
 
-		ctx, cancel := context.WithCancel(t.Context())
-		time.AfterFunc(time.Second, cancel)
+		t.Cleanup(func() { close(held) })
+
+		require.NoError(t, service.Send("held", nil))
 
 		start := time.Now()
-		err := service.SendContext(ctx, "held", nil)
-
-		require.ErrorIs(t, err, context.Canceled)
-		assert.Equal(t, time.Second, time.Since(start))
-	})
-}
-
-// TestSendBudget verifies that a send without a deadline gives up on a publish
-// the broker does not answer after MQTT's send budget.
-func TestSendBudget(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{gateFirst: make(chan struct{})}
-		service := newLifecycleService(t, connector)
-
-		start := time.Now()
-		err := service.Send("held", nil)
+		err := service.Close()
 
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.Equal(t, service.ServiceTimeout(nil), time.Since(start))
+		require.ErrorContains(t, err, "disconnecting from MQTT broker: ")
+		assert.Equal(t, 5*time.Second, time.Since(start))
 	})
 }
 
-// TestSendWarnings verifies that each warning about a connection's settings
-// is logged once per service instance, even when an idle teardown makes a
-// later send open the connection again.
-func TestSendWarnings(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		setup  func(service *Service)
-		params *types.Params
-		name   string
-		rawURL string
-		want   []string
-	}{
-		{
-			name:   "plain mqtt",
-			rawURL: "mqtt://broker.example.invalid/t",
-			want:   []string{"WARN sending without TLS"},
-		},
-		{
-			name:   "TLS disabled",
-			rawURL: "mqtts://broker.example.invalid/t?disabletls=yes",
-			want:   []string{"WARN sending without TLS"},
-		},
-		{name: "TLS", rawURL: "mqtts://broker.example.invalid/t"},
-		{
-			name:   "verification skipped",
-			rawURL: "mqtts://broker.example.invalid/t?skiptlsverify=yes",
-			want:   []string{"WARN skipping TLS certificate verification"},
-		},
-		{
-			name:   "deprecated verification key in params",
-			rawURL: "mqtts://broker.example.invalid/t",
-			params: &types.Params{"disabletlsverification": "yes"},
-			want: []string{
-				`WARN config key is deprecated key=disabletlsverification replacement=skiptlsverify`,
-				"WARN skipping TLS certificate verification",
-			},
-		},
-		{
-			name:   "deprecated verification field",
-			rawURL: "mqtts://broker.example.invalid/t",
-			setup:  func(service *Service) { service.Config.DisableTLSVerification = true },
-			want: []string{
-				"WARN config field is deprecated field=DisableTLSVerification replacement=SkipTLSVerify",
-				"WARN skipping TLS certificate verification",
-			},
-		},
-		{
-			name:   "mqtt scheme on the TLS port",
-			rawURL: "mqtt://broker.example.invalid:8883/t",
-			want: []string{
-				"WARN no TLS on the MQTT TLS port port=8883",
-				"WARN sending without TLS",
-			},
-		},
-		{
-			name:   "mqtts scheme on the plain port",
-			rawURL: "mqtts://broker.example.invalid:1883/t",
-			want:   []string{"WARN TLS on the plain MQTT port port=1883"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				var logs bytes.Buffer
-
-				serviceURL, err := url.Parse(tt.rawURL)
-				require.NoError(t, err)
-
-				service := &Service{}
-				require.NoError(t, service.Initialize(serviceURL, log.New(&logs, "", 0)))
-
-				connector := &fakeConnector{}
-				service.connect = connector.connect
-
-				t.Cleanup(func() { _ = service.Close() })
-
-				if tt.setup != nil {
-					tt.setup(service)
-				}
-
-				require.NoError(t, service.Send("first", tt.params))
-				require.NoError(t, service.Send("second", tt.params))
-
-				time.Sleep(idleTimeout + time.Second)
-
-				require.NoError(t, service.Send("after reconnect", tt.params))
-				require.Len(t, connector.created(), 2)
-				assert.Equal(t, tt.want, warningLines(logs.String()))
-			})
-		})
-	}
-}
-
-// TestConnectionWarningsContext verifies that the warnings a send logs while it
-// opens a connection carry the send's context, though the connection outlives
-// the send.
-func TestConnectionWarningsContext(t *testing.T) {
-	t.Parallel()
-
-	// tests lists URLs whose connection logs one warning.
-	tests := map[string]string{
-		"plaintext": "mqtt://broker.example.invalid/t",
-		"insecure":  "mqtts://broker.example.invalid/t?skiptlsverify=yes",
-	}
-
-	for name, rawURL := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				serviceURL, err := url.Parse(rawURL)
-				require.NoError(t, err)
-
-				recorder := &warningContexts{}
-
-				service := &Service{}
-				require.NoError(t, service.Initialize(serviceURL, types.NewSlogLogger(slog.New(recorder))))
-
-				connector := &fakeConnector{}
-				service.connect = connector.connect
-
-				t.Cleanup(func() { _ = service.Close() })
-
-				ctx := context.WithValue(t.Context(), sendKey{}, "send")
-				require.NoError(t, service.SendContext(ctx, "message", nil))
-
-				assert.Equal(t, []any{"send"}, recorder.values)
-			})
-		})
-	}
-}
-
-// TestConnectErrorWarning verifies that a failed connection attempt, such as a
-// broker rejecting the credentials, is logged at Warn with its error. A send
-// that cannot connect reports only its context's error, so the warning is the
-// only report of why.
-func TestConnectErrorWarning(t *testing.T) {
+// TestCloseHidesCredential verifies that the error of Close leaves out the password that
+// the broker repeats. The disconnect does not reach the broker. The client then logs in
+// again to end the session, which the broker refuses.
+func TestCloseHidesCredential(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var (
-			logs bytes.Buffer
-			cfg  *autopaho.ClientConfig
-		)
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+			if received.Type() == packet.TypeConnect && broker.Conns()[0] != conn {
+				conn.Send(&packet.ConnAck{
+					ReasonCode: packet.NotAuthorized, Properties: &packet.Properties{ReasonString: "hunter2 has expired"},
+				})
 
-		serviceURL, err := url.Parse(lifecycleURL)
-		require.NoError(t, err)
+				return
+			}
 
-		service := &Service{}
-		require.NoError(t, service.Initialize(serviceURL, log.New(&logs, "", 0)))
-
-		service.connect = func(ctx context.Context, config *autopaho.ClientConfig) (ConnectionManager, error) {
-			cfg = config
-			config.OnConnectionUp(nil, &paho.Connack{Properties: &paho.ConnackProperties{}})
-
-			return newFakeConnection(ctx), nil
+			conn.Accept(received)
 		}
 
-		t.Cleanup(func() { _ = service.Close() })
+		var broken atomic.Bool
+
+		service := newService(t, "mqtt://user:hunter2@broker.example.invalid/t?qos=1", func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := broker.Dial(ctx, network, address)
+
+			return &breakableConn{Conn: conn, broken: &broken}, err
+		}, t.Output())
 
 		require.NoError(t, service.Send("message", nil))
-		require.NotNil(t, cfg)
+		broken.Store(true)
 
-		cfg.OnConnectError(errors.New("bad user name or password"))
-
-		assert.Contains(t, logs.String(), `WARN connection attempt failed error="bad user name or password"`+"\n")
+		err := service.Close()
+		require.ErrorContains(t, err, `Not authorized (0x87): "[redacted] has expired"`)
+		assert.NotContains(t, err.Error(), "hunter2")
 	})
 }
 
-// TestInitializeWarnings verifies that Initialize warns about a deprecated
-// key in the URL, and that initializing the service again lets each warning
-// appear again.
-func TestInitializeWarnings(t *testing.T) {
+// TestFailedCloseIsLogged verifies that a close that no caller waits for logs its
+// failure. That is the close of an idle connection, and the close for a new
+// configuration. With MQTT 3.1.1 the end of a session takes another connection, which
+// the broker of the test does not accept.
+func TestFailedCloseIsLogged(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		var logs bytes.Buffer
-
-		serviceURL, err := url.Parse("mqtt://broker.example.invalid/t?disabletlsverification=no")
-		require.NoError(t, err)
-
-		service := &Service{}
-		connector := &fakeConnector{}
-
-		t.Cleanup(func() { _ = service.Close() })
-
-		for range 2 {
-			require.NoError(t, service.Initialize(serviceURL, log.New(&logs, "", 0)))
-			service.connect = connector.connect
-
-			require.NoError(t, service.Send("hello", nil))
-		}
-
-		warnings := []string{
-			`WARN config key is deprecated key=disabletlsverification replacement=skiptlsverify`,
-			"WARN sending without TLS",
-		}
-		assert.Equal(t, slices.Concat(warnings, warnings), warningLines(logs.String()))
-	})
-}
-
-// TestSendTLSSettings verifies the TLS settings of the connection a send
-// opens.
-//
-// They require TLS 1.2 and skip verification only when the URL, the params, or
-// the deprecated field ask for it. A connection without TLS has none.
-//
-// The broker URL's scheme must match, since autopaho dials TLS for any mqtts
-// URL. A config built in code uses TLS unless it disables it.
-func TestSendTLSSettings(t *testing.T) {
-	t.Parallel()
-
+	// tests lists what closes the connection with the start of the warning.
 	tests := []struct {
-		setup    func(service *Service)
-		params   *types.Params
-		name     string
-		rawURL   string
-		wantTLS  bool
-		wantSkip bool
+		end  func(t *testing.T, service *mqtt.Service)
+		name string
+		want string
 	}{
-		{name: "plain", rawURL: "mqtt://broker.example.invalid/t"},
-		{name: "TLS disabled", rawURL: "mqtts://broker.example.invalid/t?disabletls=yes"},
-		{name: "TLS disabled in params", rawURL: "mqtts://broker.example.invalid/t", params: &types.Params{"disabletls": "yes"}},
-		{name: "TLS enabled on mqtt", rawURL: "mqtt://broker.example.invalid/t?disabletls=no", wantTLS: true},
-		{name: "verified", rawURL: "mqtts://broker.example.invalid/t", wantTLS: true},
 		{
-			name:    "built in code",
-			rawURL:  "mqtt://broker.example.invalid/t",
-			setup:   func(service *Service) { service.Config = &Config{Host: "broker.example.invalid", Topic: "t"} },
-			wantTLS: true,
-		},
-		{
-			name:   "built in code without TLS",
-			rawURL: "mqtts://broker.example.invalid/t",
-			setup: func(service *Service) {
-				service.Config = &Config{Host: "broker.example.invalid", Topic: "t", DisableTLS: true}
+			name: "idle",
+			end: func(*testing.T, *mqtt.Service) {
+				// The disconnect gives up after 5 seconds.
+				time.Sleep(idleTimeout + 6*time.Second)
 			},
-		},
-		{name: "skipped in the URL", rawURL: "mqtts://broker.example.invalid/t?skiptlsverify=yes", wantTLS: true, wantSkip: true},
-		{
-			name:     "skipped in params",
-			rawURL:   "mqtts://broker.example.invalid/t",
-			params:   &types.Params{"skiptlsverify": "yes"},
-			wantTLS:  true,
-			wantSkip: true,
+			want: `WARN disconnecting the idle connection failed error="`,
 		},
 		{
-			name:     "skipped through the deprecated field",
-			rawURL:   "mqtts://broker.example.invalid/t",
-			setup:    func(service *Service) { service.Config.DisableTLSVerification = true },
-			wantTLS:  true,
-			wantSkip: true,
+			name: "new configuration",
+			end: func(t *testing.T, service *mqtt.Service) {
+				t.Helper()
+
+				serviceURL, err := url.Parse(brokerURL)
+				require.NoError(t, err)
+				require.NoError(t, service.Initialize(serviceURL, nil))
+			},
+			want: `WARN disconnecting the connection failed error="`,
 		},
 	}
 
@@ -678,456 +427,470 @@ func TestSendTLSSettings(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				serviceURL, err := url.Parse(tt.rawURL)
-				require.NoError(t, err)
+				var (
+					logs syncBuffer
+					down atomic.Bool
+				)
 
-				service := &Service{}
-				require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "", 0)))
+				broker := mqtttest.NewBroker(t)
+				broker.Version = packet.V311
+				service := newService(t, brokerURL+"?qos=1", func(ctx context.Context, network, address string) (net.Conn, error) {
+					if down.Load() {
+						return nil, errors.New("broker is down")
+					}
 
-				connector := &fakeConnector{}
-				service.connect = connector.connect
+					return broker.Dial(ctx, network, address)
+				}, &logs)
 
-				t.Cleanup(func() { _ = service.Close() })
+				require.NoError(t, service.Send("message", nil))
+				down.Store(true)
+				tt.end(t, service)
 
-				if tt.setup != nil {
-					tt.setup(service)
-				}
-
-				require.NoError(t, service.Send("hello", tt.params))
-				require.Len(t, connector.tlsConfigs, 1)
-
-				wantScheme := Scheme
-				if tt.wantTLS {
-					wantScheme = SchemeTLS
-				}
-
-				assert.Equal(t, []string{wantScheme}, connector.schemes)
-
-				tlsConfig := connector.tlsConfigs[0]
-				if !tt.wantTLS {
-					assert.Nil(t, tlsConfig)
-
-					return
-				}
-
-				require.NotNil(t, tlsConfig)
-				assert.Equal(t, uint16(tls.VersionTLS12), tlsConfig.MinVersion)
-				assert.Equal(t, tt.wantSkip, tlsConfig.InsecureSkipVerify)
+				assert.Contains(t, logs.String(), tt.want)
 			})
 		})
 	}
 }
 
-// TestPublishPacketSizeLimit verifies that a publish larger than the Maximum
-// Packet Size the broker announced fails before it is sent. The test topic
-// makes a QoS 0 packet 15 bytes larger than its payload, and a QoS 1 packet
-// carries 2 more bytes for its packet ID. A send waits for the broker's
-// CONNACK, which can arrive after the connection is up, and a broker that
-// announces no limit takes any message.
-func TestPublishPacketSizeLimit(t *testing.T) {
-	t.Parallel()
-
-	// tests lists payload sizes with the broker's limit and whether the
-	// publish fails.
-	tests := []struct {
-		params        *types.Params
-		name          string
-		payload       int
-		connackDelay  time.Duration
-		maxPacketSize uint32
-		wantErr       bool
-	}{
-		{name: "at the limit", maxPacketSize: 100, payload: 85},
-		{name: "over the limit", maxPacketSize: 100, payload: 86, wantErr: true},
-		{name: "packet ID over the limit", maxPacketSize: 100, payload: 84, params: &types.Params{"qos": "1"}, wantErr: true},
-		{name: "late CONNACK", maxPacketSize: 100, payload: 86, connackDelay: time.Second, wantErr: true},
-		{name: "no limit", payload: 1 << 20},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				connector := &fakeConnector{maxPacketSize: tt.maxPacketSize, connackDelay: tt.connackDelay}
-				service := newLifecycleService(t, connector)
-
-				err := service.Send(strings.Repeat("a", tt.payload), tt.params)
-
-				require.Len(t, connector.created(), 1)
-
-				if tt.wantErr {
-					require.ErrorIs(t, err, ErrMessageTooLarge)
-					require.ErrorContains(t, err, "the packet would be 101 bytes")
-					assert.Zero(t, connector.created()[0].publishes.Load())
-
-					return
-				}
-
-				require.NoError(t, err)
-				assert.Equal(t, int32(1), connector.created()[0].publishes.Load())
-			})
-		})
-	}
-}
-
-// TestConnectionSession verifies that each connection the service opens keeps
-// its own session state, which drops the pending packets that a broker
-// resuming the session would refuse.
-func TestConnectionSession(t *testing.T) {
+// TestInitializeClosesConnection verifies that a new configuration gets a new connection
+// and a new client ID, and that the old connection ends in good order.
+func TestInitializeClosesConnection(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		connector := &fakeConnector{}
-		service := newLifecycleService(t, connector)
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL, broker.Dial, t.Output())
+
+		require.NoError(t, service.Send("first", nil))
+
+		serviceURL, err := url.Parse(brokerURL)
+		require.NoError(t, err)
+		require.NoError(t, service.Initialize(serviceURL, nil))
+		require.NoError(t, service.Send("second", nil))
+
+		conns := broker.Conns()
+		require.Len(t, conns, 2)
+		assert.Len(t, conns[0].Received[*packet.Disconnect](), 1)
+		assert.Regexp(t, generatedClientID, conns[1].Received[*packet.Connect]()[0].ClientID)
+		assert.NotEqual(t, conns[0].Received[*packet.Connect]()[0].ClientID, conns[1].Received[*packet.Connect]()[0].ClientID)
+	})
+}
+
+// TestClientIDIsKept verifies that a service without a configured client ID uses the
+// same one for each connection, and that another service has its own. Two services on
+// one broker would otherwise end each other's connections.
+func TestClientIDIsKept(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL, broker.Dial, t.Output())
 
 		require.NoError(t, service.Send("first", nil))
 		require.NoError(t, service.Close())
 		require.NoError(t, service.Send("second", nil))
+		require.NoError(t, newService(t, brokerURL, broker.Dial, t.Output()).Send("third", nil))
 
-		sessions := connector.sessions()
-		require.Len(t, sessions, 2)
-		assert.IsType(t, &limitedSession{}, sessions[0])
-		assert.IsType(t, &limitedSession{}, sessions[1])
-		assert.NotSame(t, sessions[0], sessions[1])
+		conns := broker.Conns()
+		require.Len(t, conns, 3)
+		assert.Regexp(t, generatedClientID, conns[0].Received[*packet.Connect]()[0].ClientID)
+		assert.Equal(t, conns[0].Received[*packet.Connect]()[0].ClientID, conns[1].Received[*packet.Connect]()[0].ClientID)
+		assert.NotEqual(t, conns[0].Received[*packet.Connect]()[0].ClientID, conns[2].Received[*packet.Connect]()[0].ClientID)
 	})
 }
 
-// TestConnectionClientID verifies the client ID each connection sends. A
-// config without one sends shoutrrr followed by 12 random base32 characters,
-// 20 characters that every MQTT 5 broker must accept. A service keeps its ID
-// for every connection it opens and gets a new one when it is initialized
-// again, so two services on one broker never take over each other's session.
-func TestConnectionClientID(t *testing.T) {
+// TestSession verifies which session the broker is asked for, and what a close leaves
+// behind.
+//
+// A session is of use to a message at QoS 1 or 2, and to a client that keeps it. Any
+// other one ends with its connection. MQTT 3.1.1 can end a session only with a login
+// that asks for a clean one. A session that is not kept takes another connection there.
+func TestSession(t *testing.T) {
 	t.Parallel()
 
-	generated := regexp.MustCompile(`^shoutrrr[A-Z2-7]{12}$`)
-
-	t.Run("kept across connections", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-
-			require.NoError(t, service.Send("first", nil))
-
-			time.Sleep(idleTimeout + time.Second)
-
-			require.NoError(t, service.Send("after reconnect", nil))
-
-			ids := connector.sentClientIDs()
-			require.Len(t, ids, 2)
-			assert.Regexp(t, generated, ids[0])
-			assert.Equal(t, ids[0], ids[1])
-		})
-	})
-
-	t.Run("new after Initialize", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-
-			require.NoError(t, service.Send("first", nil))
-
-			serviceURL, err := url.Parse(lifecycleURL)
-			require.NoError(t, err)
-			require.NoError(t, service.Initialize(serviceURL, nil))
-			require.NoError(t, service.Send("second", nil))
-
-			ids := connector.sentClientIDs()
-			require.Len(t, ids, 2)
-			assert.Regexp(t, generated, ids[1])
-			assert.NotEqual(t, ids[0], ids[1])
-		})
-	})
-
-	t.Run("one per service", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-
-			require.NoError(t, newLifecycleService(t, connector).Send("first", nil))
-			require.NoError(t, newLifecycleService(t, connector).Send("second", nil))
-
-			ids := connector.sentClientIDs()
-			require.Len(t, ids, 2)
-			assert.NotEqual(t, ids[0], ids[1])
-		})
-	})
-
-	t.Run("from params", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			connector := &fakeConnector{}
-			service := newLifecycleService(t, connector)
-
-			require.NoError(t, service.Send("first", &types.Params{"clientid": "fromparams"}))
-
-			assert.Equal(t, []string{"fromparams"}, connector.sentClientIDs())
-		})
-	})
-}
-
-// warningLines returns the logged lines that are warnings.
-//
-// Parameters:
-//   - logs: the log output.
-//
-// Returns:
-//   - []string: the warning lines in order.
-func warningLines(logs string) []string {
-	var lines []string
-
-	for line := range strings.Lines(logs) {
-		if strings.HasPrefix(line, "WARN ") {
-			lines = append(lines, strings.TrimSuffix(line, "\n"))
-		}
+	// login is what a client asks for when it connects.
+	type login struct {
+		version packet.Version
+		expiry  uint32
+		clean   bool
 	}
 
-	return lines
+	// tests lists service URLs with the logins and the Session Expiry Interval of the
+	// last DISCONNECT, which is nil when it has none. A broker with MQTT 3.1.1 does not
+	// count the login with MQTT 5 that it refuses first.
+	tests := []struct {
+		disconnectExpiry *uint32
+		name             string
+		query            string
+		logins           []login
+		version          packet.Version
+	}{
+		{name: "QoS 0", logins: []login{{version: packet.V5, clean: true}}, disconnectExpiry: new(uint32(0))},
+		{name: "QoS 1", query: "?qos=1", logins: []login{{version: packet.V5, expiry: 60}}, disconnectExpiry: new(uint32(0))},
+		{name: "kept", query: "?clientid=app&cleansession=no", logins: []login{{version: packet.V5, expiry: 60}}},
+		{
+			name:  "kept without a client ID",
+			query: "?cleansession=no", logins: []login{{version: packet.V5, expiry: 60}}, disconnectExpiry: new(uint32(0)),
+		},
+		{
+			name: "QoS 0 on 3.1.1", version: packet.V311,
+			logins: []login{{version: packet.V311, clean: true}},
+		},
+		{
+			name: "QoS 1 on 3.1.1", query: "?qos=1", version: packet.V311,
+			logins: []login{{version: packet.V311}, {version: packet.V311, clean: true}},
+		},
+		{
+			name: "kept on 3.1.1", query: "?clientid=app&cleansession=no", version: packet.V311,
+			logins: []login{{version: packet.V311}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				broker.Version = tt.version
+				service := newService(t, brokerURL+tt.query, broker.Dial, t.Output())
+
+				require.NoError(t, service.Send("message", nil))
+				require.NoError(t, service.Close())
+				synctest.Wait()
+
+				conns := broker.Conns()
+				logins := make([]login, 0, len(conns))
+
+				for _, conn := range conns {
+					connect := conn.Received[*packet.Connect]()[0]
+
+					var expiry uint32
+					if connect.Properties != nil && connect.Properties.SessionExpiryInterval != nil {
+						expiry = *connect.Properties.SessionExpiryInterval
+					}
+
+					logins = append(logins, login{version: connect.Version, expiry: expiry, clean: connect.CleanStart})
+				}
+
+				assert.Equal(t, tt.logins, logins)
+
+				disconnects := conns[len(conns)-1].Received[*packet.Disconnect]()
+				require.Len(t, disconnects, 1)
+
+				var expiry *uint32
+				if properties := disconnects[0].Properties; properties != nil {
+					expiry = properties.SessionExpiryInterval
+				}
+
+				assert.Equal(t, tt.disconnectExpiry, expiry)
+			})
+		})
+	}
 }
 
-// Enabled reports whether level is Warn or above.
+// TestLostConnection verifies that a send at QoS 1 or 2 survives the loss of its
+// connection. The client connects again and sends the message again, marked as a
+// duplicate. The mark lets the broker recognize it.
+func TestLostConnection(t *testing.T) {
+	t.Parallel()
+
+	for _, qos := range []string{"1", "2"} {
+		t.Run("QoS "+qos, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				broker.Answer = dropFirst(packet.ConnAck{SessionPresent: true})
+				service := newService(t, brokerURL+"?qos="+qos, broker.Dial, t.Output())
+
+				require.NoError(t, service.Send("message", nil))
+
+				conns := broker.Conns()
+				require.Len(t, conns, 2)
+				require.Equal(t, []string{"message"}, payloads(conns[1]))
+				assert.False(t, conns[0].Received[*packet.Publish]()[0].Duplicate)
+				assert.True(t, conns[1].Received[*packet.Publish]()[0].Duplicate)
+			})
+		})
+	}
+}
+
+// TestLostConnectionAfterQoS0 verifies that a send at QoS 1 or 2 survives the loss of its
+// connection when a send at QoS 0 has opened one before. That one has no session, so the
+// later send closes it and opens another. A further send at QoS 0 then uses the new one.
+func TestLostConnectionAfterQoS0(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the QoS of the later send for each version of MQTT.
+	tests := []struct {
+		name    string
+		version packet.Version
+		qos     packet.QoS
+	}{
+		{name: "QoS 1 with MQTT 5", version: packet.V5, qos: packet.AtLeastOnce},
+		{name: "QoS 2 with MQTT 5", version: packet.V5, qos: packet.ExactlyOnce},
+		{name: "QoS 1 with MQTT 3.1.1", version: packet.V311, qos: packet.AtLeastOnce},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				broker.Version = tt.version
+				broker.Answer = oneAtATime(t, broker, dropFirst(packet.ConnAck{SessionPresent: true}))
+				service := newService(t, brokerURL, broker.Dial, t.Output())
+
+				require.NoError(t, service.Send("first", nil))
+				require.NoError(t, service.Send("second", &types.Params{"qos": strconv.Itoa(int(tt.qos))}))
+				require.NoError(t, service.Send("third", nil))
+				synctest.Wait()
+
+				conns := broker.Conns()
+				require.Len(t, conns, 3)
+				assert.Equal(t, []string{"first"}, payloads(conns[0]))
+				assert.Len(t, conns[0].Received[*packet.Disconnect](), 1)
+				assert.Equal(t, []string{"second"}, payloads(conns[1]))
+				require.Equal(t, []string{"second", "third"}, payloads(conns[2]))
+
+				again := conns[2].Received[*packet.Publish]()[0]
+				assert.Equal(t, tt.qos, again.QoS)
+				assert.True(t, again.Duplicate)
+			})
+		})
+	}
+}
+
+// TestLostConnectionLowersLimit verifies that a send fails when the connection is lost
+// and the broker then accepts only smaller messages. The broker would end each
+// connection on which the message arrives again.
+func TestLostConnectionLowersLimit(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = dropFirst(packet.ConnAck{
+			Properties: &packet.Properties{MaximumPacketSize: 20}, SessionPresent: true,
+		})
+		service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
+
+		require.ErrorIs(t, service.Send("message", nil), mqtt.ErrMessageTooLarge)
+		assert.Empty(t, broker.Conns()[1].Received[*packet.Publish]())
+	})
+}
+
+// TestTakenOverConnectionIsReplaced verifies that the client stops when another one
+// takes over its client ID, and that the next send opens a new connection. Two clients
+// that both connect again at once would go on ending each other's connections.
+func TestTakenOverConnectionIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var logs syncBuffer
+
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+			if publish, ok := received.(*packet.Publish); ok && string(publish.Payload) == "first" {
+				conn.Send(&packet.Disconnect{ReasonCode: packet.SessionTakenOver})
+
+				return
+			}
+
+			conn.Accept(received)
+		}
+		service := newService(t, brokerURL, broker.Dial, &logs)
+
+		require.NoError(t, service.Send("first", nil))
+
+		time.Sleep(idleTimeout / 2)
+		require.Len(t, broker.Conns(), 1, "the client must not connect again by itself")
+
+		require.NoError(t, service.Send("second", nil))
+		synctest.Wait()
+
+		conns := broker.Conns()
+		require.Len(t, conns, 2)
+		assert.Equal(t, []string{"second"}, payloads(conns[1]))
+		assert.Contains(t, logs.String(), `WARN connection ended error="connection lost: broker ended the connection: Session taken over (0x8E)"`)
+	})
+}
+
+// TestSendAfterLongOutage verifies that a send reaches a broker that is back after five
+// minutes. The sends that fail meanwhile keep the connection from counting as idle.
+func TestSendAfterLongOutage(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var down atomic.Bool
+
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL, func(ctx context.Context, network, address string) (net.Conn, error) {
+			if down.Load() {
+				return nil, errors.New("broker is down")
+			}
+
+			return broker.Dial(ctx, network, address)
+		}, t.Output())
+
+		require.NoError(t, service.Send("before", nil))
+		down.Store(true)
+		broker.Conns()[0].Close()
+		synctest.Wait()
+
+		for start := time.Now(); time.Since(start) < 5*time.Minute; {
+			require.Error(t, service.Send("during", nil))
+			time.Sleep(idleTimeout / 2)
+		}
+
+		down.Store(false)
+
+		require.NoError(t, service.Send("after", nil))
+		synctest.Wait()
+
+		conns := broker.Conns()
+		require.Len(t, conns, 2)
+		assert.Equal(t, []string{"after"}, payloads(conns[1]))
+	})
+}
+
+// TestReconnectEndsWithClose verifies that a client that has lost its connection stops
+// trying to connect once the service is closed. The close does not log in again to end
+// the session, because the broker is likely still down.
+func TestReconnectEndsWithClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var dials atomic.Int32
+
+		broker := mqtttest.NewBroker(t)
+
+		service := newService(t, brokerURL+"?qos=1", func(ctx context.Context, network, address string) (net.Conn, error) {
+			if dials.Add(1) > 1 {
+				return nil, errors.New("broker is down")
+			}
+
+			return broker.Dial(ctx, network, address)
+		}, t.Output())
+
+		require.NoError(t, service.Send("message", nil))
+		broker.Conns()[0].Close()
+
+		time.Sleep(10 * time.Second)
+
+		before := dials.Load()
+		require.Greater(t, before, int32(1), "the client must connect again by itself")
+
+		start := time.Now()
+
+		require.NoError(t, service.Close())
+		assert.Zero(t, time.Since(start))
+
+		time.Sleep(time.Hour)
+		assert.Equal(t, before, dials.Load())
+	})
+}
+
+// dropFirst returns an Answer function for a broker that loses the connection when the
+// first message at QoS 1 or 2 arrives.
 //
 // Parameters:
-//   - level: the level of a record.
+//   - next: the answer to each login after that.
 //
 // Returns:
-//   - bool: true for warnings.
-func (*warningContexts) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= slog.LevelWarn
+//   - func(conn *mqtttest.Conn, received packet.Packet): the function.
+func dropFirst(next packet.ConnAck) func(conn *mqtttest.Conn, received packet.Packet) {
+	var dropped atomic.Bool
+
+	return func(conn *mqtttest.Conn, received packet.Packet) {
+		switch received := received.(type) {
+		case *packet.Connect:
+			if dropped.Load() {
+				conn.Send(&next)
+
+				return
+			}
+		case *packet.Publish:
+			if received.QoS != packet.AtMostOnce && dropped.CompareAndSwap(false, true) {
+				conn.Close()
+
+				return
+			}
+		default:
+		}
+
+		conn.Accept(received)
+	}
 }
 
-// Handle records the test value of the record's context.
+// hold returns an Answer function for a broker that stops at the message "held" until a
+// channel is closed.
 //
 // Parameters:
-//   - ctx: the context of the call.
+//   - held: the channel.
 //
 // Returns:
-//   - error: always nil.
-//
-//nolint:gocritic // slog.Handler defines Handle with a Record value.
-func (w *warningContexts) Handle(ctx context.Context, _ slog.Record) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+//   - func(conn *mqtttest.Conn, received packet.Packet): the function.
+func hold(held <-chan struct{}) func(conn *mqtttest.Conn, received packet.Packet) {
+	return func(conn *mqtttest.Conn, received packet.Packet) {
+		if publish, ok := received.(*packet.Publish); ok && string(publish.Payload) == "held" {
+			<-held
+		}
 
-	w.values = append(w.values, ctx.Value(sendKey{}))
-
-	return nil
+		conn.Accept(received)
+	}
 }
 
-// WithAttrs returns w. The service adds no attributes to the handler.
-//
-// Returns:
-//   - slog.Handler: w.
-func (w *warningContexts) WithAttrs([]slog.Attr) slog.Handler { return w }
-
-// WithGroup returns w. The service adds no groups to the handler.
-//
-// Returns:
-//   - slog.Handler: w.
-func (w *warningContexts) WithGroup(string) slog.Handler { return w }
-
-// newLifecycleService initializes a service that creates its connections with
-// connector, and closes it when the test ends.
+// oneAtATime returns an Answer function for a broker that takes 100 milliseconds for each
+// login. It fails the test when another connection is still open after that. A real broker
+// ends that one, because both use the same client ID.
 //
 // Parameters:
 //   - t: the test.
-//   - connector: creates the service's connections.
+//   - broker: the broker.
+//   - answer: the function that answers the packets.
 //
 // Returns:
-//   - *Service: the initialized service.
-func newLifecycleService(t *testing.T, connector *fakeConnector) *Service {
+//   - func(conn *mqtttest.Conn, received packet.Packet): the function.
+func oneAtATime(
+	t *testing.T, broker *mqtttest.Broker, answer func(conn *mqtttest.Conn, received packet.Packet),
+) func(conn *mqtttest.Conn, received packet.Packet) {
 	t.Helper()
 
-	serviceURL, err := url.Parse(lifecycleURL)
-	require.NoError(t, err)
+	return func(conn *mqtttest.Conn, received packet.Packet) {
+		if _, ok := received.(*packet.Connect); ok {
+			time.Sleep(100 * time.Millisecond)
 
-	service := &Service{}
-	require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "", 0)))
+			for _, other := range broker.Conns() {
+				if other == conn {
+					continue
+				}
 
-	service.connect = connector.connect
-
-	t.Cleanup(func() { _ = service.Close() })
-
-	return service
-}
-
-// newFakeConnection returns a fake connection that ends when ctx does.
-//
-// Parameters:
-//   - ctx: the connection's lifetime.
-//
-// Returns:
-//   - *fakeConnection: the connection.
-func newFakeConnection(ctx context.Context) *fakeConnection {
-	connection := &fakeConnection{done: make(chan struct{})}
-	context.AfterFunc(ctx, connection.end)
-
-	return connection
-}
-
-// AwaitConnection reports whether the connection is still up.
-//
-// Returns:
-//   - error: [errConnectionEnded] after the connection ended, otherwise nil.
-func (f *fakeConnection) AwaitConnection(context.Context) error {
-	if f.ended() {
-		return errConnectionEnded
-	}
-
-	return nil
-}
-
-// Disconnect records the call and ends the connection.
-//
-// Returns:
-//   - error: always nil.
-func (f *fakeConnection) Disconnect(context.Context) error {
-	f.disconnects.Add(1)
-	f.end()
-
-	return nil
-}
-
-// Done returns a channel that is closed when the connection ends.
-//
-// Returns:
-//   - <-chan struct{}: the channel closed when the connection ends.
-func (f *fakeConnection) Done() <-chan struct{} {
-	return f.done
-}
-
-// Publish records a publish on a live connection, after the gate opens when one is set.
-//
-// Parameters:
-//   - ctx: cancellation for the wait on the gate.
-//   - publish: the message to publish, whose Retain flag is recorded.
-//
-// Returns:
-//   - *paho.PublishResponse: an empty response for a recorded publish.
-//   - error: the context error when ctx ends before the gate opens, or
-//     [errConnectionEnded] after the connection ended.
-func (f *fakeConnection) Publish(ctx context.Context, publish *paho.Publish) (*paho.PublishResponse, error) {
-	if f.gate != nil {
-		select {
-		case <-f.gate:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+				select {
+				case <-other.Done():
+				default:
+					assert.Fail(t, "two connections with the same client ID are open")
+				}
+			}
 		}
-	}
 
-	if f.ended() {
-		return nil, errConnectionEnded
-	}
-
-	f.publishes.Add(1)
-	f.lastRetain.Store(publish.Retain)
-
-	return &paho.PublishResponse{}, nil
-}
-
-// end ends the connection.
-func (f *fakeConnection) end() {
-	f.endOnce.Do(func() { close(f.done) })
-}
-
-// ended reports whether the connection has ended.
-//
-// Returns:
-//   - bool: true once done is closed.
-func (f *fakeConnection) ended() bool {
-	select {
-	case <-f.done:
-		return true
-	default:
-		return false
+		answer(conn, received)
 	}
 }
 
-// connect creates a fake connection bound to ctx.
-//
-// It records the TLS settings and the broker URL, and gives the first
-// connection the gateFirst gate.
+// Write passes the data on, except for the one write after the connection has broken.
 //
 // Parameters:
-//   - ctx: the connection's lifetime.
-//   - cfg: the client config, whose TLS settings and broker URL are
-//     recorded.
+//   - data: the bytes.
 //
 // Returns:
-//   - ConnectionManager: the new fake connection.
-//   - error: always nil.
-func (c *fakeConnector) connect(ctx context.Context, cfg *autopaho.ClientConfig) (ConnectionManager, error) {
-	connection := newFakeConnection(ctx)
-
-	c.mu.Lock()
-	c.tlsConfigs = append(c.tlsConfigs, cfg.TlsCfg)
-	c.servers = append(c.servers, cfg.ServerUrls[0].Host)
-	c.schemes = append(c.schemes, cfg.ServerUrls[0].Scheme)
-	c.clientIDs = append(c.clientIDs, cfg.ClientID)
-	c.sessionManagers = append(c.sessionManagers, cfg.Session)
-
-	if len(c.connections) == 0 {
-		connection.gate = c.gateFirst
+//   - int: the number of bytes that were written.
+//   - error: [io.ErrClosedPipe] for the write that fails, or the error of the connection.
+func (c *breakableConn) Write(data []byte) (int, error) {
+	if c.broken.CompareAndSwap(true, false) {
+		return 0, io.ErrClosedPipe
 	}
 
-	c.connections = append(c.connections, connection)
-	c.mu.Unlock()
-
-	// autopaho hands each CONNACK to OnConnectionUp after AwaitConnection
-	// starts returning, which a delay reproduces.
-	connack := &paho.Connack{Properties: &paho.ConnackProperties{}}
-	if c.maxPacketSize > 0 {
-		connack.Properties.MaximumPacketSize = new(c.maxPacketSize)
-	}
-
-	if c.connackDelay == 0 {
-		cfg.OnConnectionUp(nil, connack)
-	} else {
-		go func() {
-			time.Sleep(c.connackDelay)
-			cfg.OnConnectionUp(nil, connack)
-		}()
-	}
-
-	return connection, nil
-}
-
-// created returns the connections created so far.
-//
-// Returns:
-//   - []*fakeConnection: a copy of the connections in creation order.
-func (c *fakeConnector) created() []*fakeConnection {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return append([]*fakeConnection(nil), c.connections...)
-}
-
-// sentClientIDs returns the client ID of each connection created so far.
-//
-// Returns:
-//   - []string: a copy of the client IDs in creation order.
-func (c *fakeConnector) sentClientIDs() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return slices.Clone(c.clientIDs)
-}
-
-// sessions returns the session state of each connection created so far.
-//
-// Returns:
-//   - []session.SessionManager: a copy of the sessions in creation order.
-func (c *fakeConnector) sessions() []session.SessionManager {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	return slices.Clone(c.sessionManagers)
+	return c.Conn.Write(data)
 }

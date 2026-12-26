@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nicholas-fedor/mqtt-client/mqtttest"
+	"github.com/nicholas-fedor/mqtt-client/packet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
-	"github.com/nicholas-fedor/shoutrrr/internal/mqtttest"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -96,13 +97,15 @@ func TestSendClosesOneShotService(t *testing.T) {
 
 	broker := mqtttest.NewBroker(t)
 
-	require.NoError(t, Send("mqtt://"+broker.Addr()+"/shoutrrr/test", "message"))
+	require.NoError(t, Send("mqtt://"+broker.Listen()+"/shoutrrr/test", "message"))
 
-	require.Eventually(t, func() bool { return broker.Disconnected() == 1 },
+	conns := broker.Conns()
+	require.Len(t, conns, 1)
+	require.Eventually(t, func() bool { return len(conns[0].Received[*packet.Disconnect]()) == 1 },
 		2*time.Second, 10*time.Millisecond, "Send must disconnect the one-shot MQTT service")
 
 	// The broker reads packets in order, so the publish was recorded before the disconnect.
-	assert.Equal(t, int32(1), broker.Published())
+	assert.Len(t, conns[0].Received[*packet.Publish](), 1)
 }
 
 // TestSetLoggerSlog verifies that a [types.SlogLogger] set with SetLogger

@@ -1,6 +1,7 @@
 package mqtt
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"strings"
@@ -25,7 +26,8 @@ type Config struct {
 	Topic string `desc:"Target topic name" required:"" url:"path"`
 
 	// Username for MQTT broker authentication. It is optional, and empty for
-	// anonymous connections or password-only authentication.
+	// anonymous connections or password-only authentication, which needs a
+	// broker with MQTT 5.
 	Username string `desc:"Auth username" optional:"" url:"user"`
 
 	// Password for MQTT broker authentication. It is optional, and empty for
@@ -40,16 +42,20 @@ type Config struct {
 	// followed by 12 random letters and digits. The service keeps it for every
 	// connection it opens, and [Service.Initialize] chooses a new one. Set it
 	// when the broker accepts only known client IDs, or to resume a session
-	// with CleanSession off. The service asks the broker to keep a session for
-	// 60 seconds after a disconnect, and the broker may choose another
-	// interval.
+	// with CleanSession off.
 	ClientID string `desc:"MQTT client identifier (default: shoutrrr and 12 random characters, chosen per service)" key:"clientid" optional:""`
+
+	// WebSocketPath connects over WebSocket and is the path of the broker's
+	// WebSocket listener, which starts with a slash. Brokers commonly use
+	// /mqtt. When it is empty, the connection uses plain TCP or TLS.
+	WebSocketPath string `desc:"Connect over WebSocket at this path, such as /mqtt" key:"websocketpath" optional:""`
 
 	// Port is the MQTT broker port number.
 	//
 	// Zero selects the default port for the connection, 8883 with TLS and
-	// 1883 without it.
-	Port int `desc:"MQTT broker port (default 8883 with TLS, 1883 without)" optional:"" url:"port"`
+	// 1883 without it. Over WebSocket it is 443 with TLS and 80 without it.
+	// A URL without a port reads as zero.
+	Port int `desc:"MQTT broker port (default 8883 with TLS and 1883 without, 443 and 80 over WebSocket)" optional:"" url:"port"`
 
 	// QoS (Quality of Service) determines the message delivery guarantee level.
 	// See QoS constants for available levels and their semantics.
@@ -63,10 +69,14 @@ type Config struct {
 	// Default: false
 	Retained bool `default:"no" desc:"Retain message on broker" key:"retained"`
 
-	// CleanSession determines whether to start a fresh session on connect.
-	// When true, the broker discards any previous session state (subscriptions,
-	// queued messages). When false, the broker resumes the previous session
-	// if the ClientID matches.
+	// CleanSession discards the broker's session for the client ID when the
+	// service connects and again when it disconnects. A session holds
+	// subscriptions and queued messages.
+	//
+	// When it is false and ClientID is set, the service goes on with the session
+	// and leaves it behind. The service asks an MQTT 5 broker to keep it for
+	// 60 seconds after a disconnect. The broker may choose another interval. An
+	// MQTT 3.1.1 broker keeps it until a client with the same ID discards it.
 	// Default: true
 	CleanSession bool `default:"yes" desc:"Start with a clean session" key:"cleansession"`
 
@@ -127,6 +137,14 @@ const DefaultPort = 1883
 
 // DefaultTLSPort is the standard MQTT over TLS port (8883).
 const DefaultTLSPort = 8883
+
+// Default ports of a WebSocket connection, which are those of HTTP (RFC 6455, section 3).
+const (
+	// webSocketPort is the port without TLS.
+	webSocketPort = 80
+	// webSocketTLSPort is the port with TLS.
+	webSocketTLSPort = 443
+)
 
 // QoS constants define the three MQTT Quality of Service levels.
 const (
@@ -193,7 +211,8 @@ func (c *Config) Enums() map[string]types.EnumFormatter {
 // is written under its replacement's key.
 //
 // Returns:
-//   - *url.URL: the URL in the format mqtt://[user][:pass]@host:port/topic?options.
+//   - *url.URL: the URL in the format mqtt://[user][:pass]@host[:port]/topic?options.
+//     It has no port when [Config.Port] is 0.
 func (c *Config) GetURL() *url.URL {
 	// The scheme carries DisableTLS, so the query leaves the key out.
 	query := *c
@@ -221,7 +240,8 @@ func (c *Config) QueryFields() []string {
 // Returns:
 //   - error: a host error such as [serviceurl.ErrInvalidHost], a port error, a
 //     malformed query ([serviceurl.ErrInvalidQuery]) or query parameter error,
-//     [ErrTopicRequired], [ErrInvalidTopic], or [ErrInvalidQoS].
+//     [ErrTopicRequired], [ErrInvalidTopic], [ErrInvalidWebSocketPath], or
+//     [ErrInvalidQoS].
 func (c *Config) SetURL(serviceURL *url.URL) error {
 	// Create a new property key resolver for parsing query parameters
 	resolver := format.NewPropKeyResolver(c)
@@ -232,8 +252,9 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 // ValidateCredentials reports whether the configuration has a password without
 // a username. It is kept for compatibility, and the service never calls it.
 //
-// Deprecated: MQTT v5 allows a password without a username, which the service
-// sends and [Config.GetURL] keeps, so callers do not need to check for it.
+// Deprecated: MQTT 5 allows a password without a username, which the service
+// sends and [Config.GetURL] keeps. The connection fails when the broker speaks
+// only MQTT 3.1.1, which has no such login.
 //
 // Returns:
 //   - error: [ErrPasswordWithoutUsername] for a password without a username,
@@ -244,6 +265,15 @@ func (c *Config) ValidateCredentials() error {
 	}
 
 	return nil
+}
+
+// brokerPort returns the port to connect to.
+//
+// Returns:
+//   - int: the config's own port, or the default port for its connection when it names
+//     none.
+func (c *Config) brokerPort() int {
+	return cmp.Or(c.Port, c.defaultPort())
 }
 
 // brokerScheme returns the scheme of the broker URL, which says whether the
@@ -257,6 +287,33 @@ func (c *Config) brokerScheme() string {
 	}
 
 	return SchemeTLS
+}
+
+// credential returns what the login keeps secret.
+//
+// Returns:
+//   - string: the password. Without one it is the username, which some brokers take an
+//     access token in. It is empty when the config has no login.
+func (c *Config) credential() string {
+	return cmp.Or(c.Password, c.Username)
+}
+
+// defaultPort returns the port of a config that names none.
+//
+// Returns:
+//   - int: [DefaultTLSPort], or [DefaultPort] when [Config.DisableTLS] is set. With a
+//     [Config.WebSocketPath] it is 443, or 80 when [Config.DisableTLS] is set.
+func (c *Config) defaultPort() int {
+	switch {
+	case c.WebSocketPath != "" && c.DisableTLS:
+		return webSocketPort
+	case c.WebSocketPath != "":
+		return webSocketTLSPort
+	case c.DisableTLS:
+		return DefaultPort
+	default:
+		return DefaultTLSPort
+	}
 }
 
 // getURL is the internal implementation of GetURL that accepts a resolver interface.
@@ -281,18 +338,31 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	}
 
 	// Add user credentials if authentication is configured. A password may
-	// stand alone, since MQTT v5 allows a password without a username.
+	// stand alone, since MQTT 5 allows a password without a username.
 	result.User = serviceurl.Userinfo(c.Username, c.Password)
 
 	return result
 }
 
-// prepare applies the defaults and checks the config.
+// needsSession reports whether a connection for the config needs a session, which lets the
+// client finish a message at QoS 1 or 2 after it has lost the connection.
 //
-// A config without a host gets [DefaultHost], and one without a port gets
-// [DefaultTLSPort], or [DefaultPort] when [Config.DisableTLS] is set, as a URL
-// without them does. The checks then cover the host, the topic, the client ID,
-// the QoS, and the port.
+// A session has no use at QoS 0. A 3.1.1 broker would keep it for good after a crash of
+// the program.
+//
+// Returns:
+//   - bool: true at QoS 1 or 2, and when the config keeps the session.
+func (c *Config) needsSession() bool {
+	return !c.CleanSession || c.QoS != QoSAtMostOnce
+}
+
+// prepare applies the default host and checks the config.
+//
+// A config without a host gets [DefaultHost], as a URL without one does. The
+// checks then cover the host, the topic, the client ID, the WebSocket path,
+// the QoS, and the port. A port of 0 stays, because the params of a send can
+// still change which default port it stands for.
+//
 // Reading a service URL and each send run it, so a config built in code
 // reaches the broker its URL would, and fails before the connection is opened
 // or a message is published.
@@ -302,19 +372,14 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     holds a port or brackets. [ErrTopicRequired] for an empty topic, and
 //     [ErrInvalidTopic] for a topic an MQTT topic name cannot be.
 //     [ErrInvalidClientID] for a client ID an MQTT string cannot hold.
+//     [ErrInvalidWebSocketPath] for a WebSocket path without a leading slash,
+//     or with a query or a fragment.
 //     [ErrInvalidQoS], also wrapping [format.ErrInvalidEnumValue], for a QoS
 //     that is not one of its values. An error wrapping
-//     [serviceurl.ErrInvalidPort] for a port outside 1 to 65535. Otherwise nil.
+//     [serviceurl.ErrInvalidPort] for a port outside 0 to 65535. Otherwise nil.
 func (c *Config) prepare() error {
 	if c.Host == "" {
 		c.Host = DefaultHost
-	}
-
-	if c.Port == 0 {
-		c.Port = DefaultTLSPort
-		if c.DisableTLS {
-			c.Port = DefaultPort
-		}
 	}
 
 	if err := serviceurl.ValidateHostName(c.Host); err != nil {
@@ -341,12 +406,16 @@ func (c *Config) prepare() error {
 		return err
 	}
 
+	if c.WebSocketPath != "" && (c.WebSocketPath[0] != '/' || strings.ContainsAny(c.WebSocketPath, "?#")) {
+		return fmt.Errorf("%w: %q", ErrInvalidWebSocketPath, c.WebSocketPath)
+	}
+
 	if err := format.CheckEnumValue(QoSValues.Enum, int(c.QoS)); err != nil {
 		return fmt.Errorf("QoS: %w: %w", ErrInvalidQoS, err)
 	}
 
-	if err := serviceurl.ValidatePort(c.Port); err != nil {
-		return err
+	if c.Port != 0 {
+		return serviceurl.ValidatePort(c.Port)
 	}
 
 	return nil
@@ -390,8 +459,7 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	}
 
 	// Extract the hostname and port from the URL. An IPv6 host must be in brackets.
-	// A URL without a port reads as port 0, which the defaults turn into the
-	// port for the scheme.
+	// A URL without a port reads as port 0, which selects the default port.
 	host, parsedPort, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)

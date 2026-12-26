@@ -1,559 +1,344 @@
 package mqtt_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log"
+	"log/slog"
 	"net"
+	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/eclipse/paho.golang/packets"
-	"github.com/eclipse/paho.golang/paho"
+	"github.com/nicholas-fedor/mqtt-client/mqtttest"
+	"github.com/nicholas-fedor/mqtt-client/packet"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/mqtt"
-	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/mqtt/mocks"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// pipeBroker is an in-process MQTT v5 broker reached through net.Pipe, so the
-// real autopaho client runs without any network connection. It accepts every
-// connection, records what each one sends, and acknowledges QoS 1 and QoS 2
-// publishes with its configured reason code.
-type pipeBroker struct {
-	// mu guards sessions and addrs.
+// syncBuffer is a log output. The client logs on its own goroutine, which can write
+// while a test reads.
+type syncBuffer struct {
+	// buffer holds the output.
+	buffer bytes.Buffer
+	// mu guards buffer.
 	mu sync.Mutex
-	// sessions holds one entry per dialed connection, in dial order.
-	sessions []*brokerSession
-	// addrs holds the address of each dial, in dial order.
-	addrs []string
-	// ackReason is the reason string sent with a failing acknowledgement.
-	ackReason string
-	// maxPacketSize, when not zero, is the Maximum Packet Size each CONNACK
-	// announces.
-	maxPacketSize uint32
-	// ackCode is the reason code of each PUBACK and PUBREC.
-	ackCode byte
 }
 
-// brokerSession records the packets one client connection sent to the broker.
-type brokerSession struct {
-	// mu guards the fields below.
+// warningContexts is a slog handler that keeps the test value of each warning's context.
+type warningContexts struct {
+	// values holds the values.
+	values []any
+	// mu guards values.
 	mu sync.Mutex
-	// connect holds the client's CONNECT packet.
-	connect brokerConnect
-	// publishes holds each PUBLISH packet in arrival order.
-	publishes []brokerPublish
-	// disconnectExpiry holds the Session Expiry Interval of the client's
-	// DISCONNECT, nil when the packet leaves it out.
-	disconnectExpiry *uint32
-	// disconnected reports whether the client sent DISCONNECT.
-	disconnected bool
 }
 
-// brokerConnect holds the CONNECT fields a service sets from its URL.
-type brokerConnect struct {
-	// clientID is the client identifier.
-	clientID string
-	// username is the user name.
-	username string
-	// password is the password.
-	password string
-	// usernameFlag reports whether the packet carries a user name.
-	usernameFlag bool
-	// passwordFlag reports whether the packet carries a password.
-	passwordFlag bool
-	// cleanStart reports whether the client asked for a new session.
-	cleanStart bool
-}
+// sendKey identifies the test value in the context of a send.
+type sendKey struct{}
 
-// brokerPublish holds the fields of a PUBLISH packet the broker received.
-type brokerPublish struct {
-	// topic is the topic name.
-	topic string
-	// payload is the message payload.
-	payload string
-	// qos is the QoS level.
-	qos byte
-	// retain is the retain flag.
-	retain bool
-}
-
-// Service URLs, timeouts, and buffer sizes for the integration tests.
+// Values that the tests share.
 const (
-	// pipeBrokerURL is the service URL for the in-process broker. Plain mqtt
-	// keeps the pipe free of TLS, and the missing port selects the default.
-	pipeBrokerURL = "mqtt://broker.example.invalid/test/topic"
-	// mockBrokerURL is the service URL for tests that inject a connection
-	// manager, which never dials it.
-	mockBrokerURL = "mqtt://broker.example.com/test/topic"
-	// publishTimeout is the time a send allows for the connection wait and the
-	// publish together.
-	publishTimeout = 10 * time.Second
-	// disconnectTimeout is the time Close allows for the disconnect.
-	disconnectTimeout = 5 * time.Second
-	// idleTimeout is how long a connection the service opened stays open
-	// without sends.
+	// brokerURL is the service URL of the in-process broker. The missing port selects
+	// the default one.
+	brokerURL = "mqtt://broker.example.invalid/test/topic"
+	// generatedClientID matches a client ID that the service has chosen.
+	generatedClientID = `^shoutrrr[A-Z2-7]{12}$`
+	// idleTimeout is how long a connection stays open without sends.
 	idleTimeout = 60 * time.Second
-	// replyBuffer is the number of broker answers that can wait for the
-	// client.
-	replyBuffer = 16
 )
 
-// Errors that the injected connection managers return.
-var (
-	// errRefused is a connection failure.
-	errRefused = errors.New("connection refused")
-	// errNetwork is a publish failure.
-	errNetwork = errors.New("network error")
-	// errDisconnect is a disconnect failure.
-	errDisconnect = errors.New("disconnect error")
-)
+// TestIntegrationLogin verifies that the first send connects to the address of the URL,
+// with its client ID and its login. The service sends a password without a username,
+// which MQTT 5 allows. It leaves out an empty username or password.
+func TestIntegrationLogin(t *testing.T) {
+	t.Parallel()
 
-// TestIntegrationPublish verifies that a send through an injected connection
-// manager publishes the message to the URL's topic with the QoS and retain
-// flag from the URL, overridden by the send's params.
+	// tests lists service URLs with the address and the login.
+	tests := []struct {
+		username *string
+		name     string
+		rawURL   string
+		address  string
+		clientID string
+		password packet.Secret
+	}{
+		{name: "none", rawURL: brokerURL, address: "broker.example.invalid:1883", clientID: generatedClientID},
+		{
+			name: "username and password", rawURL: "mqtt://user:pass@broker.example.invalid/t",
+			address: "broker.example.invalid:1883", clientID: generatedClientID, username: new("user"), password: packet.Secret("pass"),
+		},
+		{
+			name: "percent-encoded", rawURL: "mqtt://user%40domain:pass%40word@broker.example.invalid/t",
+			address: "broker.example.invalid:1883", clientID: generatedClientID, username: new("user@domain"), password: packet.Secret("pass@word"),
+		},
+		{
+			name: "password alone", rawURL: "mqtt://:token@broker.example.invalid/t",
+			address: "broker.example.invalid:1883", clientID: generatedClientID, password: packet.Secret("token"),
+		},
+		{
+			name: "username alone", rawURL: "mqtt://user@broker.example.invalid/t",
+			address: "broker.example.invalid:1883", clientID: generatedClientID, username: new("user"),
+		},
+		{name: "client ID", rawURL: brokerURL + "?clientid=app", address: "broker.example.invalid:1883", clientID: "^app$"},
+		{name: "omitted host", rawURL: "mqtt:///t", address: "localhost:1883", clientID: generatedClientID},
+		{name: "IPv6 broker", rawURL: "mqtt://[2001:db8::1]:1884/t", address: "[2001:db8::1]:1884", clientID: generatedClientID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				require.NoError(t, newService(t, tt.rawURL, broker.Dial, t.Output()).Send("message", nil))
+
+				conns := broker.Conns()
+				require.Len(t, conns, 1)
+				assert.Equal(t, tt.address, conns[0].Address)
+
+				connect := conns[0].Received[*packet.Connect]()[0]
+				assert.Regexp(t, tt.clientID, connect.ClientID)
+				assert.Equal(t, tt.username, connect.Username)
+				assert.Equal(t, tt.password, connect.Password)
+			})
+		})
+	}
+}
+
+// TestIntegrationPublish verifies that a message reaches the broker with the topic, the
+// QoS and the retain flag of the URL, on both versions of MQTT. The params of a send
+// override the URL without a change to the config.
 func TestIntegrationPublish(t *testing.T) {
 	t.Parallel()
 
-	// tests lists service URLs and params with the publish the manager should
-	// receive.
+	// tests lists service URLs and params with the packet.
 	tests := []struct {
 		params *types.Params
 		name   string
 		rawURL string
-		want   paho.Publish
+		want   packet.Publish
 	}{
+		{name: "defaults", rawURL: brokerURL, want: packet.Publish{Topic: "test/topic"}},
+		{name: "QoS 1", rawURL: brokerURL + "?qos=1", want: packet.Publish{Topic: "test/topic", QoS: 1}},
+		{name: "QoS 2", rawURL: brokerURL + "?qos=2", want: packet.Publish{Topic: "test/topic", QoS: 2}},
+		{name: "retained", rawURL: brokerURL + "?retained=yes", want: packet.Publish{Topic: "test/topic", Retain: true}},
 		{
-			name:   "defaults",
-			rawURL: mockBrokerURL,
-			want:   paho.Publish{Topic: "test/topic", QoS: 0, Retain: false},
+			name: "params", rawURL: brokerURL, params: &types.Params{"qos": "2", "retained": "yes"},
+			want: packet.Publish{Topic: "test/topic", QoS: 2, Retain: true},
 		},
-		{
-			name:   "QoS 1",
-			rawURL: mockBrokerURL + "?qos=1",
-			want:   paho.Publish{Topic: "test/topic", QoS: 1},
-		},
-		{
-			name:   "QoS 2",
-			rawURL: mockBrokerURL + "?qos=2",
-			want:   paho.Publish{Topic: "test/topic", QoS: 2},
-		},
-		{
-			name:   "retained yes",
-			rawURL: mockBrokerURL + "?retained=yes",
-			want:   paho.Publish{Topic: "test/topic", Retain: true},
-		},
-		{
-			name:   "retained true",
-			rawURL: mockBrokerURL + "?retained=true",
-			want:   paho.Publish{Topic: "test/topic", Retain: true},
-		},
-		{
-			name:   "all options combined",
-			rawURL: mockBrokerURL + "?qos=1&retained=yes&clientid=myclient&cleansession=no",
-			want:   paho.Publish{Topic: "test/topic", QoS: 1, Retain: true},
-		},
-		{
-			name:   "params override the URL",
-			rawURL: mockBrokerURL + "?qos=0",
-			params: &types.Params{"qos": "2", "retained": "yes"},
-			want:   paho.Publish{Topic: "test/topic", QoS: 2, Retain: true},
-		},
-		{
-			name:   "empty params",
-			rawURL: mockBrokerURL,
-			params: &types.Params{},
-			want:   paho.Publish{Topic: "test/topic"},
-		},
-		{
-			name:   "nested topic",
-			rawURL: "mqtt://broker.example.com/home/sensors/temperature",
-			want:   paho.Publish{Topic: "home/sensors/temperature"},
-		},
-		{
-			name:   "underscores, hyphens, and numbers",
-			rawURL: "mqtt://broker.example.com/test_topic/test-topic/test123",
-			want:   paho.Publish{Topic: "test_topic/test-topic/test123"},
-		},
-		{
-			name:   "leading slash topic",
-			rawURL: "mqtt://broker.example.com//home/alerts",
-			want:   paho.Publish{Topic: "/home/alerts"},
-		},
-		{
-			name:   "deep topic",
-			rawURL: "mqtt://broker.example.com/level1/level2/level3/level4/level5/level6/level7/level8/level9/level10",
-			want:   paho.Publish{Topic: "level1/level2/level3/level4/level5/level6/level7/level8/level9/level10"},
-		},
+		{name: "topic with a leading slash", rawURL: "mqtt://broker.example.invalid//home/alerts", want: packet.Publish{Topic: "/home/alerts"}},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		for _, version := range []packet.Version{packet.V5, packet.V311} {
+			t.Run(tt.name+" on "+version.String(), func(t *testing.T) {
+				t.Parallel()
 
-			var got *paho.Publish
+				synctest.Test(t, func(t *testing.T) {
+					broker := mqtttest.NewBroker(t)
+					broker.Version = version
+					service := newService(t, tt.rawURL, broker.Dial, t.Output())
+					config := *service.Config
 
-			manager := mocks.NewMockConnectionManager(t)
-			manager.EXPECT().AwaitConnection(mock.Anything).Return(nil).Once()
-			manager.EXPECT().Publish(mock.Anything, mock.Anything).
-				RunAndReturn(func(_ context.Context, publish *paho.Publish) (*paho.PublishResponse, error) {
-					got = publish
+					require.NoError(t, service.Send("Hello, MQTT!", tt.params))
+					synctest.Wait()
 
-					return &paho.PublishResponse{}, nil
-				}).Once()
+					conns := broker.Conns()
+					publishes := conns[len(conns)-1].Received[*packet.Publish]()
+					require.Len(t, publishes, 1)
 
-			service := newMockedService(t, tt.rawURL, manager)
-
-			require.NoError(t, service.Send("Hello, MQTT!", tt.params))
-
-			want := tt.want
-			want.Payload = []byte("Hello, MQTT!")
-			assert.Equal(t, &want, got)
-		})
-	}
-}
-
-// TestIntegrationPublishReasonCodes verifies that a publish response with a
-// failure reason code fails the send with a PublishError that carries the code
-// and reason string, including when the client also returns an error, as paho
-// does for a rejected QoS 1 PUBACK, and that a success or warning code does
-// not. A QoS 2 PUBCOMP with Packet Identifier not found completes a publish
-// whose PUBREL was resent after a reconnect, which MQTT v5 does not treat as an
-// error during recovery.
-func TestIntegrationPublishReasonCodes(t *testing.T) {
-	t.Parallel()
-
-	// tests lists reason codes, reason strings, and client errors from the
-	// publish, with whether the send should fail.
-	tests := []struct {
-		publishErr   error
-		name         string
-		reason       string
-		code         byte
-		wantFail     bool
-		noProperties bool
-	}{
-		{name: "success", code: 0x00},
-		{name: "granted QoS 1", code: 0x01},
-		{name: "no matching subscribers", code: 0x10},
-		{name: "unspecified error without reason string", code: 0x80, wantFail: true},
-		{name: "unspecified error", code: 0x80, reason: "Unspecified error", wantFail: true},
-		{name: "malformed packet", code: 0x81, reason: "Malformed Packet", wantFail: true},
-		{name: "protocol error", code: 0x82, reason: "Protocol Error", wantFail: true},
-		{name: "implementation specific error", code: 0x83, reason: "Implementation specific error", wantFail: true},
-		{name: "unsupported protocol version", code: 0x84, reason: "Unsupported Protocol Version", wantFail: true},
-		{name: "client identifier not valid", code: 0x85, reason: "Client Identifier not valid", wantFail: true},
-		{name: "bad user name or password", code: 0x86, reason: "Bad User Name or Password", wantFail: true},
-		{name: "not authorized", code: 0x87, reason: "Not authorized", wantFail: true},
-		{
-			name:       "not authorized with the client's error",
-			code:       0x87,
-			reason:     "Not authorized",
-			publishErr: errors.New("error publishing: The PUBLISH is not authorized."),
-			wantFail:   true,
-		},
-		{name: "failure without properties", code: 0x80, noProperties: true, wantFail: true},
-		{name: "packet identifier not found in a recovered QoS 2 PUBCOMP", code: 0x92},
-		{
-			name:       "packet identifier not found with the client's error",
-			code:       0x92,
-			publishErr: errors.New("error publishing: Packet Identifier not found"),
-			wantFail:   true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			manager := mocks.NewMockConnectionManager(t)
-			manager.EXPECT().AwaitConnection(mock.Anything).Return(nil).Once()
-
-			response := &paho.PublishResponse{
-				ReasonCode: tt.code,
-				Properties: &paho.PublishResponseProperties{ReasonString: tt.reason},
-			}
-			if tt.noProperties {
-				response.Properties = nil
-			}
-
-			manager.EXPECT().Publish(mock.Anything, mock.Anything).Return(response, tt.publishErr).Once()
-
-			service := newMockedService(t, mockBrokerURL, manager)
-
-			err := service.Send("Test message", nil)
-			if !tt.wantFail {
-				require.NoError(t, err)
-
-				return
-			}
-
-			publishErr, ok := errors.AsType[mqtt.PublishError](err)
-			require.True(t, ok, "error %v is not a PublishError", err)
-			assert.Equal(t, mqtt.PublishError{ReasonCode: tt.code, ReasonString: tt.reason}, publishErr)
-		})
-	}
-}
-
-// TestIntegrationSendErrors verifies that a send reports a failed connection
-// wait or publish from the connection manager with its cause, as a caller sees
-// it.
-func TestIntegrationSendErrors(t *testing.T) {
-	t.Parallel()
-
-	// tests lists connection-wait and publish failures with the error prefix
-	// the send should report.
-	tests := []struct {
-		awaitErr   error
-		publishErr error
-		wantErr    error
-		name       string
-		wantPrefix string
-	}{
-		{name: "connection refused", awaitErr: errRefused, wantErr: errRefused, wantPrefix: "connecting to MQTT broker"},
-		{name: "connection wait canceled", awaitErr: context.Canceled, wantErr: context.Canceled, wantPrefix: "connecting to MQTT broker"},
-		{
-			name:       "connection wait deadline",
-			awaitErr:   context.DeadlineExceeded,
-			wantErr:    context.DeadlineExceeded,
-			wantPrefix: "connecting to MQTT broker",
-		},
-		{name: "publish network error", publishErr: errNetwork, wantErr: errNetwork, wantPrefix: `publishing to MQTT topic "test/topic"`},
-		{name: "publish canceled", publishErr: context.Canceled, wantErr: context.Canceled, wantPrefix: `publishing to MQTT topic "test/topic"`},
-		{
-			name:       "publish deadline",
-			publishErr: context.DeadlineExceeded,
-			wantErr:    context.DeadlineExceeded,
-			wantPrefix: `publishing to MQTT topic "test/topic"`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			manager := mocks.NewMockConnectionManager(t)
-			manager.EXPECT().AwaitConnection(mock.Anything).Return(tt.awaitErr).Once()
-
-			if tt.awaitErr == nil {
-				manager.EXPECT().Publish(mock.Anything, mock.Anything).Return(nil, tt.publishErr).Once()
-			}
-
-			service := newMockedService(t, mockBrokerURL, manager)
-
-			err := service.Send("Test message", nil)
-
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), "error %q does not start with %q", err, tt.wantPrefix)
-		})
-	}
-}
-
-// TestIntegrationSendInvalidQoS verifies that a send with a QoS outside 0 to 2
-// fails before it touches the connection.
-//
-// The error wraps ErrInvalidQoS and format.ErrInvalidEnumValue, as an invalid
-// enum value of any service does.
-func TestIntegrationSendInvalidQoS(t *testing.T) {
-	t.Parallel()
-
-	// invalidLevels lists QoS values above and below the valid range.
-	invalidLevels := []mqtt.QoS{3, -1}
-
-	for _, qos := range invalidLevels {
-		t.Run(qos.String(), func(t *testing.T) {
-			t.Parallel()
-
-			// The mock has no expectations, so any use of the connection fails
-			// the test.
-			service := newMockedService(t, mockBrokerURL, mocks.NewMockConnectionManager(t))
-			service.Config.QoS = qos
-
-			err := service.Send("Test message", nil)
-			require.ErrorIs(t, err, mqtt.ErrInvalidQoS)
-			require.ErrorIs(t, err, format.ErrInvalidEnumValue)
-		})
-	}
-}
-
-// TestIntegrationInjectedManagerSends verifies that sends reuse an injected
-// connection manager, one after another or concurrently, and that a failure
-// after a successful send reaches the caller.
-func TestIntegrationInjectedManagerSends(t *testing.T) {
-	t.Parallel()
-
-	t.Run("sequential", func(t *testing.T) {
-		t.Parallel()
-
-		var payloads []string
-
-		manager := mocks.NewMockConnectionManager(t)
-		manager.EXPECT().AwaitConnection(mock.Anything).Return(nil).Times(3)
-		manager.EXPECT().Publish(mock.Anything, mock.Anything).
-			RunAndReturn(func(_ context.Context, publish *paho.Publish) (*paho.PublishResponse, error) {
-				payloads = append(payloads, string(publish.Payload))
-
-				return &paho.PublishResponse{}, nil
-			}).Times(3)
-
-		service := newMockedService(t, mockBrokerURL, manager)
-
-		// messages lists the messages to send, in order.
-		messages := []string{"First message", "Second message", "Third message"}
-		for _, message := range messages {
-			require.NoError(t, service.Send(message, nil))
+					got, want := *publishes[0], tt.want
+					want.Payload = []byte("Hello, MQTT!")
+					want.PacketID = got.PacketID
+					assert.Equal(t, want, got)
+					assert.Equal(t, config, *service.Config)
+				})
+			})
 		}
+	}
+}
 
-		assert.Equal(t, messages, payloads)
-	})
+// TestIntegrationParamsPort verifies that the params of a send select the default port of
+// the connection they ask for, unless the URL or the config names a port.
+func TestIntegrationParamsPort(t *testing.T) {
+	t.Parallel()
 
-	t.Run("concurrent", func(t *testing.T) {
-		t.Parallel()
+	// tests lists service URLs, params and changes to the config with the address.
+	tests := []struct {
+		change func(config *mqtt.Config)
+		params types.Params
+		name   string
+		rawURL string
+		want   string
+	}{
+		{
+			name: "WebSocket", rawURL: "mqtt://broker.example.invalid/t", params: types.Params{"websocketpath": "/mqtt"},
+			want: "broker.example.invalid:80",
+		},
+		{
+			name: "WebSocket with TLS", rawURL: "mqtts://broker.example.invalid/t", params: types.Params{"websocketpath": "/mqtt"},
+			want: "broker.example.invalid:443",
+		},
+		{
+			name: "TLS", rawURL: "mqtt://broker.example.invalid/t", params: types.Params{"disabletls": "no"},
+			want: "broker.example.invalid:8883",
+		},
+		{
+			name: "port in the URL", rawURL: "mqtt://broker.example.invalid:1883/t", params: types.Params{"websocketpath": "/mqtt"},
+			want: "broker.example.invalid:1883",
+		},
+		{
+			name: "port set in code", rawURL: "mqtt://broker.example.invalid/t", params: types.Params{"websocketpath": "/mqtt"},
+			change: func(config *mqtt.Config) { config.Port = 8083 },
+			want:   "broker.example.invalid:8083",
+		},
+		{
+			name: "default port set in code", rawURL: "mqtt://broker.example.invalid/t", params: types.Params{"websocketpath": "/mqtt"},
+			change: func(config *mqtt.Config) { config.Port = mqtt.DefaultPort },
+			want:   "broker.example.invalid:1883",
+		},
+	}
 
-		// sends is the number of concurrent sends.
-		const sends = 5
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		manager := mocks.NewMockConnectionManager(t)
-		manager.EXPECT().AwaitConnection(mock.Anything).Return(nil).Times(sends)
-		manager.EXPECT().Publish(mock.Anything, mock.Anything).Return(&paho.PublishResponse{}, nil).Times(sends)
+			var dialed dialRecord
 
-		service := newMockedService(t, mockBrokerURL, manager)
+			// The send ends at once, because an unverified certificate is permanent.
+			service := newService(t, tt.rawURL, func(_ context.Context, _, address string) (net.Conn, error) {
+				dialed.add(address)
+
+				return nil, &tls.CertificateVerificationError{UnverifiedCertificates: nil, Err: errors.New("no broker")}
+			}, t.Output())
+
+			if tt.change != nil {
+				tt.change(service.Config)
+			}
+
+			config := *service.Config
+
+			require.ErrorContains(t, service.Send("message", &tt.params), "no broker")
+			assert.Equal(t, []string{tt.want}, dialed.list())
+			assert.Equal(t, config, *service.Config)
+		})
+	}
+}
+
+// TestIntegrationPayload verifies that a message reaches the broker byte for byte.
+func TestIntegrationPayload(t *testing.T) {
+	t.Parallel()
+
+	every := make([]byte, 256)
+	for i := range every {
+		every[i] = byte(i)
+	}
+
+	// tests lists messages by name.
+	tests := map[string]string{
+		"empty":            "",
+		"1 MiB":            strings.Repeat("x", 1<<20),
+		"unicode":          "Hello 👋 世界 こんにちは مرحبا بالعالم Привет мир Test™ © • ★ ♠",
+		"white space":      " \tLine1\nLine2\r\n\n ",
+		"every byte value": string(every),
+	}
+
+	for name, message := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				require.NoError(t, newService(t, brokerURL, broker.Dial, t.Output()).Send(message, nil))
+				synctest.Wait()
+
+				assert.Equal(t, []string{message}, payloads(broker.Conns()[0]))
+			})
+		})
+	}
+}
+
+// TestIntegrationConcurrentSends verifies that sends at the same time share the
+// connection that one of them opens.
+func TestIntegrationConcurrentSends(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
+
+		// sends is the number of sends.
+		const sends = 20
 
 		errs := make(chan error, sends)
 		for range sends {
-			go func() { errs <- service.Send("Message", nil) }()
+			go func() { errs <- service.Send("message", nil) }()
 		}
 
 		for range sends {
 			require.NoError(t, <-errs)
 		}
-	})
 
-	t.Run("failure after success", func(t *testing.T) {
-		t.Parallel()
-
-		manager := mocks.NewMockConnectionManager(t)
-		manager.EXPECT().AwaitConnection(mock.Anything).Return(nil).Once()
-		manager.EXPECT().Publish(mock.Anything, mock.Anything).Return(&paho.PublishResponse{}, nil).Once()
-		manager.EXPECT().AwaitConnection(mock.Anything).Return(context.DeadlineExceeded).Once()
-
-		service := newMockedService(t, mockBrokerURL, manager)
-
-		require.NoError(t, service.Send("First message", nil))
-		require.ErrorIs(t, service.Send("Second message", nil), context.DeadlineExceeded)
+		conns := broker.Conns()
+		require.Len(t, conns, 1)
+		assert.Len(t, conns[0].Received[*packet.Publish](), sends)
 	})
 }
 
-// TestIntegrationClose verifies that Close disconnects an injected connection
-// manager once, even when called again, and reports a disconnect failure with
-// its cause.
-func TestIntegrationClose(t *testing.T) {
+// TestIntegrationReasonCodes verifies what a send makes of the broker's answer to a
+// message.
+//
+// A failure is a PublishError with the code and the reason, without the password that
+// the reason repeats. Any other code is a remark, which is logged. Packet Identifier not
+// found in a PUBCOMP is a success, because the broker has the message by then.
+func TestIntegrationReasonCodes(t *testing.T) {
 	t.Parallel()
 
-	// tests lists disconnect results with the error Close should match.
+	// tests lists the answers to a message at QoS 1, or at QoS 2 when there is a PUBCOMP
+	// or a PUBREC.
 	tests := []struct {
-		disconnectErr error
-		name          string
+		answer packet.Packet
+		want   *mqtt.PublishError
+		name   string
+		log    string
 	}{
-		{name: "success"},
-		{name: "disconnect error", disconnectErr: errDisconnect},
-		{name: "disconnect canceled", disconnectErr: context.Canceled},
-		{name: "disconnect deadline", disconnectErr: context.DeadlineExceeded},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			manager := mocks.NewMockConnectionManager(t)
-			manager.EXPECT().AwaitConnection(mock.Anything).Return(nil).Once()
-			manager.EXPECT().Publish(mock.Anything, mock.Anything).Return(&paho.PublishResponse{}, nil).Once()
-			manager.EXPECT().Disconnect(mock.Anything).Return(tt.disconnectErr).Once()
-
-			service := newMockedService(t, mockBrokerURL, manager)
-
-			require.NoError(t, service.Send("Test message", nil))
-
-			err := service.Close()
-			if tt.disconnectErr == nil {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, tt.disconnectErr)
-				assert.True(t, strings.HasPrefix(err.Error(), "disconnecting from MQTT broker"), "error %q", err)
-			}
-
-			require.NoError(t, service.Close(), "a second Close must not disconnect again")
-		})
-	}
-}
-
-// TestIntegrationTimeouts verifies that a send gives the connection wait and
-// the publish 10 seconds together, and that Close gives the disconnect 5
-// seconds, against a connection manager that never answers.
-func TestIntegrationTimeouts(t *testing.T) {
-	t.Parallel()
-
-	// blockUntilDone returns the context's error once it ends.
-	blockUntilDone := func(ctx context.Context) error {
-		<-ctx.Done()
-
-		return ctx.Err()
-	}
-
-	// tests lists connection manager behaviors with the operation to run, the
-	// time it should take, and the error prefix it should report.
-	tests := []struct {
-		expect      func(manager *mocks.MockConnectionManager)
-		run         func(service *mqtt.Service) error
-		name        string
-		wantPrefix  string
-		wantElapsed time.Duration
-	}{
+		{name: "success", answer: &packet.PubAck{ReasonCode: packet.Success}},
 		{
-			name: "connection wait",
-			expect: func(manager *mocks.MockConnectionManager) {
-				manager.EXPECT().AwaitConnection(mock.Anything).RunAndReturn(blockUntilDone).Once()
-			},
-			run:         func(service *mqtt.Service) error { return service.Send("Test message", nil) },
-			wantPrefix:  "connecting to MQTT broker",
-			wantElapsed: publishTimeout,
+			name: "no subscribers", answer: &packet.PubAck{ReasonCode: packet.NoMatchingSubscribers},
+			log: "WARN publish completed with a reason code code=16",
 		},
 		{
-			name: "publish after a slow connection wait",
-			expect: func(manager *mocks.MockConnectionManager) {
-				manager.EXPECT().AwaitConnection(mock.Anything).RunAndReturn(func(context.Context) error {
-					time.Sleep(4 * time.Second)
-
-					return nil
-				}).Once()
-				manager.EXPECT().Publish(mock.Anything, mock.Anything).
-					RunAndReturn(func(ctx context.Context, _ *paho.Publish) (*paho.PublishResponse, error) {
-						return nil, blockUntilDone(ctx)
-					}).Once()
-			},
-			run:         func(service *mqtt.Service) error { return service.Send("Test message", nil) },
-			wantPrefix:  "publishing to MQTT topic",
-			wantElapsed: publishTimeout,
+			name: "refused without a reason", answer: &packet.PubAck{ReasonCode: packet.QuotaExceeded},
+			want: &mqtt.PublishError{ReasonCode: 0x97},
 		},
 		{
-			name: "disconnect",
-			expect: func(manager *mocks.MockConnectionManager) {
-				manager.EXPECT().Disconnect(mock.Anything).RunAndReturn(blockUntilDone).Once()
+			name: "refused with a reason",
+			answer: &packet.PubAck{
+				ReasonCode: packet.NotAuthorized, Properties: &packet.Properties{ReasonString: "user:hunter2 may not\nwrite"},
 			},
-			run:         func(service *mqtt.Service) error { return service.Close() },
-			wantPrefix:  "disconnecting from MQTT broker",
-			wantElapsed: disconnectTimeout,
+			want: &mqtt.PublishError{ReasonCode: 0x87, ReasonString: "user:[redacted] may not write"},
 		},
+		{
+			name: "refused at QoS 2",
+			answer: &packet.PubRec{
+				ReasonCode: packet.NotAuthorized, Properties: &packet.Properties{ReasonString: "hunter2 may not write"},
+			},
+			want: &mqtt.PublishError{ReasonCode: 0x87, ReasonString: "[redacted] may not write"},
+		},
+		{name: "unknown at the end of QoS 2", answer: &packet.PubComp{ReasonCode: packet.PacketIdentifierNotFound}},
 	}
 
 	for _, tt := range tests {
@@ -561,184 +346,59 @@ func TestIntegrationTimeouts(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				manager := mocks.NewMockConnectionManager(t)
-				tt.expect(manager)
+				var logs syncBuffer
 
-				service := newMockedService(t, mockBrokerURL, manager)
-
-				start := time.Now()
-				err := tt.run(service)
-
-				assert.Equal(t, tt.wantElapsed, time.Since(start))
-				require.ErrorIs(t, err, context.DeadlineExceeded)
-				assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), "error %q does not start with %q", err, tt.wantPrefix)
-			})
-		})
-	}
-}
-
-// TestIntegrationInitializeErrors verifies that Initialize rejects a URL
-// without a topic or with a QoS outside the enum.
-func TestIntegrationInitializeErrors(t *testing.T) {
-	t.Parallel()
-
-	// tests lists invalid URLs with the error or message Initialize should
-	// report.
-	tests := []struct {
-		wantErr error
-		name    string
-		rawURL  string
-		wantMsg string
-	}{
-		{name: "missing topic", rawURL: "mqtt://broker.example.com", wantErr: mqtt.ErrTopicRequired},
-		{name: "trailing slash only", rawURL: "mqtt://broker.example.com/", wantErr: mqtt.ErrTopicRequired},
-		{name: "QoS out of range", rawURL: mockBrokerURL + "?qos=3", wantMsg: `"qos"`},
-		{name: "QoS not a level", rawURL: mockBrokerURL + "?qos=invalid", wantMsg: `"qos"`},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			serviceURL, err := url.Parse(tt.rawURL)
-			require.NoError(t, err)
-
-			err = (&mqtt.Service{}).Initialize(serviceURL, log.New(t.Output(), "", 0))
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-			} else {
-				require.ErrorContains(t, err, tt.wantMsg)
-			}
-		})
-	}
-}
-
-// TestIntegrationBrokerConnect verifies that the first send dials the URL's
-// broker address and connects with the client identifier, session setting, and
-// percent-decoded credentials from the URL, including a password without a
-// username, which MQTT v5 allows. A URL without a client identifier connects
-// with shoutrrr followed by 12 random base32 characters.
-func TestIntegrationBrokerConnect(t *testing.T) {
-	t.Parallel()
-
-	// tests lists service URLs with the address the service should dial and
-	// the CONNECT packet the broker should receive. An empty client
-	// identifier stands for a generated one.
-	tests := []struct {
-		name     string
-		rawURL   string
-		wantAddr string
-		want     brokerConnect
-	}{
-		{
-			name:     "defaults",
-			rawURL:   pipeBrokerURL,
-			wantAddr: "broker.example.invalid:1883",
-			want:     brokerConnect{cleanStart: true},
-		},
-		{
-			name:     "username and password",
-			rawURL:   "mqtt://user:pass@broker.example.invalid/test/topic",
-			wantAddr: "broker.example.invalid:1883",
-			want: brokerConnect{
-				cleanStart: true,
-				username:   "user", usernameFlag: true, password: "pass", passwordFlag: true,
-			},
-		},
-		{
-			name:     "percent-encoded credentials",
-			rawURL:   "mqtt://user%40domain:pass%40word@broker.example.invalid/test/topic",
-			wantAddr: "broker.example.invalid:1883",
-			want: brokerConnect{
-				cleanStart: true,
-				username:   "user@domain", usernameFlag: true, password: "pass@word", passwordFlag: true,
-			},
-		},
-		{
-			name:     "password without username",
-			rawURL:   "mqtt://:token@broker.example.invalid/test/topic",
-			wantAddr: "broker.example.invalid:1883",
-			want:     brokerConnect{cleanStart: true, password: "token", passwordFlag: true},
-		},
-		{
-			name:     "username only",
-			rawURL:   "mqtt://user@broker.example.invalid/test/topic",
-			wantAddr: "broker.example.invalid:1883",
-			want:     brokerConnect{cleanStart: true, username: "user", usernameFlag: true},
-		},
-		{
-			name:     "omitted host",
-			rawURL:   "mqtt:///test/topic",
-			wantAddr: "localhost:1883",
-			want:     brokerConnect{cleanStart: true},
-		},
-		{
-			name:     "IPv6 broker",
-			rawURL:   "mqtt://[2001:db8::1]/test/topic",
-			wantAddr: "[2001:db8::1]:1883",
-			want:     brokerConnect{cleanStart: true},
-		},
-		{
-			name:     "client identifier, persistent session, and custom port",
-			rawURL:   "mqtt://broker.example.invalid:1884/test/topic?clientid=custom-client&cleansession=no",
-			wantAddr: "broker.example.invalid:1884",
-			want:     brokerConnect{clientID: "custom-client", cleanStart: false},
-		},
-		{
-			name:     "mqtts with TLS disabled",
-			rawURL:   "mqtts://broker.example.invalid/test/topic?disabletls=yes",
-			wantAddr: "broker.example.invalid:1883",
-			want:     brokerConnect{cleanStart: true},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				broker := &pipeBroker{}
-				service := newBrokerService(t, tt.rawURL, broker)
-
-				require.NoError(t, service.Send("message", nil))
-				synctest.Wait()
-
-				assert.Equal(t, []string{tt.wantAddr}, broker.dialedAddrs())
-
-				sessions := broker.dialed()
-				require.Len(t, sessions, 1)
-
-				got := sessions[0].connected()
-				if tt.want.clientID == "" {
-					assert.Regexp(t, `^shoutrrr[A-Z2-7]{12}$`, got.clientID)
-					got.clientID = ""
+				qos := "2"
+				if tt.answer.Type() == packet.TypePubAck {
+					qos = "1"
 				}
 
-				assert.Equal(t, tt.want, got)
-				assert.Len(t, sessions[0].received(), 1)
+				broker := mqtttest.NewBroker(t)
+				broker.Answer = answerMessage(tt.answer)
+				service := newService(t, "mqtt://user:hunter2@broker.example.invalid/test/topic?qos="+qos, broker.Dial, &logs)
+
+				err := service.Send("message", nil)
+
+				if tt.want == nil {
+					require.NoError(t, err)
+				} else {
+					got, ok := errors.AsType[mqtt.PublishError](err)
+					require.True(t, ok, "error %v is not a PublishError", err)
+					assert.Equal(t, *tt.want, got)
+				}
+
+				assert.Equal(t, tt.log, strings.Join(warnings(logs.String())[1:], "\n"))
 			})
 		})
 	}
 }
 
-// TestIntegrationDisconnectEndsCleanSession verifies the session a graceful
-// disconnect leaves on the broker. With a clean session, the DISCONNECT asks
-// the broker to discard the session at once, since no later connection
-// resumes it. With cleansession=no, it keeps the interval the CONNECT asked
-// for, so a later connection with the same client ID can resume the session.
-func TestIntegrationDisconnectEndsCleanSession(t *testing.T) {
+// TestIntegrationRefusedLogin verifies that a send fails at once when the broker refuses
+// the login, on both versions of MQTT. The error has the reason, without the credential
+// that the broker repeats.
+func TestIntegrationRefusedLogin(t *testing.T) {
 	t.Parallel()
 
-	// tests lists service URLs with the Session Expiry Interval the DISCONNECT
-	// should carry, nil for none.
+	// tests lists logins with the error.
 	tests := []struct {
-		want   *uint32
-		name   string
-		rawURL string
+		name     string
+		userinfo string
+		reason   string
+		want     string
+		version  packet.Version
 	}{
-		{name: "clean session", rawURL: pipeBrokerURL, want: new(uint32(0))},
-		{name: "persistent session", rawURL: pipeBrokerURL + "?clientid=app&cleansession=no"},
+		{
+			name: "password", userinfo: "user:hunter2@", version: packet.V5, reason: "user/hunter2 is unknown",
+			want: `broker refused the connection: Bad User Name or Password (0x86): "user/[redacted] is unknown"`,
+		},
+		{
+			name: "token as the username", userinfo: "t0ken@", version: packet.V5, reason: "t0ken is unknown",
+			want: `broker refused the connection: Bad User Name or Password (0x86): "[redacted] is unknown"`,
+		},
+		{
+			name: "3.1.1", userinfo: "user:hunter2@", version: packet.V311,
+			want: "broker refused the connection: Bad User Name or Password (0x86)",
+		},
 	}
 
 	for _, tt := range tests {
@@ -746,78 +406,232 @@ func TestIntegrationDisconnectEndsCleanSession(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				broker := &pipeBroker{}
-				service := newBrokerService(t, tt.rawURL, broker)
+				var logs syncBuffer
 
-				require.NoError(t, service.Send("message", nil))
-				require.NoError(t, service.Close())
-				synctest.Wait()
+				refusal := &packet.ConnAck{ReasonCode: packet.BadUserNameOrPassword}
+				if tt.reason != "" {
+					refusal.Properties = &packet.Properties{ReasonString: tt.reason}
+				}
 
-				sessions := broker.dialed()
-				require.Len(t, sessions, 1)
-				require.True(t, sessions[0].sawDisconnect())
-				assert.Equal(t, tt.want, sessions[0].disconnectSessionExpiry())
+				broker := mqtttest.NewBroker(t)
+				broker.Version = tt.version
+				broker.Answer = answerLogin(refusal)
+				service := newService(t, "mqtt://"+tt.userinfo+"broker.example.invalid/t", broker.Dial, &logs)
+
+				start := time.Now()
+				err := service.Send("message", nil)
+
+				require.EqualError(t, err, "connecting to MQTT broker: "+tt.want)
+				assert.Zero(t, time.Since(start))
+				assert.Equal(t, "WARN sending without TLS\n", logs.String())
 			})
 		})
 	}
 }
 
-// TestIntegrationBrokerMaximumPacketSize verifies that a send fails before
-// the publish when its packet would exceed the Maximum Packet Size the
-// broker's CONNACK announced, and that a smaller message still reaches the
-// broker. The test topic makes a QoS 0 packet 15 bytes larger than its
-// payload.
-func TestIntegrationBrokerMaximumPacketSize(t *testing.T) {
+// TestIntegrationLoggedRefusal verifies that the credential of the login stays out of the
+// log when the broker repeats it in a packet that no send is waiting for.
+//
+// The broker is busy at first, which the client logs before it tries again. It then ends
+// the connection with a remark.
+func TestIntegrationLoggedRefusal(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		broker := &pipeBroker{maxPacketSize: 100}
-		service := newBrokerService(t, pipeBrokerURL, broker)
+		var logs syncBuffer
 
-		require.NoError(t, service.Send(strings.Repeat("a", 85), nil))
-		require.ErrorIs(t, service.Send(strings.Repeat("b", 86), nil), mqtt.ErrMessageTooLarge)
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+			first := broker.Conns()[0] == conn
+
+			switch received.(type) {
+			case *packet.Connect:
+				if first {
+					conn.Send(&packet.ConnAck{
+						ReasonCode: packet.ServerBusy, Properties: &packet.Properties{ReasonString: "hunter2 has to wait"},
+					})
+
+					return
+				}
+			case *packet.Publish:
+				conn.Send(&packet.Disconnect{
+					ReasonCode: packet.AdministrativeAction, Properties: &packet.Properties{ReasonString: "bye hunter2"},
+				})
+
+				return
+			default:
+			}
+
+			conn.Accept(received)
+		}
+
+		service := newService(t, "mqtt://user:hunter2@broker.example.invalid/t", broker.Dial, &logs)
+
+		require.NoError(t, service.Send("message", nil))
 		synctest.Wait()
 
-		sessions := broker.dialed()
-		require.Len(t, sessions, 1)
-		assert.Equal(t, []string{strings.Repeat("a", 85)}, payloads(sessions[0].received()))
+		assert.Equal(t, strings.Join([]string{
+			"WARN sending without TLS",
+			`WARN MQTT client error error="broker refused the connection: Server busy (0x89): \"[redacted] has to wait\""`,
+			`WARN connection ended error="connection lost: broker ended the connection: Administrative action (0x98): \"bye [redacted]\""`,
+		}, "\n"), strings.Join(warnings(logs.String()), "\n"))
 	})
 }
 
-// TestIntegrationBrokerPublish verifies that a published message reaches the
-// broker byte for byte with the URL's topic, QoS, and retain flag, and that
-// the send completes the QoS 1 and QoS 2 acknowledgement flows.
-func TestIntegrationBrokerPublish(t *testing.T) {
+// TestIntegrationLostMessageError verifies that a send that runs out of time tells why
+// the broker ended the connection, without the password that the broker repeats.
+func TestIntegrationLostMessageError(t *testing.T) {
 	t.Parallel()
 
-	// binaryLike holds every byte value once.
-	var binaryLike strings.Builder
-	for i := range 256 {
-		binaryLike.WriteByte(byte(i))
+	synctest.Test(t, func(t *testing.T) {
+		broker := mqtttest.NewBroker(t)
+		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+			switch received.(type) {
+			case *packet.Connect:
+				conn.Send(&packet.ConnAck{SessionPresent: broker.Conns()[0] != conn})
+			case *packet.Publish:
+				conn.Send(&packet.Disconnect{
+					ReasonCode: packet.QuotaExceeded, Properties: &packet.Properties{ReasonString: "hunter2 sends too much"},
+				})
+			default:
+				conn.Accept(received)
+			}
+		}
+		service := newService(t, "mqtt://user:hunter2@broker.example.invalid/t?qos=1", broker.Dial, t.Output())
+
+		err := service.Send("message", nil)
+
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, `Quota exceeded (0x97): "[redacted] sends too much"`)
+		assert.NotContains(t, err.Error(), "hunter2")
+	})
+}
+
+// TestIntegrationPasswordAloneOn311 verifies that a password without a username fails at
+// once on a broker with MQTT 3.1.1, which has no such login.
+func TestIntegrationPasswordAloneOn311(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		broker := mqtttest.NewBroker(t)
+		broker.Version = packet.V311
+		service := newService(t, "mqtt://:token@broker.example.invalid/t", broker.Dial, t.Output())
+
+		start := time.Now()
+		err := service.Send("message", nil)
+
+		require.ErrorContains(t, err, "connecting to MQTT broker: ")
+		require.ErrorContains(t, err, "user name")
+		assert.NotContains(t, err.Error(), "token")
+		assert.Zero(t, time.Since(start))
+	})
+}
+
+// TestIntegrationTimeouts verifies that a send gives the connection and the message 10
+// seconds together, and that the end of its context ends it earlier.
+func TestIntegrationTimeouts(t *testing.T) {
+	t.Parallel()
+
+	errDown := errors.New("broker is down")
+
+	// tests lists a broker's behavior with the time and the error of a send at QoS 1. A
+	// time to live is the time after which the test cancels the send.
+	tests := []struct {
+		answer     func(conn *mqtttest.Conn, received packet.Packet)
+		dialErr    error
+		wantErr    error
+		name       string
+		wantPrefix string
+		timeToLive time.Duration
+		wantTime   time.Duration
+	}{
+		{
+			name: "unreachable", dialErr: errDown, wantErr: errDown,
+			wantPrefix: "connecting to MQTT broker: context deadline exceeded: ", wantTime: 10 * time.Second,
+		},
+		{
+			name: "no answer to the login", answer: answerLogin(nil), wantErr: context.DeadlineExceeded,
+			wantPrefix: "connecting to MQTT broker: ", wantTime: 10 * time.Second,
+		},
+		{
+			name:    "no answer to the message after a slow login",
+			wantErr: context.DeadlineExceeded,
+			answer: func(conn *mqtttest.Conn, received packet.Packet) {
+				switch received.(type) {
+				case *packet.Connect:
+					time.Sleep(4 * time.Second)
+				case *packet.Publish:
+					return
+				default:
+				}
+
+				conn.Accept(received)
+			},
+			wantPrefix: `publishing to MQTT topic "test/topic": `, wantTime: 10 * time.Second,
+		},
+		{
+			name: "canceled during the login", answer: answerLogin(nil), timeToLive: time.Second,
+			wantErr: context.Canceled, wantPrefix: "connecting to MQTT broker: ", wantTime: time.Second,
+		},
+		{
+			name: "canceled during the message", answer: answerMessage(nil), timeToLive: time.Second,
+			wantErr: context.Canceled, wantPrefix: `publishing to MQTT topic "test/topic": `, wantTime: time.Second,
+		},
 	}
 
-	// tests lists URL queries and messages with the publish the broker should
-	// receive. The topic is always test/topic.
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				if tt.answer != nil {
+					broker.Answer = tt.answer
+				}
+
+				dial := broker.Dial
+				if tt.dialErr != nil {
+					dial = func(context.Context, string, string) (net.Conn, error) { return nil, tt.dialErr }
+				}
+
+				service := newService(t, brokerURL+"?qos=1", dial, t.Output())
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				if tt.timeToLive != 0 {
+					time.AfterFunc(tt.timeToLive, cancel)
+				}
+
+				start := time.Now()
+				err := service.SendContext(ctx, "message", nil)
+
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), "error %q does not start with %q", err, tt.wantPrefix)
+				assert.Equal(t, tt.wantTime, time.Since(start))
+			})
+		})
+	}
+}
+
+// TestIntegrationPacketSizeLimit verifies that a message larger than the broker accepts
+// fails without being sent, and that the connection stays in use. The test topic makes a
+// packet at QoS 0 15 bytes larger than its payload. One at QoS 1 has 2 more bytes for its
+// identifier.
+func TestIntegrationPacketSizeLimit(t *testing.T) {
+	t.Parallel()
+
+	// tests lists sizes of a payload for a limit of 100 bytes.
 	tests := []struct {
 		name    string
 		query   string
-		message string
-		qos     byte
-		retain  bool
+		payload int
+		wantErr bool
 	}{
-		{name: "basic message", message: "Hello, MQTT!"},
-		{name: "empty message", message: ""},
-		{name: "1 MiB message", message: strings.Repeat("x", 1024*1024)},
-		{name: "unicode", message: "Hello 👋 世界 こんにちは مرحبا بالعالم Привет мир Test™ © • ★ ♠"},
-		{name: "newlines and tabs", message: "Line1\nLine2\r\nLine3\n\nColumn1\tColumn2"},
-		{name: "whitespace only", message: " \t\n\r "},
-		{name: "JSON", message: `{"key": "value", "nested": {"array": [1, 2, 3]}}`},
-		{name: "XML", message: `<message><to>user</to><from>sender</from><body>Hello</body></message>`},
-		{name: "HTML entities", message: `<tag> & "quoted" 'apostrophe'`},
-		{name: "every byte value", message: binaryLike.String()},
-		{name: "retained", query: "?retained=yes", message: "retained", retain: true},
-		{name: "QoS 1", query: "?qos=1", message: "at least once", qos: 1},
-		{name: "QoS 2", query: "?qos=2", message: "exactly once", qos: 2},
+		{name: "at the limit", payload: 85},
+		{name: "above the limit", payload: 86, wantErr: true},
+		{name: "at the limit with an identifier", query: "?qos=1", payload: 83},
+		{name: "above the limit with an identifier", query: "?qos=1", payload: 84, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -825,33 +639,51 @@ func TestIntegrationBrokerPublish(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				broker := &pipeBroker{}
-				service := newBrokerService(t, pipeBrokerURL+tt.query, broker)
+				broker := mqtttest.NewBroker(t)
+				broker.Answer = answerLogin(&packet.ConnAck{Properties: &packet.Properties{MaximumPacketSize: 100}})
+				service := newService(t, brokerURL+tt.query, broker.Dial, t.Output())
+				message := strings.Repeat("a", tt.payload)
+				want := []string{message, "after"}
 
-				require.NoError(t, service.Send(tt.message, nil))
+				err := service.Send(message, nil)
+				if tt.wantErr {
+					require.ErrorIs(t, err, mqtt.ErrMessageTooLarge)
+					require.ErrorContains(t, err, "101 bytes")
+
+					want = want[1:]
+				} else {
+					require.NoError(t, err)
+				}
+
+				require.NoError(t, service.Send("after", nil))
 				synctest.Wait()
 
-				sessions := broker.dialed()
-				require.Len(t, sessions, 1)
-				assert.Equal(t, []brokerPublish{{topic: "test/topic", payload: tt.message, qos: tt.qos, retain: tt.retain}}, sessions[0].received())
+				conns := broker.Conns()
+				require.Len(t, conns, 1)
+				assert.Equal(t, want, payloads(conns[0]))
 			})
 		})
 	}
 }
 
-// TestIntegrationBrokerRejects verifies that a publish the broker rejects in
-// its PUBACK for QoS 1 or its PUBREC for QoS 2 fails the send with a
-// PublishError that carries the broker's reason code and reason string.
-func TestIntegrationBrokerRejects(t *testing.T) {
+// TestIntegrationTLS verifies that a connection with TLS checks the certificate of the
+// broker, and that a send fails at once when it does not fit. The certificate of the
+// test comes from an authority that the client does not know.
+func TestIntegrationTLS(t *testing.T) {
 	t.Parallel()
 
-	// tests lists the QoS levels whose acknowledgement the broker rejects.
+	certificates := httptest.NewTLSServer(nil)
+	certificate := certificates.TLS.Certificates[0]
+	certificates.Close()
+
+	// tests lists queries with the start of the error.
 	tests := []struct {
-		name  string
-		query string
+		name    string
+		query   string
+		wantErr string
 	}{
-		{name: "QoS 1", query: "?qos=1"},
-		{name: "QoS 2", query: "?qos=2"},
+		{name: "verified", wantErr: "connecting to MQTT broker: TLS handshake: tls: failed to verify certificate: "},
+		{name: "not verified", query: "?skiptlsverify=yes"},
 	}
 
 	for _, tt := range tests {
@@ -859,378 +691,431 @@ func TestIntegrationBrokerRejects(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				broker := &pipeBroker{ackCode: 0x87, ackReason: "Not authorized"}
-				service := newBrokerService(t, pipeBrokerURL+tt.query, broker)
+				broker := mqtttest.NewBroker(t)
+				broker.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
+				service := newService(t, "mqtts://broker.example.invalid/t"+tt.query, broker.Dial, t.Output())
 
-				err := service.Send("denied", nil)
+				start := time.Now()
+				err := service.Send("message", nil)
 
-				publishErr, ok := errors.AsType[mqtt.PublishError](err)
-				require.True(t, ok, "error %v is not a PublishError", err)
-				assert.Equal(t, mqtt.PublishError{ReasonCode: 0x87, ReasonString: "Not authorized"}, publishErr)
+				assert.Zero(t, time.Since(start))
+
+				if tt.wantErr != "" {
+					require.ErrorContains(t, err, tt.wantErr)
+
+					return
+				}
+
+				require.NoError(t, err)
+				synctest.Wait()
+				assert.Equal(t, []string{"message"}, payloads(broker.Conns()[0]))
 			})
 		})
 	}
 }
 
-// TestIntegrationOwnedConnection verifies the lifecycle of a connection the
-// service opens with the real MQTT client: it outlives the publish timeout,
-// is disconnected once idle or closed, and the next send reconnects.
-func TestIntegrationOwnedConnection(t *testing.T) {
+// TestIntegrationInvalidConfig verifies that a send checks a config built in code as
+// reading a URL does. An invalid one fails before the connection is opened.
+func TestIntegrationInvalidConfig(t *testing.T) {
 	t.Parallel()
 
-	t.Run("outlives the publish timeout", func(t *testing.T) {
-		t.Parallel()
+	// tests lists changes to a valid config with the errors.
+	tests := []struct {
+		change func(config *mqtt.Config)
+		name   string
+		want   []error
+	}{
+		{name: "empty", change: func(config *mqtt.Config) { *config = mqtt.Config{} }, want: []error{mqtt.ErrTopicRequired}},
+		{
+			name: "host with a port", change: func(config *mqtt.Config) { config.Host = "broker.example.com:1883" },
+			want: []error{serviceurl.ErrInvalidHost},
+		},
+		{name: "wildcard topic", change: func(config *mqtt.Config) { config.Topic = "sensors/+" }, want: []error{mqtt.ErrInvalidTopic}},
+		{
+			name: "QoS above 2", change: func(config *mqtt.Config) { config.QoS = 3 },
+			want: []error{mqtt.ErrInvalidQoS, format.ErrInvalidEnumValue},
+		},
+		{
+			name: "QoS below 0", change: func(config *mqtt.Config) { config.QoS = -1 },
+			want: []error{mqtt.ErrInvalidQoS, format.ErrInvalidEnumValue},
+		},
+	}
 
-		synctest.Test(t, func(t *testing.T) {
-			broker := &pipeBroker{}
-			service := newBrokerService(t, pipeBrokerURL, broker)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-			require.NoError(t, service.Send("first", nil))
+			broker := mqtttest.NewBroker(t)
+			service := newService(t, brokerURL, broker.Dial, t.Output())
+			tt.change(service.Config)
 
-			time.Sleep(publishTimeout + time.Second)
+			err := service.Send("message", nil)
 
-			require.NoError(t, service.Send("second", nil))
-			synctest.Wait()
+			for _, want := range tt.want {
+				require.ErrorIs(t, err, want)
+			}
 
-			sessions := broker.dialed()
-			require.Len(t, sessions, 1)
-			assert.Equal(t, []string{"first", "second"}, payloads(sessions[0].received()))
+			assert.Empty(t, broker.Conns())
 		})
-	})
-
-	t.Run("idle disconnect and reconnect", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			broker := &pipeBroker{}
-			service := newBrokerService(t, pipeBrokerURL, broker)
-
-			require.NoError(t, service.Send("first", nil))
-
-			time.Sleep(idleTimeout + time.Second)
-			synctest.Wait()
-
-			sessions := broker.dialed()
-			require.Len(t, sessions, 1)
-			assert.True(t, sessions[0].sawDisconnect(), "the idle connection must be disconnected")
-
-			require.NoError(t, service.Send("second", nil))
-			synctest.Wait()
-
-			sessions = broker.dialed()
-			require.Len(t, sessions, 2)
-			assert.Equal(t, []string{"second"}, payloads(sessions[1].received()))
-		})
-	})
-
-	t.Run("close and reconnect", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			broker := &pipeBroker{}
-			service := newBrokerService(t, pipeBrokerURL, broker)
-
-			require.NoError(t, service.Send("first", nil))
-			require.NoError(t, service.Close())
-			require.NoError(t, service.Close())
-			synctest.Wait()
-
-			sessions := broker.dialed()
-			require.Len(t, sessions, 1)
-			assert.True(t, sessions[0].sawDisconnect())
-
-			require.NoError(t, service.Send("second", nil))
-			assert.Len(t, broker.dialed(), 2)
-		})
-	})
-}
-
-// newMockedService returns a service initialized from rawURL that logs to the
-// test output and publishes through manager.
-//
-// Parameters:
-//   - t: the test.
-//   - rawURL: the service URL.
-//   - manager: the connection manager to inject.
-//
-// Returns:
-//   - *mqtt.Service: the service.
-func newMockedService(t *testing.T, rawURL string, manager mqtt.ConnectionManager) *mqtt.Service {
-	t.Helper()
-
-	serviceURL, err := url.Parse(rawURL)
-	require.NoError(t, err)
-
-	service := &mqtt.Service{}
-	require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "", 0)))
-	service.SetConnectionManager(manager)
-
-	return service
-}
-
-// newBrokerService returns a service initialized from rawURL whose
-// connections are dialed to broker through net.Pipe, and closes it when the
-// test ends.
-//
-// Parameters:
-//   - t: the test.
-//   - rawURL: the service URL.
-//   - broker: the in-process broker that serves each dialed connection.
-//
-// Returns:
-//   - *mqtt.Service: the service.
-func newBrokerService(t *testing.T, rawURL string, broker *pipeBroker) *mqtt.Service {
-	t.Helper()
-
-	serviceURL, err := url.Parse(rawURL)
-	require.NoError(t, err)
-
-	service := &mqtt.Service{}
-	require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "", 0)))
-	service.SetDialContext(broker.dial)
-
-	t.Cleanup(func() { _ = service.Close() })
-
-	return service
-}
-
-// acknowledgement returns the broker's answer to publish: nothing for QoS 0,
-// a PUBACK for QoS 1, and a PUBREC for QoS 2.
-//
-// Parameters:
-//   - publish: the received PUBLISH packet.
-//   - code: the reason code of the answer.
-//   - reason: the reason string of the answer.
-//
-// Returns:
-//   - io.WriterTo: the answer, or nil for QoS 0.
-func acknowledgement(publish *packets.Publish, code byte, reason string) io.WriterTo {
-	properties := &packets.Properties{ReasonString: reason}
-
-	switch publish.QoS {
-	case 1:
-		return &packets.Puback{PacketID: publish.PacketID, ReasonCode: code, Properties: properties}
-	case 2:
-		return &packets.Pubrec{PacketID: publish.PacketID, ReasonCode: code, Properties: properties}
-	default:
-		return nil
 	}
 }
 
-// writeReplies writes each reply to conn until replies is closed. After a
-// failed write it discards the remaining replies.
+// TestIntegrationInitializeErrors verifies that Initialize rejects a URL without a topic
+// or with a QoS outside the enum.
+func TestIntegrationInitializeErrors(t *testing.T) {
+	t.Parallel()
+
+	// tests lists invalid URLs with the text of the error.
+	tests := map[string]string{
+		"mqtt://broker.example.com":           mqtt.ErrTopicRequired.Error(),
+		"mqtt://broker.example.com/":          mqtt.ErrTopicRequired.Error(),
+		"mqtt://broker.example.com/t?qos=3":   `"qos"`,
+		"mqtt://broker.example.com/t?qos=bad": `"qos"`,
+	}
+
+	for rawURL, want := range tests {
+		t.Run(rawURL, func(t *testing.T) {
+			t.Parallel()
+
+			serviceURL, err := url.Parse(rawURL)
+			require.NoError(t, err)
+
+			err = (&mqtt.Service{}).Initialize(serviceURL, log.New(t.Output(), "", 0))
+			require.ErrorContains(t, err, want)
+		})
+	}
+}
+
+// TestIntegrationWarnings verifies that each warning about the settings of a connection
+// is logged once, even when a later send opens the connection again. Initializing the
+// service again lets each one appear again.
+func TestIntegrationWarnings(t *testing.T) {
+	t.Parallel()
+
+	// tests lists service URLs, params and changes to the config with the warnings.
+	tests := []struct {
+		change func(config *mqtt.Config)
+		params *types.Params
+		name   string
+		rawURL string
+		want   []string
+	}{
+		{name: "plain mqtt", rawURL: "mqtt://broker.example.invalid/t", want: []string{"WARN sending without TLS"}},
+		{name: "TLS", rawURL: "mqtts://broker.example.invalid/t"},
+		{
+			name: "verification skipped", rawURL: "mqtts://broker.example.invalid/t?skiptlsverify=yes",
+			want: []string{"WARN skipping TLS certificate verification"},
+		},
+		{
+			name: "deprecated key", rawURL: "mqtts://broker.example.invalid/t?disabletlsverification=no",
+			want: []string{"WARN config key is deprecated key=disabletlsverification replacement=skiptlsverify"},
+		},
+		{
+			name: "deprecated key in params", rawURL: "mqtts://broker.example.invalid/t",
+			params: &types.Params{"disabletlsverification": "yes"},
+			want: []string{
+				"WARN config key is deprecated key=disabletlsverification replacement=skiptlsverify",
+				"WARN skipping TLS certificate verification",
+			},
+		},
+		{
+			name: "deprecated field", rawURL: "mqtts://broker.example.invalid/t",
+			change: func(config *mqtt.Config) { config.DisableTLSVerification = true },
+			want: []string{
+				"WARN config field is deprecated field=DisableTLSVerification replacement=SkipTLSVerify",
+				"WARN skipping TLS certificate verification",
+			},
+		},
+		{
+			name: "mqtt on the TLS port", rawURL: "mqtt://broker.example.invalid:8883/t",
+			want: []string{"WARN no TLS on the port for TLS port=8883", "WARN sending without TLS"},
+		},
+		{
+			name: "mqtts on the plain port", rawURL: "mqtts://broker.example.invalid:1883/t",
+			want: []string{"WARN TLS on the port for connections without TLS port=1883"},
+		},
+		{
+			name: "WebSocket on the TLS port", rawURL: "mqtt://broker.example.invalid:443/t?websocketpath=/mqtt",
+			want: []string{"WARN no TLS on the port for TLS port=443", "WARN sending without TLS"},
+		},
+		{
+			name: "WebSocket with TLS on the plain port", rawURL: "mqtts://broker.example.invalid:80/t?websocketpath=/mqtt",
+			want: []string{"WARN TLS on the port for connections without TLS port=80"},
+		},
+		{name: "WebSocket on the plain MQTT port", rawURL: "mqtts://broker.example.invalid:1883/t?websocketpath=/mqtt"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var logs syncBuffer
+
+				serviceURL, err := url.Parse(tt.rawURL)
+				require.NoError(t, err)
+
+				service := &mqtt.Service{}
+
+				// The warnings come before the connection. None of them needs a broker.
+				service.SetDialContext(func(context.Context, string, string) (net.Conn, error) {
+					return nil, &tls.CertificateVerificationError{UnverifiedCertificates: nil, Err: errors.New("no broker")}
+				})
+
+				for range 2 {
+					require.NoError(t, service.Initialize(serviceURL, log.New(&logs, "", 0)))
+
+					if tt.change != nil {
+						tt.change(service.Config)
+					}
+
+					for range 2 {
+						require.ErrorContains(t, service.Send("message", tt.params), "no broker")
+					}
+				}
+
+				assert.Equal(t, slices.Concat(tt.want, tt.want), warnings(logs.String()))
+			})
+		})
+	}
+}
+
+// TestIntegrationWarningContext verifies that a warning about the settings of a
+// connection carries the context of the send that opens it, though the connection
+// outlives the send.
+func TestIntegrationWarningContext(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		recorder := &warningContexts{}
+		service := newService(t, brokerURL, mqtttest.NewBroker(t).Dial, t.Output())
+		service.SetLogger(types.NewSlogLogger(slog.New(recorder)))
+
+		require.NoError(t, service.SendContext(context.WithValue(t.Context(), sendKey{}, "send"), "message", nil))
+		assert.Equal(t, []any{"send"}, recorder.values)
+	})
+}
+
+// TestIntegrationDebugLog verifies the records of an accepted connection and of a
+// message, on both versions of MQTT.
+func TestIntegrationDebugLog(t *testing.T) {
+	t.Parallel()
+
+	for _, version := range []packet.Version{packet.V5, packet.V311} {
+		t.Run(version.String(), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var logs syncBuffer
+
+				broker := mqtttest.NewBroker(t)
+				broker.Version = version
+				service := newService(t, brokerURL+"?clientid=app", broker.Dial, t.Output())
+				service.SetLogger(types.NewSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+
+				require.NoError(t, service.Send("message", nil))
+				synctest.Wait()
+
+				assert.Contains(t, logs.String(),
+					"level=DEBUG msg=connected server=broker.example.invalid:1883 clientid=app version="+version.String()+"\n")
+				assert.Contains(t, logs.String(), `level=DEBUG msg="message published" topic=test/topic`+"\n")
+			})
+		})
+	}
+}
+
+// answerLogin returns an Answer function with its own answer to a login.
 //
 // Parameters:
-//   - conn: the broker's end of the pipe.
-//   - replies: the answers to write, in order.
-func writeReplies(conn net.Conn, replies <-chan io.WriterTo) {
-	for reply := range replies {
-		if _, err := reply.WriteTo(conn); err != nil {
-			for range replies {
-			}
-
-			return
+//   - answer: the answer, or nil for none.
+//
+// Returns:
+//   - func(conn *mqtttest.Conn, received packet.Packet): the function.
+func answerLogin(answer *packet.ConnAck) func(conn *mqtttest.Conn, received packet.Packet) {
+	return func(conn *mqtttest.Conn, received packet.Packet) {
+		switch {
+		case received.Type() != packet.TypeConnect:
+			conn.Accept(received)
+		case answer != nil:
+			conn.Send(answer)
+		default:
 		}
 	}
 }
 
-// payloads returns the payload of each publish.
+// answerMessage returns an Answer function with its own answer to a message.
 //
 // Parameters:
-//   - publishes: the publishes.
+//   - answer: a PUBACK or a PUBREC for the PUBLISH, a PUBCOMP for the PUBREL, or nil for
+//     no answer to the PUBLISH. The function fills in the packet identifier.
+//
+// Returns:
+//   - func(conn *mqtttest.Conn, received packet.Packet): the function.
+func answerMessage(answer packet.Packet) func(conn *mqtttest.Conn, received packet.Packet) {
+	return func(conn *mqtttest.Conn, received packet.Packet) {
+		switch received := received.(type) {
+		case *packet.Publish:
+			switch answer := answer.(type) {
+			case nil:
+				return
+			case *packet.PubAck:
+				answer.PacketID = received.PacketID
+				conn.Send(answer)
+
+				return
+			case *packet.PubRec:
+				answer.PacketID = received.PacketID
+				conn.Send(answer)
+
+				return
+			default:
+			}
+		case *packet.PubRel:
+			if answer, ok := answer.(*packet.PubComp); ok {
+				answer.PacketID = received.PacketID
+				conn.Send(answer)
+
+				return
+			}
+		default:
+		}
+
+		conn.Accept(received)
+	}
+}
+
+// newService returns a service for a URL, which is closed when the test ends.
+//
+// Parameters:
+//   - t: the test.
+//   - rawURL: the service URL.
+//   - dial: the dial function, or nil for the default one.
+//   - logs: the log output.
+//
+// Returns:
+//   - *mqtt.Service: the service.
+func newService(t *testing.T, rawURL string, dial types.DialContextFunc, logs io.Writer) *mqtt.Service {
+	t.Helper()
+
+	serviceURL, err := url.Parse(rawURL)
+	require.NoError(t, err)
+
+	service, logger := &mqtt.Service{}, log.New(logs, "", 0)
+	require.NoError(t, service.Initialize(serviceURL, logger))
+
+	service.SetDialContext(dial)
+
+	t.Cleanup(func() {
+		_ = service.Close()
+
+		// The client can log on its own goroutine after the close. The output of a test
+		// panics once the test has ended.
+		logger.SetOutput(io.Discard)
+	})
+
+	return service
+}
+
+// payloads returns the payloads of the messages on a connection.
+//
+// Parameters:
+//   - conn: the connection.
 //
 // Returns:
 //   - []string: the payloads in order.
-func payloads(publishes []brokerPublish) []string {
+func payloads(conn *mqtttest.Conn) []string {
+	publishes := conn.Received[*packet.Publish]()
 	result := make([]string, 0, len(publishes))
+
 	for _, publish := range publishes {
-		result = append(result, publish.payload)
+		result = append(result, string(publish.Payload))
 	}
 
 	return result
 }
 
-// dial records addr and connects a client to the broker over a new in-memory
-// pipe.
+// warnings returns the warnings in a log output.
 //
 // Parameters:
-//   - addr: the address the service dials.
+//   - logs: the output.
 //
 // Returns:
-//   - net.Conn: the client's end of the pipe.
+//   - []string: the lines in order.
+func warnings(logs string) []string {
+	var lines []string
+
+	for line := range strings.Lines(logs) {
+		if strings.HasPrefix(line, "WARN ") {
+			lines = append(lines, strings.TrimSuffix(line, "\n"))
+		}
+	}
+
+	return lines
+}
+
+// String returns the output so far.
+//
+// Returns:
+//   - string: the output.
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buffer.String()
+}
+
+// Write adds to the output.
+//
+// Parameters:
+//   - data: the bytes to add.
+//
+// Returns:
+//   - int: the number of bytes.
 //   - error: always nil.
-func (b *pipeBroker) dial(_ context.Context, _, addr string) (net.Conn, error) {
-	client, server := net.Pipe()
-	session := &brokerSession{}
-
-	b.mu.Lock()
-	b.sessions = append(b.sessions, session)
-	b.addrs = append(b.addrs, addr)
-	b.mu.Unlock()
-
-	go session.serve(server, b.maxPacketSize, b.ackCode, b.ackReason)
-
-	return client, nil
-}
-
-// dialed returns the sessions of every connection dialed so far.
-//
-// Returns:
-//   - []*brokerSession: the sessions in dial order.
-func (b *pipeBroker) dialed() []*brokerSession {
+func (b *syncBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return append([]*brokerSession(nil), b.sessions...)
+	return b.buffer.Write(data)
 }
 
-// dialedAddrs returns the address of every dial so far.
-//
-// Returns:
-//   - []string: the addresses in dial order.
-func (b *pipeBroker) dialedAddrs() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return append([]string(nil), b.addrs...)
-}
-
-// connected returns the session's CONNECT fields.
-//
-// Returns:
-//   - brokerConnect: the CONNECT fields.
-func (s *brokerSession) connected() brokerConnect {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.connect
-}
-
-// disconnectSessionExpiry returns the Session Expiry Interval of the client's
-// DISCONNECT.
-//
-// Returns:
-//   - *uint32: the interval in seconds, nil when the packet leaves it out.
-func (s *brokerSession) disconnectSessionExpiry() *uint32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.disconnectExpiry
-}
-
-// received returns the publishes the session received.
-//
-// Returns:
-//   - []brokerPublish: the publishes in arrival order.
-func (s *brokerSession) received() []brokerPublish {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return append([]brokerPublish(nil), s.publishes...)
-}
-
-// recordConnect records the CONNECT fields a service sets from its URL.
+// Enabled reports whether a level is a warning or above.
 //
 // Parameters:
-//   - connect: the received CONNECT packet.
-func (s *brokerSession) recordConnect(connect *packets.Connect) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.connect = brokerConnect{
-		clientID:     connect.ClientID,
-		username:     connect.Username,
-		password:     string(connect.Password),
-		usernameFlag: connect.UsernameFlag,
-		passwordFlag: connect.PasswordFlag,
-		cleanStart:   connect.CleanStart,
-	}
-}
-
-// recordPublish records a PUBLISH packet.
-//
-// Parameters:
-//   - publish: the received PUBLISH packet.
-func (s *brokerSession) recordPublish(publish *packets.Publish) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.publishes = append(s.publishes, brokerPublish{
-		topic:   publish.Topic,
-		payload: string(publish.Payload),
-		qos:     publish.QoS,
-		retain:  publish.Retain,
-	})
-}
-
-// sawDisconnect reports whether the client sent DISCONNECT.
+//   - level: the level of a record.
 //
 // Returns:
-//   - bool: true once DISCONNECT arrived.
-func (s *brokerSession) sawDisconnect() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.disconnected
+//   - bool: true for warnings.
+func (*warningContexts) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelWarn
 }
 
-// serve answers CONNECT, PINGREQ, QoS 1 and QoS 2 PUBLISH, and PUBREL, records
-// CONNECT, PUBLISH, and DISCONNECT, and returns when the client disconnects or
-// the pipe closes.
-//
-// A separate goroutine writes the answers, so the session keeps reading while
-// an answer waits for the client. A net.Pipe has no buffer, and the client
-// writes PUBREL from its reading goroutine, so an answer written inline, such
-// as the PINGRESP to the client's first PINGREQ, could block both ends.
+// Handle keeps the test value of the context.
 //
 // Parameters:
-//   - conn: the broker's end of the pipe.
-//   - maxPacketSize: the Maximum Packet Size the CONNACK announces, or zero
-//     for none.
-//   - ackCode: the reason code of each PUBACK and PUBREC.
-//   - ackReason: the reason string of each PUBACK and PUBREC.
-func (s *brokerSession) serve(conn net.Conn, maxPacketSize uint32, ackCode byte, ackReason string) {
-	replies := make(chan io.WriterTo, replyBuffer)
+//   - ctx: the context of the call.
+//
+// Returns:
+//   - error: always nil.
+//
+//nolint:gocritic // slog.Handler defines Handle with a Record value.
+func (w *warningContexts) Handle(ctx context.Context, _ slog.Record) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 
-	defer close(replies)
-	defer func() { _ = conn.Close() }()
+	w.values = append(w.values, ctx.Value(sendKey{}))
 
-	go writeReplies(conn, replies)
-
-	for {
-		packet, err := packets.ReadPacket(conn)
-		if err != nil {
-			return
-		}
-
-		switch content := packet.Content.(type) {
-		case *packets.Connect:
-			s.recordConnect(content)
-
-			connack := packets.NewControlPacket(packets.CONNACK)
-			if maxPacketSize > 0 {
-				connack.Content.(*packets.Connack).Properties.MaximumPacketSize = &maxPacketSize
-			}
-
-			replies <- connack
-		case *packets.Pingreq:
-			replies <- packets.NewControlPacket(packets.PINGRESP)
-		case *packets.Publish:
-			s.recordPublish(content)
-
-			if reply := acknowledgement(content, ackCode, ackReason); reply != nil {
-				replies <- reply
-			}
-		case *packets.Pubrel:
-			replies <- &packets.Pubcomp{PacketID: content.PacketID, Properties: &packets.Properties{}}
-		case *packets.Disconnect:
-			s.mu.Lock()
-			s.disconnected = true
-			s.disconnectExpiry = content.Properties.SessionExpiryInterval
-			s.mu.Unlock()
-
-			return
-		default:
-		}
-	}
+	return nil
 }
+
+// WithAttrs returns the same handler, because the test needs no attributes.
+//
+// Returns:
+//   - slog.Handler: the handler.
+func (w *warningContexts) WithAttrs([]slog.Attr) slog.Handler { return w }
+
+// WithGroup returns the same handler, because the test needs no groups.
+//
+// Returns:
+//   - slog.Handler: the handler.
+func (w *warningContexts) WithGroup(string) slog.Handler { return w }

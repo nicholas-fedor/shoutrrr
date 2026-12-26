@@ -1,10 +1,16 @@
 package mqtt
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 
+	"github.com/nicholas-fedor/mqtt-client/packet"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	mqttclient "github.com/nicholas-fedor/mqtt-client"
 )
 
 // TestPublishErrorMessage verifies that a publish error names its reason code
@@ -40,35 +46,74 @@ func TestPublishErrorMessage(t *testing.T) {
 	}
 }
 
-// TestIsFailureCode verifies that reason codes from 0x80 up are failures and
-// lower codes are not.
-func TestIsFailureCode(t *testing.T) {
+// TestBrokerError verifies that an error with a text of the broker loses the credential
+// of the login in the broker's own words, and that it still matches the same errors. The
+// text is the reason of a refusal or the one that ends a WebSocket connection. An error
+// without such a text stays as it is.
+func TestBrokerError(t *testing.T) {
 	t.Parallel()
 
-	// tests lists reason codes on both sides of the 0x80 boundary.
+	// refusal returns a refused login with a reason and another server.
+	refusal := func(reason, server string) error {
+		return &mqttclient.ReasonError{
+			Reason: reason, ServerReference: server, Packet: packet.TypeConnAck, Code: packet.BadUserNameOrPassword,
+		}
+	}
+
+	// tests lists errors with the credential of the login and the message that is left.
 	tests := []struct {
-		code byte
-		want bool
+		err        error
+		name       string
+		credential string
+		want       string
 	}{
-		{code: 0x00},
-		{code: 0x01},
-		{code: 0x02},
-		{code: 0x10},
-		{code: 0x7F},
-		{code: 0x80, want: true},
-		{code: 0x81, want: true},
-		{code: 0x82, want: true},
-		{code: 0x87, want: true},
-		{code: 0x8C, want: true},
-		{code: 0x90, want: true},
-		{code: 0xFF, want: true},
+		{
+			name:       "reason",
+			err:        refusal("no user has hunter2 as\nthe login", ""),
+			credential: "hunter2",
+			want:       `broker refused the connection: Bad User Name or Password (0x86): "no user has [redacted] as the login"`,
+		},
+		{
+			name:       "server reference",
+			err:        refusal("", "other.example.com?token=hunter2"),
+			credential: "hunter2",
+			want:       `broker refused the connection: Bad User Name or Password (0x86), use "other.example.com?token=[redacted]"`,
+		},
+		{
+			name:       "words of the client",
+			err:        refusal("wrong password", ""),
+			credential: "password",
+			want:       `broker refused the connection: Bad User Name or Password (0x86): "wrong [redacted]"`,
+		},
+		{
+			name: "no login",
+			err:  refusal("log in first", ""),
+			want: `broker refused the connection: Bad User Name or Password (0x86): "log in first"`,
+		},
+		{
+			name:       "behind the end of a context",
+			err:        fmt.Errorf("waiting: %w: %w", context.DeadlineExceeded, refusal("not hunter2", "")),
+			credential: "hunter2",
+			want:       `waiting: context deadline exceeded: broker refused the connection: Bad User Name or Password (0x86): "not [redacted]"`,
+		},
+		{
+			name:       "no refusal",
+			err:        errors.New("dial hunter2.example.com: no route to host"),
+			credential: "hunter2",
+			want:       "dial hunter2.example.com: no route to host",
+		},
 	}
 
 	for _, tt := range tests {
-		t.Run(fmt.Sprintf("0x%02X", tt.code), func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, IsFailureCode(tt.code))
+			got := brokerError(tt.err, tt.credential)
+
+			require.EqualError(t, got, tt.want)
+			assert.Equal(t, errors.Is(tt.err, context.DeadlineExceeded), errors.Is(got, context.DeadlineExceeded))
 		})
 	}
+
+	require.NoError(t, brokerError(nil, "hunter2"))
 }

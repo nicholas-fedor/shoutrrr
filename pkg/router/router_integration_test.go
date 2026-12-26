@@ -790,24 +790,16 @@ var fixtures = []*fixture{
 // its audit finding. Fixing a failure must remove its entry, because
 // TestIntegrationContract fails if an allowlisted case passes.
 var allowlist = map[string]map[string]knownFailure{
-	checkSendUsesContext: {
-		// MQTT keeps one connection across sends, so its dials use the connection's
-		// lifetime context by design.
-		"mqtt":  {"MQTT dials with the connection's lifetime context, which outlives one send", failContextDropped},
-		"mqtts": {"MQTT dials with the connection's lifetime context, which outlives one send", failContextDropped},
-	},
 	checkSendBudget: {
-		"mqtt":  {"MQTT dials with the connection's lifetime context, which has no deadline", failBudget},
-		"mqtts": {"MQTT dials with the connection's lifetime context, which has no deadline", failBudget},
 		// Zulip's limits lookup is optional, so it is capped below the budget and
 		// a slow lookup leaves the message request the rest of the budget.
 		"zulip": {"Zulip caps its optional limits lookup at 10s by design", failBudget},
 	},
 	checkSendKeepsDeadline: {
-		// MQTT keeps one connection across sends, so its dials use the connection's
-		// lifetime context by design.
-		"mqtt":  {"MQTT dials with the connection's lifetime context, which has no deadline", failDeadlineChanged},
-		"mqtts": {"MQTT dials with the connection's lifetime context, which has no deadline", failDeadlineChanged},
+		// An attempt that gets no answer is given up for another one. A longer
+		// deadline allows more attempts.
+		"mqtt":  {"MQTT caps each attempt to connect at 30s by design", failDeadlineChanged},
+		"mqtts": {"MQTT caps each attempt to connect at 30s by design", failDeadlineChanged},
 		// Zulip's limits lookup is optional, so it is capped below the caller's
 		// deadline and a slow lookup leaves the message request the rest.
 		"zulip": {"Zulip caps its optional limits lookup at 10s by design", failDeadlineChanged},
