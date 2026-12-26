@@ -74,6 +74,8 @@ const (
 	KeyTimestamp = "timestamp"
 	// KeyTopic names a topic that a message was published to.
 	KeyTopic = "topic"
+	// KeyVersion holds the version of the protocol that a connection speaks.
+	KeyVersion = "version"
 	// KeyWait holds how long a send waits before it retries a request.
 	KeyWait = "wait"
 	// KeyWarning holds a warning that a server returned.

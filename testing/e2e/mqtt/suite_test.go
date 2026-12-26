@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"bufio"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -74,8 +75,12 @@ func newService(t *testing.T, rawURL string) *mqtt.Service {
 	serviceURL, err := url.Parse(rawURL)
 	require.NoError(t, err)
 
-	service := &mqtt.Service{}
-	require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "[Test] ", 0)))
+	service, logger := &mqtt.Service{}, log.New(t.Output(), "[Test] ", 0)
+	require.NoError(t, service.Initialize(serviceURL, logger))
+
+	// The client can log on its own goroutine after the close. The output of a test
+	// panics once the test has ended.
+	t.Cleanup(func() { logger.SetOutput(io.Discard) })
 
 	return service
 }

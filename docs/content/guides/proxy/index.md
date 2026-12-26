@@ -17,6 +17,8 @@ Shoutrrr supports proxying HTTP requests for notification services, allowing you
 
 Set the `HTTPS_PROXY` environment variable to the proxy URL for services that use HTTPS, which is most of them, and `HTTP_PROXY` for services configured to use plain HTTP. Hosts listed in `NO_PROXY` are reached directly.
 Every HTTP-based service honors these variables when it uses its own default client.
+MQTT honors them for connections over WebSocket.
+Its other connections honor `all_proxy` instead.
 
 ```bash {filename="Set the Proxy Environment Variables"}
 export HTTPS_PROXY="socks5://localhost:1337"
@@ -120,7 +122,7 @@ func main() {
 - A non-nil `SenderOptions.HTTPClient` is propagated by the router to services implementing `types.HTTPClientSetter`.
 - A non-nil `SenderOptions.DialContext` is propagated to services implementing `types.DialContextSetter` (SMTP, MQTT, and XMPP).
   TLS wrapping still happens after the TCP dial.
-- `DialContext` must be safe for concurrent use. A custom dialer bypasses MQTT `all_proxy`; implement proxying in the function if needed.
+- `DialContext` must be safe for concurrent use. A custom dialer bypasses the proxy variables of MQTT; implement proxying in the function if needed.
 - Custom clients usually bypass `HTTP_PROXY`/`HTTPS_PROXY` unless their `Transport.Proxy` is configured to consult the environment.
 - All default timeouts/TLS behavior is preserved when no custom client or dialer is supplied.
 - The same client instance is reused for the lifetime of the sender/router.

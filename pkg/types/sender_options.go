@@ -26,6 +26,8 @@ type SenderOptions struct {
 	// DialContext is the dial function used for non-HTTP TCP connections.
 	// If nil, services use their default dialer.
 	//
+	// MQTT opens its WebSocket connections through it too.
+	//
 	// XMPP also sends the DNS queries of its SRV lookup through it. They go
 	// to the system's DNS servers on port 53. Their network is "udp", or "tcp"
 	// for a truncated answer. A dial function that refuses them makes XMPP

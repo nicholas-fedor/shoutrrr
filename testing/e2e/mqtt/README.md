@@ -43,6 +43,11 @@ The end-to-end tests validate the complete MQTT notification functionality by co
 - Custom TLS port (8883)
 - TLS failure scenarios
 
+### WebSocket Connections
+
+- `websocketpath` with and without TLS (ports 8084 and 8083)
+- A wrong path, which fails
+
 ### Topic Formats
 
 - Single-level topics (e.g., `test/topic`)
@@ -103,7 +108,7 @@ This `shoutrrr` user is what is used as a target for sending MQTT messages, rath
 | Username | `shoutrrr` |
 | Password | `testing`  |
 
-These credentials are used for MQTT connections (ports 1883 and 8883).
+These credentials are used for MQTT connections (ports 1883, 8883, 8083, and 8084).
 
 #### Bootstrap Configuration
 
@@ -230,6 +235,7 @@ URL options include:
 - `qos`: QoS level (0, 1, or 2)
 - `retained`: Whether to retain the message (true/false)
 - `clientid`: Client ID for the connection
+- `websocketpath`: Path of the broker's WebSocket listener, such as `/mqtt`
 
 ## Running the Tests
 
@@ -261,6 +267,9 @@ go test ./testing/e2e/mqtt/ -v -run TestMQTTAuthentication
 
 # Test TLS connections
 go test ./testing/e2e/mqtt/ -v -run TestMQTTTLS
+
+# Test WebSocket connections
+go test ./testing/e2e/mqtt/ -v -run TestMQTTWebSocket
 
 # Test topics
 go test ./testing/e2e/mqtt/ -v -run TestMQTTTopics
@@ -300,6 +309,7 @@ testing/e2e/mqtt/
 ├── auth_test.go                                      # Authentication tests
 ├── tls_test.go                                          # TLS connection tests
 ├── topics_test.go                                   # Topic variations tests
+├── websocket_test.go                             # WebSocket connection tests
 ├── certs/                                                  # TLS certificates directory
 │   ├── generate.sh                                 # Certificate generation script
 │   ├── ca.pem                                         # CA certificate
@@ -318,6 +328,7 @@ Each test file focuses on a specific feature category:
 - **Auth Tests** (`auth_test.go`): Username/password authentication
 - **TLS Tests** (`tls_test.go`): Secure TLS connections
 - **Topic Tests** (`topics_test.go`): Topic format variations and escaped topics
+- **WebSocket Tests** (`websocket_test.go`): Connections over WebSocket
 
 ## MQTT URL Examples
 
@@ -343,6 +354,12 @@ SHOUTRRR_MQTT_URL=mqtt://localhost:1883/test?qos=1
 
 ```bash
 SHOUTRRR_MQTT_TLS_URL=mqtts://localhost:8883/test
+```
+
+### Over WebSocket
+
+```bash
+SHOUTRRR_MQTT_URL=mqtt://localhost:8083/test?websocketpath=/mqtt
 ```
 
 ### Retained Message

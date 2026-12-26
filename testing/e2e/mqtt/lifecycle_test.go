@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eclipse/paho.golang/autopaho"
-	"github.com/eclipse/paho.golang/paho"
 	"github.com/stretchr/testify/require"
+
+	mqttclient "github.com/nicholas-fedor/mqtt-client"
 
 	"github.com/nicholas-fedor/shoutrrr"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
@@ -50,8 +49,7 @@ func TestMQTTConnectionLifecycle(t *testing.T) {
 
 		received := subscribe(t, serviceURL)
 
-		service := &mqtt.Service{}
-		require.NoError(t, service.Initialize(serviceURL, log.New(t.Output(), "[Test] ", 0)))
+		service := newService(t, serviceURL.String())
 
 		t.Cleanup(func() { _ = service.Close() })
 
@@ -207,64 +205,52 @@ func clientConnected(ctx context.Context, host, clientID string) (bool, error) {
 func subscribe(t *testing.T, serviceURL *url.URL) <-chan string {
 	t.Helper()
 
-	topic := serviceURL.Path[1:]
 	received := make(chan string, 4)
-	subscribed := make(chan error, 1)
-
-	// The test's context ends before its cleanups run, so the client keeps a
-	// context of its own until the cleanup below has disconnected it.
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	t.Cleanup(cancel)
-
-	brokerURL := &url.URL{Scheme: serviceURL.Scheme, Host: serviceURL.Host}
 	password, _ := serviceURL.User.Password()
 
-	//nolint:exhaustruct // autopaho.ClientConfig has many optional fields with library defaults
-	config := autopaho.ClientConfig{
-		ServerUrls:      []*url.URL{brokerURL},
-		KeepAlive:       20,
-		ConnectUsername: serviceURL.User.Username(),
-		ConnectPassword: []byte(password),
-		OnConnectionUp: func(manager *autopaho.ConnectionManager, _ *paho.Connack) {
-			//nolint:exhaustruct // Optional subscription properties use broker defaults
-			_, err := manager.Subscribe(ctx, &paho.Subscribe{
-				Subscriptions: []paho.SubscribeOptions{{Topic: topic, QoS: 1}},
-			})
-			subscribed <- err
-		},
+	//nolint:exhaustruct // The library's defaults suit the other fields.
+	config := mqttclient.Config{
+		Address:  serviceURL.Host,
 		ClientID: fmt.Sprintf("shoutrrr-e2e-subscriber-%d", time.Now().UnixNano()),
-		OnPublishReceived: []func(paho.PublishReceived) (bool, error){
-			func(publish paho.PublishReceived) (bool, error) {
-				received <- string(publish.Packet.Payload)
+		Username: serviceURL.User.Username(),
+		Handler: mqttclient.HandlerFunc(func(_ context.Context, delivery *mqttclient.Delivery) {
+			received <- string(delivery.Payload)
+		}),
+	}
 
-				return true, nil
-			},
-		},
+	// An empty password is not the same as none.
+	if password != "" {
+		config.Password = mqttclient.Secret(password)
 	}
 
 	if serviceURL.Scheme == mqtt.SchemeTLS {
-		config.TlsCfg = &tls.Config{
+		config.TLS = &tls.Config{
 			MinVersion:         tls.VersionTLS12,
 			InsecureSkipVerify: os.Getenv("SHOUTRRR_MQTT_TLS_SKIP_VERIFY") == envValueTrue,
 		}
 	}
 
-	manager, err := autopaho.NewConnection(ctx, config)
+	client, err := mqttclient.New(config)
 	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), deliveryTimeout)
+	defer cancel()
+
+	require.NoError(t, client.Connect(ctx))
 
 	t.Cleanup(func() {
 		disconnectCtx, stop := context.WithTimeout(context.WithoutCancel(t.Context()), deliveryTimeout)
 		defer stop()
 
-		_ = manager.Disconnect(disconnectCtx)
+		_ = client.Disconnect(disconnectCtx)
 	})
 
-	select {
-	case err := <-subscribed:
-		require.NoError(t, err)
-	case <-time.After(deliveryTimeout):
-		require.Fail(t, "subscription not confirmed", "no SUBACK within %s", deliveryTimeout)
-	}
+	_, err = client.Subscribe(ctx, mqttclient.Subscription{
+		Filter: serviceURL.Path[1:], QoS: mqttclient.AtLeastOnce,
+		UserProperties: nil,
+		Identifier:     0,
+	})
+	require.NoError(t, err)
 
 	return received
 }

@@ -313,6 +313,22 @@ func ServerText(text string, req *http.Request, secrets ...string) string {
 	return msgtext.Ellipsis(text, maxServerText)
 }
 
+// WithMessage gives an error another message, such as the original one without a
+// credential that a server repeated in it.
+//
+// The original error stays matchable with errors.Is and keeps its Timeout and Temporary
+// classification. errors.As does not find it, because it still holds the text.
+//
+// Parameters:
+//   - err: the original error.
+//   - msg: the message.
+//
+// Returns:
+//   - error: the error with that message.
+func WithMessage(err error, msg string) error {
+	return &redactedError{err: err, msg: msg}
+}
+
 // newReplacer makes a replacer for the spellings of credentials in a text on one line.
 // The longest spelling matches first, because a shorter one can be the start of it.
 //

@@ -3,22 +3,22 @@ package mqtt
 import (
 	"errors"
 	"fmt"
+	"strings"
+
+	mqttclient "github.com/nicholas-fedor/mqtt-client"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 )
 
-// PublishError represents an MQTT v5 publish failure with a reason code.
-// MQTT v5 reason codes >= 0x80 indicate failures, while codes < 0x80 indicate
-// success or non-fatal conditions that should be logged but not treated as errors.
+// PublishError reports that the broker refused a message. Only MQTT 5 has such an answer,
+// and only at QoS 1 and 2.
 type PublishError struct {
-	// ReasonString is the optional human-readable reason description from the broker.
+	// ReasonString is the broker's own explanation, which can be empty. It holds the
+	// text on one line of at most 500 characters, without the password of the login.
 	ReasonString string
-	// ReasonCode is the MQTT v5 reason code returned by the broker.
+	// ReasonCode is the reason code of the broker, which is 0x80 or higher.
 	ReasonCode byte
 }
-
-// reasonCodeFailureThreshold is the threshold at which MQTT v5 reason codes
-// indicate failure. Codes >= 0x80 are failure/error codes per the MQTT v5 specification.
-// Codes 0x00-0x7F are success or non-fatal warning codes.
-const reasonCodeFailureThreshold = 0x80
 
 // Error definitions for the MQTT service.
 var (
@@ -38,24 +38,26 @@ var (
 	// 65535 bytes is rejected too.
 	ErrInvalidClientID = errors.New("invalid client ID")
 
+	// ErrInvalidWebSocketPath is returned for a WebSocket path that does not start
+	// with a slash, or that holds a query or a fragment.
+	ErrInvalidWebSocketPath = errors.New("invalid WebSocket path: must start with / and must not contain ? or #")
+
 	// ErrMessageTooLarge is returned for a message whose packet is larger
-	// than the broker accepts, without sending it. The broker announces its
-	// Maximum Packet Size when the connection opens, and it would disconnect a
-	// client that sends a larger packet.
+	// than the broker accepts, without sending it. An MQTT 5 broker announces
+	// its Maximum Packet Size when a connection opens. It would disconnect a
+	// client that sends a larger packet. An MQTT 3.1.1 broker announces none.
 	ErrMessageTooLarge = errors.New("message is too large for the broker")
 
 	// ErrInvalidQoS is returned when a QoS value is outside the valid range (0-2).
 	// MQTT protocol only supports QoS levels 0, 1, and 2.
 	ErrInvalidQoS = errors.New("invalid QoS value: must be 0, 1, or 2")
 
-	// ErrNoDialContext is returned when a custom connection attempt runs without a dialer.
-	ErrNoDialContext = errors.New("custom dial context is not configured")
-
 	// ErrPasswordWithoutUsername is returned by the deprecated
 	// [Config.ValidateCredentials] for a password without a username.
 	//
-	// Deprecated: MQTT v5 allows a password without a username, so nothing
-	// in the service rejects it.
+	// Deprecated: The service sends a password without a username, which MQTT 5
+	// allows. The connection fails when the broker speaks only MQTT 3.1.1, which
+	// has no such login.
 	ErrPasswordWithoutUsername = errors.New(
 		"password provided without username: username is required when using password authentication",
 	)
@@ -79,15 +81,28 @@ func (e PublishError) Error() string {
 	return msg
 }
 
-// IsFailureCode checks if an MQTT v5 reason code indicates a failure.
-// Reason codes >= 0x80 are failure codes per the MQTT v5 specification.
+// brokerError removes the credential of the login from the explanation in a refusal of the
+// broker, which can repeat it. It also puts that text on one line and cuts it to 500
+// characters.
 //
 // Parameters:
-//   - code: the MQTT v5 reason code.
+//   - err: the error of the client, which may be nil.
+//   - credential: the password of the login, or the username of one without a password.
 //
 // Returns:
-//   - bool: true if the code indicates a failure that should be returned as
-//     an error, false if it indicates success or a non-fatal condition.
-func IsFailureCode(code byte) bool {
-	return code >= reasonCodeFailureThreshold
+//   - error: err when it holds no refusal. Otherwise an error with the cleaned message,
+//     which matches the same errors with errors.Is.
+func brokerError(err error, credential string) error {
+	refusal, refused := errors.AsType[*mqttclient.ReasonError](err)
+	if !refused {
+		return err
+	}
+
+	// Only the broker's own words are searched. The credential can be an ordinary word
+	// that the client uses too, such as password.
+	cleaned := *refusal
+	cleaned.Reason = redact.ServerText(refusal.Reason, nil, credential)
+	cleaned.ServerReference = redact.ServerText(refusal.ServerReference, nil, credential)
+
+	return redact.WithMessage(err, strings.ReplaceAll(err.Error(), refusal.Error(), cleaned.Error()))
 }
