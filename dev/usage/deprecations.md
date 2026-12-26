@@ -51,8 +51,8 @@ A deprecated client field on a service and `Service.SetHTTPClient` both set the 
 | `EventPayload.Contexts` | `pkg/services/incident/pagerduty` | `EventPayload.Links` and `EventPayload.Images` | v0.22.1 |
 | `Config.Date` | `pkg/services/push/gotify` | None. The date is not sent. | v0.22.1 |
 | `MessageRequest.Date` | `pkg/services/push/gotify` | None. The date is not sent. | v0.22.1 |
-| `Config.ValidateCredentials` | `pkg/services/push/mqtt` | None. MQTT v5 allows a password without a username. | v0.22.1 |
-| `ErrPasswordWithoutUsername` | `pkg/services/push/mqtt` | None. MQTT v5 allows a password without a username. | v0.22.1 |
+| `Config.ValidateCredentials` | `pkg/services/push/mqtt` | None. MQTT 5 allows a password without a username. | v0.22.1 |
+| `ErrPasswordWithoutUsername` | `pkg/services/push/mqtt` | None. MQTT 5 allows a password without a username. | v0.22.1 |
 | `HTTPClientManager` | `pkg/services/push/gotify` | `Service.SetHTTPClient` | v0.23.0 |
 | `DefaultHTTPClientManager` | `pkg/services/push/gotify` | `Service.SetHTTPClient` | v0.23.0 |
 | `HTTPClient` | `pkg/services/chat/matrix` | `types.HTTPClient` | v0.23.0 |
