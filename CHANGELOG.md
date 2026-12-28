@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Chores
+
+- Update binwiederhier/ntfy:latest docker digest to d8d5029 by @renovate[bot] in [#2659](https://github.com/nicholas-fedor/shoutrrr/pull/2659)
+
+## [0.29.0] - 2026-12-28
+
 ### Added
 
 - Support MQTT 3.1.1 brokers and WebSocket by @nicholas-fedor in [#2651](https://github.com/nicholas-fedor/shoutrrr/pull/2651)
@@ -3086,7 +3092,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Compare Releases
 
-- [unreleased](https://github.com/nicholas-fedor/shoutrrr/compare/v0.28.0...HEAD)
+- [unreleased](https://github.com/nicholas-fedor/shoutrrr/compare/v0.29.0...HEAD)
+- [0.29.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.28.0...v0.29.0)
 - [0.28.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.27.0...v0.28.0)
 - [0.27.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.26.0...v0.27.0)
 - [0.26.0](https://github.com/nicholas-fedor/shoutrrr/compare/v0.25.1...v0.26.0)
