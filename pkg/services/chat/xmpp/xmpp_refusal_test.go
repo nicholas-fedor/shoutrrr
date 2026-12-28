@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -205,7 +206,8 @@ func TestNewMelliumSessionRefusedLogin(t *testing.T) {
 		{name: "condition only", mechanism: "PLAIN", answer: saslFailure("not-authorized", ""), want: "not-authorized"},
 		{name: "account disabled", mechanism: "PLAIN", answer: saslFailure("account-disabled", ""), want: "account-disabled"},
 		{name: "temporary failure", mechanism: "PLAIN", answer: saslFailure("temporary-auth-failure", ""), want: "temporary-auth-failure"},
-		{name: "unknown condition", mechanism: "PLAIN", answer: saslFailure("bad-day", ""), want: "unknown reason"},
+		{name: "unknown condition", mechanism: "PLAIN", answer: saslFailure("bad-day", ""), want: "undefined-condition"},
+		{name: "no condition", mechanism: "PLAIN", answer: "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>", want: "undefined-condition"},
 		{name: "unprintable text", mechanism: "PLAIN", answer: saslFailure("not-authorized", "\u200b"), want: "not-authorized"},
 		{
 			name: "Prosody with PLAIN", mechanism: "PLAIN",
@@ -214,6 +216,16 @@ func TestNewMelliumSessionRefusedLogin(t *testing.T) {
 		},
 		{name: "Prosody with SCRAM", mechanism: "SCRAM-SHA-256", answer: saslFailure("not-authorized", "Invalid password."), want: "Invalid password."},
 		{name: "Prosody with an invalid username", mechanism: "PLAIN", answer: saslFailure("malformed-request", "Invalid username."), want: "Invalid username."},
+		{
+			name: "text like an error of the parser", mechanism: "PLAIN",
+			answer: saslFailure("not-authorized", `xml: "alice" sent `+loginPassword),
+			want:   `xml: "alice" sent [redacted]`,
+		},
+		{
+			name: "address with a query", mechanism: "PLAIN",
+			answer: saslFailure("not-authorized", "See https://example.com/?a=1&section=2&copy=3"),
+			want:   "See https://example.com/?a=1&section=2&copy=3",
+		},
 		{name: "ejabberd", mechanism: "PLAIN", answer: saslFailure("not-authorized", "Invalid username or password"), want: "Invalid username or password"},
 		{
 			name: "stream error", mechanism: "PLAIN",
@@ -299,6 +311,11 @@ func TestNewMelliumSessionRefusedLoginSpellings(t *testing.T) {
 		{name: "escaped twice", password: "SECRET&1", sent: "SECRET&amp;amp;1"},
 		{name: "quote escaped twice", password: `SECRET"1`, sent: "SECRET&amp;quot;1"},
 		{name: "quote escaped twice as a number", password: `SECRET"1`, sent: "SECRET&amp;#34;1"},
+		{name: "escaped twice in hexadecimal", password: `SECRET'1`, sent: "SECRET&amp;#x27;1"},
+		{name: "escaped twice in several ways", password: `SECRET"'1`, sent: "SECRET&amp;quot;&amp;#39;1"},
+		{name: "entity escaped twice", password: "SECRET&lt;1", sent: "SECRET&amp;amp;lt;1"},
+		{name: "entity in a malformed password", password: "SECRET<&amp;1", sent: "SECRET&lt;&amp;amp;1"},
+		{name: "element with an entity", password: "SECRET<br/>&amp;lt;1", sent: "SECRET<br/>&amp;lt;1"},
 		{name: "entity without escapes", password: "SECRET&amp;1", sent: "SECRET&amp;1"},
 		{name: "element without escapes", password: "SECRET<br/>1", sent: "SECRET<br/>1"},
 	}
@@ -343,6 +360,26 @@ func TestNewMelliumSessionServerErrors(t *testing.T) {
 			server: scriptedServer{refuse: acceptLogin, bind: refuseBind("")},
 			want:   "undefined-condition",
 			target: stanza.Error{Condition: stanza.UndefinedCondition},
+		},
+		{
+			name:   "refused resource without a condition",
+			server: scriptedServer{refuse: acceptLogin, bind: refuseBind("<error type='cancel'/>")},
+			want:   "undefined-condition",
+			target: stanza.Error{Type: stanza.Cancel, Condition: stanza.UndefinedCondition},
+		},
+		{
+			name: "XML version",
+			server: scriptedServer{refuse: func(string) string {
+				return `<?xml version="` + loginPassword + `"?>`
+			}},
+			want: "xml: unsupported version [redacted]; only version 1.0 is supported",
+		},
+		{
+			name: "XML encoding",
+			server: scriptedServer{refuse: func(string) string {
+				return `<?xml version="1.0" encoding="` + loginPassword + `"?>`
+			}},
+			want: "xml: encoding [redacted] declared but Decoder.CharsetReader is nil",
 		},
 		{
 			name: "stream error",
@@ -417,4 +454,83 @@ func TestMelliumSessionSendToRoomRefusedSecrets(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, stanza.NotAuthorized, refusal.Condition)
 	assert.EqualError(t, err, "joining MUC "+testRoom+": Wrong password [redacted] or [redacted] for alice with [redacted]")
+}
+
+// TestStanzaErrorCondition verifies the condition of a refusal without one, as a value
+// from a room and as a pointer from binding a resource. The library's error is not changed.
+func TestStanzaErrorCondition(t *testing.T) {
+	t.Parallel()
+
+	text := map[string]string{"": "Go away"}
+	bound := &stanza.Error{Text: text}
+
+	for _, err := range []error{stanza.Error{Text: text}, bound} {
+		refusal, ok := stanzaError(err)
+
+		require.True(t, ok)
+		assert.Equal(t, stanza.Error{Condition: stanza.UndefinedCondition, Text: text}, refusal)
+	}
+
+	assert.Empty(t, bound.Condition)
+}
+
+// TestPasswordFormsAtReferences verifies that a password that ends like a reference is
+// left out of a text. A semicolon after the password completes that reference.
+func TestPasswordFormsAtReferences(t *testing.T) {
+	t.Parallel()
+
+	// tests lists passwords with what the parser reads when the server repeats each.
+	tests := []struct {
+		password string
+		read     string
+	}{
+		{password: "SECRET", read: "SECRET"},
+		{password: "SECRET&1", read: "SECRET&1"},
+		{password: "SECRET&lt", read: "SECRET&lt"},
+		{password: "SECRET&#4", read: "SECRET&#4"},
+		{password: "SECRET&hearts", read: "SECRET&hearts"},
+		{password: "SECRET&amp;hearts", read: "SECRET&amp;hearts"},
+		{password: "SECRET&amp;1&lt", read: "SECRET&amp;1&lt"},
+		{password: "SECRET<br/>&amp;lt;1&amp;gt", read: "SECRET&lt;1&gt"},
+	}
+
+	for _, tt := range tests {
+		for _, end := range []string{";", "."} {
+			text := serverText("Bad password "+tt.read+end+" Try again", passwordForms(tt.password))
+
+			assert.NotContains(t, text, "SECRET", tt.password+end)
+			assert.Contains(t, text, "Try again", tt.password+end)
+		}
+	}
+}
+
+// TestServerErrorRoomParser verifies that a room's answer that the parser cannot read does
+// not put a password into the error. The error has other text before that of the parser.
+func TestServerErrorRoomParser(t *testing.T) {
+	t.Parallel()
+
+	answer := `<presence type="error"><error type="auth"><?xml version="room&1"?></error></presence>`
+	_, err := readPresenceError(xml.NewDecoder(strings.NewReader(answer)))
+	login := credentials{password: loginPassword, messages: nil}
+
+	require.EqualError(
+		t, login.serverError(err, "room&1"),
+		"decoding the stanza error: xml: unsupported version [redacted]; only version 1.0 is supported",
+	)
+}
+
+// TestParserErrorUnchanged verifies that an error without a quote from the server's XML is
+// returned as it is. An error of another package keeps the names that it quotes.
+func TestParserErrorUnchanged(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, parserError(nil))
+
+	for _, err := range []error{
+		errors.New("xml: cannot use RawToken from UnmarshalXML method"),
+		errors.New(`x509: cannot verify candidate authority certificate "Example CA"`),
+		&xml.SyntaxError{Msg: "unexpected EOF", Line: 1},
+	} {
+		assert.Equal(t, err, parserError(err))
+	}
 }
