@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency hugo to v0.173.2 by @renovate[bot] in [#2655](https://github.com/nicholas-fedor/shoutrrr/pull/2655)
 - Update nicholas-fedor/govulncheck-action action to v1.1.4 by @renovate[bot] in [#2653](https://github.com/nicholas-fedor/shoutrrr/pull/2653)
 - Update emqx/emqx:latest docker digest to 3822631 by @renovate[bot] in [#2649](https://github.com/nicholas-fedor/shoutrrr/pull/2649)
 - Update dependency hugo to v0.173.1 by @renovate[bot] in [#2647](https://github.com/nicholas-fedor/shoutrrr/pull/2647)
