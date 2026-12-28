@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update nicholas-fedor/actionlint-action action to v1.0.21 by @renovate[bot] in [#2657](https://github.com/nicholas-fedor/shoutrrr/pull/2657)
 - Update dependency hugo to v0.173.2 by @renovate[bot] in [#2655](https://github.com/nicholas-fedor/shoutrrr/pull/2655)
 - Update nicholas-fedor/govulncheck-action action to v1.1.4 by @renovate[bot] in [#2653](https://github.com/nicholas-fedor/shoutrrr/pull/2653)
 - Update emqx/emqx:latest docker digest to 3822631 by @renovate[bot] in [#2649](https://github.com/nicholas-fedor/shoutrrr/pull/2649)
