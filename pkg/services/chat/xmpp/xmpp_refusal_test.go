@@ -1,0 +1,420 @@
+package xmpp
+
+import (
+	"cmp"
+	"encoding/base64"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"mellium.im/xmpp/stanza"
+	"mellium.im/xmpp/stream"
+)
+
+// scriptedServer answers a client's login with fixed XML, which covers replies that
+// the library's own server cannot send.
+type scriptedServer struct {
+	// refuse gives the answer to the last message of the login, which the client sent
+	// as payload in base64. An empty answer accepts the login.
+	refuse func(payload string) string
+	// bind gives the answer to the request to bind a resource, which has the given ID.
+	bind func(id string) string
+	// mechanism is the SASL mechanism the server offers.
+	mechanism string
+	// password is the password that the client logs in with, or empty for
+	// [loginPassword].
+	password string
+}
+
+// loginPassword is the usual password of the logins to a scripted server.
+const loginPassword = "SECRET pw&1"
+
+// acceptLogin accepts a login.
+//
+// Returns:
+//   - string: the empty answer.
+func acceptLogin(string) string {
+	return ""
+}
+
+// refuseBind refuses to bind a resource.
+//
+// Parameters:
+//   - content: the XML inside the answer.
+//
+// Returns:
+//   - func(id string) string: the function that builds the answer to the request.
+func refuseBind(content string) func(id string) string {
+	return func(id string) string { return "<iq type='error' id='" + id + "'>" + content + "</iq>" }
+}
+
+// saslFailure builds the answer that refuses a login.
+//
+// Parameters:
+//   - condition: the name of the condition.
+//   - text: the server's own text, which is left out when it is empty.
+//
+// Returns:
+//   - string: the failure element.
+func saslFailure(condition, text string) string {
+	if text != "" {
+		text = "<text xml:lang='en'>" + escapeXML(text) + "</text>"
+	}
+
+	return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><" + condition + "/>" + text + "</failure>"
+}
+
+// escapeXML escapes text for the content of an element.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the escaped text.
+func escapeXML(text string) string {
+	var escaped strings.Builder
+
+	_ = xml.EscapeText(&escaped, []byte(text))
+
+	return escaped.String()
+}
+
+// proofOf returns the proof in the last message of a SCRAM login.
+//
+// Parameters:
+//   - payload: the message in base64.
+//
+// Returns:
+//   - string: the proof, which is empty for any other message.
+func proofOf(payload string) string {
+	message, _ := base64.StdEncoding.DecodeString(payload)
+	_, proof, _ := strings.Cut(string(message), ",p=")
+
+	return proof
+}
+
+// login logs in to the server.
+//
+// Parameters:
+//   - t: the test.
+//
+// Returns:
+//   - error: the error of the login.
+func (s *scriptedServer) login(t *testing.T) error {
+	t.Helper()
+
+	client, server := net.Pipe()
+
+	t.Cleanup(func() { _ = client.Close() })
+
+	go s.serve(server)
+
+	cfg := newPlaintextConfig()
+	cfg.Password = cmp.Or(s.password, loginPassword)
+
+	_, err := newMelliumSession(testContext(t), cfg, client)
+
+	return err
+}
+
+// serve answers the client until it closes the connection.
+//
+// Parameters:
+//   - conn: the server end of the connection, which is closed at the end.
+func (s *scriptedServer) serve(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+
+	features := "<mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>" + s.mechanism + "</mechanism></mechanisms>"
+	decoder := xml.NewDecoder(conn)
+
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return
+		}
+
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+
+		var element struct {
+			ID      string `xml:"id,attr"`
+			Payload string `xml:",chardata"`
+		}
+
+		if start.Name.Local != "stream" {
+			if err := decoder.DecodeElement(&element, &start); err != nil {
+				return
+			}
+		}
+
+		var reply string
+
+		switch start.Name.Local {
+		case "stream":
+			reply = "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' id='1' from='localhost' version='1.0'>" +
+				"<stream:features>" + features + "</stream:features>"
+		case "auth", "response":
+			message, _ := base64.StdEncoding.DecodeString(element.Payload)
+
+			// The first message of a SCRAM login has only the nonce.
+			if _, nonce, first := strings.Cut(string(message), ",r="); first && proofOf(element.Payload) == "" {
+				challenge := "r=" + nonce + "server,s=c2FsdA==,i=4096"
+				reply = "<challenge xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>" + base64.StdEncoding.EncodeToString([]byte(challenge)) + "</challenge>"
+
+				break
+			}
+
+			reply = s.refuse(element.Payload)
+			if reply == "" {
+				reply = "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>"
+				features = "<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/>"
+				// The client opens a new stream on the same connection.
+				decoder = xml.NewDecoder(conn)
+			}
+		case "iq":
+			reply = s.bind(element.ID)
+		default:
+		}
+
+		if _, err := io.WriteString(conn, reply); err != nil {
+			return
+		}
+	}
+}
+
+// TestNewMelliumSessionRefusedLogin verifies that every refused login is reported as
+// [ErrAuthenticationFailed], whatever the server's own text says. The texts are those
+// that Prosody and ejabberd send. The error shows the text, or the condition without one.
+func TestNewMelliumSessionRefusedLogin(t *testing.T) {
+	t.Parallel()
+
+	// tests lists answers of a server and the end of the error for each.
+	tests := []struct {
+		name      string
+		mechanism string
+		answer    string
+		want      string
+	}{
+		{name: "condition only", mechanism: "PLAIN", answer: saslFailure("not-authorized", ""), want: "not-authorized"},
+		{name: "account disabled", mechanism: "PLAIN", answer: saslFailure("account-disabled", ""), want: "account-disabled"},
+		{name: "temporary failure", mechanism: "PLAIN", answer: saslFailure("temporary-auth-failure", ""), want: "temporary-auth-failure"},
+		{name: "unknown condition", mechanism: "PLAIN", answer: saslFailure("bad-day", ""), want: "unknown reason"},
+		{name: "unprintable text", mechanism: "PLAIN", answer: saslFailure("not-authorized", "\u200b"), want: "not-authorized"},
+		{
+			name: "Prosody with PLAIN", mechanism: "PLAIN",
+			answer: saslFailure("not-authorized", "Unable to authorize you with the authentication credentials you've sent."),
+			want:   "Unable to authorize you with the authentication credentials you've sent.",
+		},
+		{name: "Prosody with SCRAM", mechanism: "SCRAM-SHA-256", answer: saslFailure("not-authorized", "Invalid password."), want: "Invalid password."},
+		{name: "Prosody with an invalid username", mechanism: "PLAIN", answer: saslFailure("malformed-request", "Invalid username."), want: "Invalid username."},
+		{name: "ejabberd", mechanism: "PLAIN", answer: saslFailure("not-authorized", "Invalid username or password"), want: "Invalid username or password"},
+		{
+			name: "stream error", mechanism: "PLAIN",
+			answer: "<stream:error><not-authorized xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>",
+			want:   "not-authorized",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := scriptedServer{mechanism: tt.mechanism, refuse: func(string) string { return tt.answer }}
+			err := server.login(t)
+
+			require.ErrorIs(t, err, ErrAuthenticationFailed)
+			assert.EqualError(t, err, "authentication failed: "+tt.want)
+		})
+	}
+}
+
+// TestNewMelliumSessionUnauthorizedResource verifies that a server that accepts the
+// password and then does not authorize the resource counts as a refused login.
+func TestNewMelliumSessionUnauthorizedResource(t *testing.T) {
+	t.Parallel()
+
+	server := scriptedServer{
+		mechanism: "PLAIN",
+		refuse:    acceptLogin,
+		bind:      refuseBind("<error type='auth'><not-authorized xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>"),
+	}
+	err := server.login(t)
+
+	require.ErrorIs(t, err, ErrAuthenticationFailed)
+	assert.EqualError(t, err, "authentication failed: not-authorized")
+}
+
+// TestNewMelliumSessionRefusedLoginSecrets verifies that a server that repeats the login
+// in its own text does not put it into the error. The server knows the password, the
+// message that the client sent and the proof that SCRAM sends instead of the password.
+func TestNewMelliumSessionRefusedLoginSecrets(t *testing.T) {
+	t.Parallel()
+
+	for _, mechanism := range []string{"PLAIN", "SCRAM-SHA-1", "SCRAM-SHA-256"} {
+		t.Run(mechanism, func(t *testing.T) {
+			t.Parallel()
+
+			var sent, proof string
+
+			server := scriptedServer{mechanism: mechanism, refuse: func(payload string) string {
+				sent, proof = payload, proofOf(payload)
+
+				return saslFailure("not-authorized", fmt.Sprintf("Bad password %s in %s with %s for alice", loginPassword, sent, proof))
+			}}
+			err := server.login(t)
+
+			require.ErrorIs(t, err, ErrAuthenticationFailed)
+			require.NotEmpty(t, sent)
+			assert.NotContains(t, err.Error(), loginPassword)
+			assert.NotContains(t, err.Error(), sent)
+			assert.Contains(t, err.Error(), "Bad password [redacted] in [redacted] with")
+			assert.Contains(t, err.Error(), "for alice")
+
+			if mechanism != "PLAIN" {
+				require.NotEmpty(t, proof)
+				assert.NotContains(t, err.Error(), proof)
+			}
+		})
+	}
+}
+
+// TestNewMelliumSessionRefusedLoginSpellings verifies that the password is left out of the
+// error when the server escapes it twice or does not escape it.
+func TestNewMelliumSessionRefusedLoginSpellings(t *testing.T) {
+	t.Parallel()
+
+	// tests lists passwords with the XML that the server writes for each.
+	tests := []struct {
+		name     string
+		password string
+		sent     string
+	}{
+		{name: "escaped twice", password: "SECRET&1", sent: "SECRET&amp;amp;1"},
+		{name: "quote escaped twice", password: `SECRET"1`, sent: "SECRET&amp;quot;1"},
+		{name: "quote escaped twice as a number", password: `SECRET"1`, sent: "SECRET&amp;#34;1"},
+		{name: "entity without escapes", password: "SECRET&amp;1", sent: "SECRET&amp;1"},
+		{name: "element without escapes", password: "SECRET<br/>1", sent: "SECRET<br/>1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := scriptedServer{password: tt.password, mechanism: "PLAIN", refuse: func(string) string {
+				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/><text>Bad password " + tt.sent + " for alice</text></failure>"
+			}}
+
+			require.EqualError(t, server.login(t), "authentication failed: Bad password [redacted] for alice")
+		})
+	}
+}
+
+// TestNewMelliumSessionServerErrors verifies the errors of a server that does not refuse
+// the login itself. They are not reported as [ErrAuthenticationFailed]. The password that
+// the server repeats is left out, and the library's errors still match.
+func TestNewMelliumSessionServerErrors(t *testing.T) {
+	t.Parallel()
+
+	// tests lists servers with the error for each and an error that it matches.
+	tests := []struct {
+		name   string
+		server scriptedServer
+		want   string
+		target error
+	}{
+		{
+			name: "refused resource",
+			server: scriptedServer{refuse: acceptLogin, bind: refuseBind(
+				"<error type='cancel'><not-allowed xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>" +
+					"<text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>No session for " + escapeXML(loginPassword) + "</text></error>",
+			)},
+			want:   "No session for [redacted]",
+			target: stanza.Error{Condition: stanza.NotAllowed},
+		},
+		{
+			name:   "refused resource without a reason",
+			server: scriptedServer{refuse: acceptLogin, bind: refuseBind("")},
+			want:   "undefined-condition",
+			target: stanza.Error{Condition: stanza.UndefinedCondition},
+		},
+		{
+			name: "stream error",
+			server: scriptedServer{refuse: func(string) string {
+				return "<stream:error><policy-violation xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>"
+			}},
+			want:   "policy-violation",
+			target: stream.PolicyViolation,
+		},
+		{
+			name: "text without escapes",
+			server: scriptedServer{refuse: func(string) string {
+				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/><text>Bad password " + loginPassword + "; for alice</text></failure>"
+			}},
+			want: "XML syntax error on line 1: invalid character entity [redacted]",
+		},
+		{
+			name: "text with an element",
+			server: scriptedServer{refuse: func(string) string {
+				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/><text>Bad password a<SECRET>1</text></failure>"
+			}},
+			want: "XML syntax error on line 1: element [redacted]",
+		},
+		{
+			name: "text with an invalid element name",
+			server: scriptedServer{refuse: func(string) string {
+				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/><text>Bad password a<1SECRET></text></failure>"
+			}},
+			want: "XML syntax error on line 1: invalid XML name [redacted]",
+		},
+		{
+			name: "malformed end of an element",
+			server: scriptedServer{refuse: func(string) string {
+				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure x>"
+			}},
+			want: "XML syntax error on line 1: invalid characters between [redacted]",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.server.mechanism = "PLAIN"
+			err := tt.server.login(t)
+
+			require.EqualError(t, err, "negotiating XMPP session: "+tt.want)
+			require.NotErrorIs(t, err, ErrAuthenticationFailed)
+
+			if tt.target != nil {
+				require.ErrorIs(t, err, tt.target)
+			}
+		})
+	}
+}
+
+// TestMelliumSessionSendToRoomRefusedSecrets verifies that a room that repeats a password
+// in its refusal does not put it into the error. The room's own password and that of the
+// login are both left out, escaped or not. The error keeps the room's condition and the rest of its text.
+func TestMelliumSessionSendToRoomRefusedSecrets(t *testing.T) {
+	t.Parallel()
+
+	srv, session := startFakeServer(t, newPlaintextConfig())
+	text := "Wrong password room&1 or room&amp;1 for alice with " + testPassword
+
+	srv.refuseText.Store(&text)
+	srv.refuseJoin.Store(true)
+
+	err := session.SendToRoom(testContext(t), testRoom, "bot", "room&1", "Deploy finished")
+
+	var refusal stanza.Error
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, stanza.NotAuthorized, refusal.Condition)
+	assert.EqualError(t, err, "joining MUC "+testRoom+": Wrong password [redacted] or [redacted] for alice with [redacted]")
+}

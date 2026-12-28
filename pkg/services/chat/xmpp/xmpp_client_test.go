@@ -61,6 +61,8 @@ type fakeServer struct {
 	// refuseJoin makes the server answer a join with a not-authorized error
 	// presence, as a room does for a missing or wrong password.
 	refuseJoin atomic.Bool
+	// refuseText, when set, is the server's own text in that error presence.
+	refuseText atomic.Pointer[string]
 	// silentJoin makes the server record a join without answering it.
 	silentJoin atomic.Bool
 	// bareRefusal makes the server refuse a join with an error presence that
@@ -198,6 +200,11 @@ func (s *fakeServer) answerJoin(t xmlstream.TokenReadEncoder, presence *stanza.P
 	case s.refuseJoin.Load():
 		presence.Type = stanza.ErrorPresence
 		refusal := stanza.Error{Type: stanza.Auth, Condition: stanza.NotAuthorized}
+
+		if text := s.refuseText.Load(); text != nil {
+			refusal.Text = map[string]string{"": *text}
+		}
+
 		_, err := xmlstream.Copy(t, presence.Wrap(refusal.TokenReader()))
 
 		return err
@@ -802,29 +809,6 @@ func TestNewMelliumSessionErrors(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
-}
-
-// TestWrapNegotiateError verifies that SASL failures become
-// ErrAuthenticationFailed and other negotiation errors do not.
-func TestWrapNegotiateError(t *testing.T) {
-	t.Parallel()
-
-	for _, text := range []string{
-		"not-authorized",
-		"Invalid username or password",
-		"invalid-authzid",
-		"credentials-expired",
-		"account-disabled",
-		"mechanism-too-weak",
-		"temporary-auth-failure",
-	} {
-		require.ErrorIs(t, wrapNegotiateError(errors.New(text)), ErrAuthenticationFailed, text)
-	}
-
-	err := wrapNegotiateError(errors.New("features advertised out of order"))
-
-	require.NotErrorIs(t, err, ErrAuthenticationFailed)
-	assert.Contains(t, err.Error(), "negotiating XMPP session")
 }
 
 // TestNewTLSConfig verifies that the TLS config skips certificate

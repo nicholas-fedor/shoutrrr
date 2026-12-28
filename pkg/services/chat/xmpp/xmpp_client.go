@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"strings"
 	"sync"
 
 	"mellium.im/sasl"
@@ -54,6 +53,8 @@ type melliumSession struct {
 	session *mxmpp.Session
 	// joins hands each room's answer to a join to the call waiting for it.
 	joins roomJoins
+	// login holds the credentials that errors leave out.
+	login credentials
 }
 
 // roomJoins hands a room's answer to a join to the room send waiting for it.
@@ -113,7 +114,8 @@ var clientProtocols = []string{alpnClient}
 //
 // Returns:
 //   - Session: a [Session] ready to send chat and MUC messages.
-//   - error: an error if TLS, SASL, or stream negotiation fails.
+//   - error: an error if TLS, SASL, or stream negotiation fails. It wraps
+//     [ErrAuthenticationFailed] when the server refuses the login.
 func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session, error) {
 	local, domain, err := splitJID(cfg.authJIDString())
 	if err != nil {
@@ -140,12 +142,14 @@ func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session
 		features = append(features, mxmpp.StartTLS(newTLSConfig(cfg, origin.Domain())))
 	}
 
+	login := credentials{password: cfg.Password, messages: nil}
+
 	saslFeature := mxmpp.SASL("", cfg.Password,
-		sasl.ScramSha256Plus,
-		sasl.ScramSha256,
-		sasl.ScramSha1Plus,
-		sasl.ScramSha1,
-		sasl.Plain,
+		login.record(sasl.ScramSha256Plus),
+		login.record(sasl.ScramSha256),
+		login.record(sasl.ScramSha1Plus),
+		login.record(sasl.ScramSha1),
+		login.record(sasl.Plain),
 	)
 	if cfg.DisableTLS {
 		// Mellium's SASL feature requires a secured stream by default. Plaintext
@@ -157,11 +161,12 @@ func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session
 
 	session, err := mxmpp.NewClientSession(ctx, origin, stream, features...)
 	if err != nil {
-		return nil, wrapNegotiateError(err)
+		return nil, login.loginError(err)
 	}
 
 	clientSession := &melliumSession{
 		session: session,
+		login:   login,
 		joins:   roomJoins{waiting: map[string]chan joinAnswer{}, mu: sync.Mutex{}},
 	}
 	handler := xmux.New(stanza.NSClient,
@@ -220,44 +225,6 @@ func newTLSConfig(cfg *Config, domain jid.JID) *tls.Config {
 	}
 
 	return config
-}
-
-// wrapNegotiateError wraps a session negotiation error, marking an
-// authentication failure with [ErrAuthenticationFailed].
-//
-// Parameters:
-//   - err: the error from session negotiation.
-//
-// Returns:
-//   - error: err wrapped with [ErrAuthenticationFailed] when it is an
-//     authentication failure, otherwise err wrapped as a negotiation error.
-func wrapNegotiateError(err error) error {
-	if isAuthFailure(err) {
-		return fmt.Errorf("%w: %w", ErrAuthenticationFailed, err)
-	}
-
-	return fmt.Errorf("negotiating XMPP session: %w", err)
-}
-
-// isAuthFailure reports whether the error text names an authentication
-// failure, such as the SASL condition not-authorized or an invalid username.
-// The match ignores case.
-//
-// Parameters:
-//   - err: the error from session negotiation.
-//
-// Returns:
-//   - bool: true when the text contains a known authentication failure.
-func isAuthFailure(err error) bool {
-	text := strings.ToLower(err.Error())
-
-	return strings.Contains(text, "not-authorized") ||
-		strings.Contains(text, "invalid username") ||
-		strings.Contains(text, "invalid-authzid") ||
-		strings.Contains(text, "credentials-expired") ||
-		strings.Contains(text, "account-disabled") ||
-		strings.Contains(text, "mechanism-too-weak") ||
-		strings.Contains(text, "temporary-auth-failure")
 }
 
 // Close ends the XMPP session and the underlying connection.
@@ -370,7 +337,8 @@ func (s *melliumSession) SendToRoom(ctx context.Context, room, nick, password, b
 //   - jid.JID: the occupant JID the room assigned, which may carry another
 //     nickname.
 //   - error: [ErrJoinInProgress], the error from writing the join, the
-//     [stanza.Error] of a room that refuses it, or ctx's error.
+//     [stanza.Error] of a room that refuses it without the passwords in its
+//     text, or ctx's error.
 func (s *melliumSession) joinRoom(ctx context.Context, occupancy jid.JID, password string) (jid.JID, error) {
 	answer, done, err := s.joins.register(occupancy)
 	if err != nil {
@@ -389,7 +357,7 @@ func (s *melliumSession) joinRoom(ctx context.Context, occupancy jid.JID, passwo
 
 	select {
 	case result := <-answer:
-		return result.occupant, result.err
+		return result.occupant, s.login.serverError(result.err, password)
 	case <-ctx.Done():
 		return jid.JID{}, fmt.Errorf("waiting for the room to answer the join: %w", ctx.Err())
 	}
