@@ -254,7 +254,8 @@ const (
 	// repeats each request in a reply net/http cannot parse.
 	checkNoSecretLeaksMalformed = "no_secret_leaks_malformed_reply"
 	// checkNoSecretLeaksEchoed repeats the leak check with a server that repeats
-	// each request in an error page and in the provider's own error format.
+	// each request in an error page, in the provider's own error format and in
+	// the text after the status code.
 	checkNoSecretLeaksEchoed = "no_secret_leaks_echoed_reply"
 	// checkSendUsesContext verifies that the context passed to the router's
 	// SendContext reaches every request and dial a service makes.
@@ -308,6 +309,9 @@ const (
 	// checkCutOffErrorReply verifies that a send answered with an error status
 	// and a body that cannot be read fails with an error naming the status.
 	checkCutOffErrorReply = "cut_off_error_reply"
+	// checkRefusalNamesStatus verifies that a send answered with an error status
+	// and the provider's error reply fails with an error naming the status.
+	checkRefusalNamesStatus = "refusal_names_status"
 	// checkRequestBodyReplayable verifies that each request body declares its
 	// length and can be read again through GetBody, so a redirect or retry can
 	// send it again.
@@ -383,6 +387,8 @@ const (
 	failCutOffReplyAccepted                     // a send succeeded without the reply that says whether it was accepted
 	failErrorReplyAccepted                      // a send answered with an error status and an unreadable body succeeded
 	failErrorReplyUnreported                    // a send answered with an error status and an unreadable body failed without naming the status
+	failRefusalAccepted                         // a send answered with an error status and the provider's error reply succeeded
+	failRefusalUnreported                       // a send answered with an error status and the provider's error reply failed without naming the status
 	failBodyUnsized                             // a request body did not declare its length
 	failBodyNotReplayable                       // a request body could not be read again through GetBody
 	failExplicitDefaultLost                     // a key set to its default sent differently once its config's URL was read back
@@ -916,6 +922,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkRedirectFails, runRedirectFails},
 		{checkCutOffReply, runCutOffReply},
 		{checkCutOffErrorReply, runCutOffErrorReply},
+		{checkRefusalNamesStatus, runRefusalNamesStatus},
 		{checkRequestBodyReplayable, runRequestBodyReplayable},
 		{checkExplicitDefaults, runExplicitDefaults},
 		{checkConfigOnlyService, runConfigOnlyService},
@@ -2069,34 +2076,18 @@ func runRedirectFails(t *testing.T, fx *fixture) failure {
 	redirected := *fx
 	redirected.status = http.StatusTemporaryRedirect
 
-	var result failure
+	result, sendErr := sendAnswered(t, &redirected, respond(&redirected, false))
 
-	// Services that retry a failed request wait between attempts, so the send
-	// runs on synctest's fake clock.
-	synctest.Test(t, func(t *testing.T) {
-		env := newEnv(t, &redirected, false)
-
-		service, err := env.locate(t)
-		if err != nil {
-			result = fail(failInit, "initialization failed: %v", err)
-
-			return
-		}
-
-		if result = env.send(service, nil); result.kind != failNone {
-			return
-		}
-
-		switch {
-		case env.sendErr == nil:
-			result = fail(failRedirectAccepted, "a send answered with status %d succeeded", redirected.status)
-		case !strings.Contains(env.sendErr.Error(), strconv.Itoa(redirected.status)):
-			result = fail(failRedirectUnreported, "the error does not name status %d: %v", redirected.status, env.sendErr)
-		default:
-		}
-	})
-
-	return result
+	switch {
+	case result.kind != failNone:
+		return result
+	case sendErr == nil:
+		return fail(failRedirectAccepted, "a send answered with status %d succeeded", redirected.status)
+	case !strings.Contains(sendErr.Error(), strconv.Itoa(redirected.status)):
+		return fail(failRedirectUnreported, "the error does not name status %d: %v", redirected.status, sendErr)
+	default:
+		return failure{}
+	}
 }
 
 // runCutOffReply verifies that an HTTP service counts a message as sent when
@@ -2111,7 +2102,7 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 		return failure{}
 	}
 
-	result, sendErr := sendCutOff(t, fx)
+	result, sendErr := sendAnswered(t, fx, cutOffReplies(fx))
 	needed := slices.Contains(replyNeeded, fx.scheme)
 
 	switch {
@@ -2142,7 +2133,7 @@ func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
 		refused := *fx
 		refused.status = status
 
-		result, sendErr := sendCutOff(t, &refused)
+		result, sendErr := sendAnswered(t, &refused, cutOffReplies(&refused))
 
 		switch {
 		case result.kind != failNone:
@@ -2158,19 +2149,56 @@ func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
 	return failure{}
 }
 
-// sendCutOff sends a message through the fixture's service, whose requests are
-// all answered with the fixture's status and a body that cannot be read. It
-// runs on synctest's fake clock, since a service that retries waits between
-// attempts.
+// runRefusalNamesStatus verifies that an HTTP service names the status when an
+// error reply can be read. The provider's words alone would not tell a user, or a
+// program that sorts failures, whether to retry or to fix the credentials. The
+// status is a 422, whose digits are in no fixture's error reply.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failRefusalAccepted, failRefusalUnreported, failInit or failPanic
+//     failure, or the zero value.
+func runRefusalNamesStatus(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if fx.kind != netHTTP || fx.refusal == "" {
+		return failure{}
+	}
+
+	refused := *fx
+	refused.status = http.StatusUnprocessableEntity
+	refused.body = fx.refusal
+
+	result, sendErr := sendAnswered(t, &refused, respond(&refused, false))
+
+	switch {
+	case result.kind != failNone:
+		return result
+	case sendErr == nil:
+		return fail(failRefusalAccepted, "a send answered with status %d and an error reply succeeded", refused.status)
+	case !strings.Contains(sendErr.Error(), strconv.Itoa(refused.status)):
+		return fail(failRefusalUnreported, "the error does not name status %d: %v", refused.status, sendErr)
+	default:
+		return failure{}
+	}
+}
+
+// sendAnswered sends a message through the fixture's service, whose requests are
+// all answered by the given client. It runs on synctest's fake clock, since a
+// service that retries waits between attempts.
 //
 // Parameters:
 //   - t: the test.
 //   - fx: the fixture of an HTTP service.
+//   - client: the client that answers.
 //
 // Returns:
 //   - failure: a failure that kept the check from running, or the zero value.
 //   - error: the send's error.
-func sendCutOff(t *testing.T, fx *fixture) (failure, error) {
+func sendAnswered(t *testing.T, fx *fixture, client httpClientFunc) (failure, error) {
 	t.Helper()
 
 	var (
@@ -2181,7 +2209,7 @@ func sendCutOff(t *testing.T, fx *fixture) (failure, error) {
 	synctest.Test(t, func(t *testing.T) {
 		env := newEnv(t, fx, false)
 
-		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: cutOffReplies(fx), DialContext: env.dial})
+		service, err := env.locateWith(t, types.SenderOptions{HTTPClient: client, DialContext: env.dial})
 		if err != nil {
 			result = fail(failInit, "initialization failed: %v", err)
 
@@ -3888,7 +3916,8 @@ func runNoSecretLeaksMalformed(t *testing.T, fx *fixture) failure {
 // runNoSecretLeaksEchoed verifies that secrets never appear in errors or logs when a
 // server repeats the request in a reply that can be read. The reply is first a page
 // that is not the provider's, as a gateway sends one. It is then the fixture's
-// refusal, whose text repeats one part of the request at a time. Each of those texts
+// refusal, whose text repeats one part of the request at a time. The status line of
+// every reply repeats the whole request after the code. Each of the refusal's texts
 // must still reach the error for one of the statuses. The check could otherwise pass
 // on a reply the service ignores.
 //
@@ -3953,10 +3982,17 @@ func runNoSecretLeaksEchoed(t *testing.T, fx *fixture) failure {
 
 				answer := *fx
 				answer.status = status
-				answer.body = reply(requestParts(req, body))
+				parts := requestParts(req, body)
+				answer.body = reply(parts)
 				answer.contentType = http.DetectContentType([]byte(answer.body))
 
-				return respond(&answer, false)(req)
+				res, err := respond(&answer, false)(req)
+				if err == nil {
+					// A status line cannot hold a line break.
+					res.Status = strconv.Itoa(status) + " " + strings.Join(strings.Fields(strings.Join(parts[:], " ")), " ")
+				}
+
+				return res, err
 			})
 
 			synctest.Test(t, func(t *testing.T) {

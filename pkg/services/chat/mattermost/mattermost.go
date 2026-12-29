@@ -151,7 +151,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: %s", ErrSendFailed, res.Status)
+		return fmt.Errorf("%w: %s", ErrSendFailed, redact.Status(res.StatusCode))
 	}
 
 	return nil

@@ -236,12 +236,15 @@ Every service follows the same rules, so services behave alike for users and for
 - An outcome that was read before the body broke off or reached the limit may decide the send in either direction.
   Slack's `ok` then counts the message as sent.
   A false `ok` or a named error from Telegram fails the send, as does a failure `code` from Bark.
-- Name the HTTP status in the error when the body of an error reply cannot be read.
-  The read error alone would not tell the user what the provider answered.
-  A wait that the reply's headers ask for still applies.
+- Name the HTTP status in the error of every refused request, also when the reply gives a reason or its body cannot be read.
+  The provider's words or the read error alone would not tell the user whether to retry or to fix the credentials.
+  Wrap the error of `httpbody.DecodeErrorReply` as well, so a caller can tell that the send's deadline ended during the read.
+  A wait that the reply's headers ask for applies even when the body cannot be read.
 - Pass the error of building or sending a request through `redact.URLError` from `internal/redact`.
   Pass the error of an OAuth2 token request through `oauthredact.TokenError` from `internal/redact/oauthredact` instead, with the token URL, the client ID and every secret the request carried.
   Both keep credentials from the request out of the error.
+- Write a status in an error or a log record with `redact.Status` and the response's `StatusCode`, never with its `Status`.
+  The text after the code is the server's own and can repeat a credential of the request.
 - Show only the provider's own error message from a reply, such as the `message` in its error JSON.
   Decode it from the JSON that the provider documents with `httpbody.DecodeErrorReply`, or with `jsonclient.ErrorResponse` after a `jsonclient` request.
   Pass it through `redact.ServerText` with the request.
@@ -452,7 +455,10 @@ Every service follows the same rules, so services behave alike for users and for
 - The `cut_off_error_reply` contract check does the same with a 400, a 429 and a 500.
   A service passes only when each send fails with an error that names the status.
   A service that retries must name it once its attempts run out.
+- The `refusal_names_status` contract check answers every request of an HTTP service with a 422 and the fixture's `refusal`.
+  A service passes only when the send fails with an error that names the status.
 - The `no_secret_leaks_echoed_reply` contract check answers every request of an HTTP service with pages that repeat the request and with the provider's error reply around each part of it.
+  The text after the status code of each reply repeats the request too.
   A service passes only when neither its errors nor its logs show a credential and the provider's own message still reaches the error for each of those parts.
   Set `refusal` in the service's fixture to the error reply that the provider documents, with `"REFUSAL"` as the value of each text that the service shows.
   The check adds a part of the request to each of these values and looks for `REFUSAL` in the error.

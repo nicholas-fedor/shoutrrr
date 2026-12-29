@@ -205,11 +205,11 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //     the homeserver's error.
 //
 // Returns:
-//   - error: the Matrix API error for a status outside 200 to 299,
-//     [ErrUnexpectedStatus] for such a status without one or whose body breaks
-//     off, the rate limit's error joined with ctx's error when ctx ends during
-//     a wait, the error of logging in again (returned by later requests too,
-//     unless ctx ended the login), or the request or decoding error.
+//   - error: [ErrUnexpectedStatus] for a status outside 200 to 299, which also
+//     wraps the Matrix API error or the read error of the body. When ctx ends
+//     during a rate limit's wait, that error is joined with ctx's error.
+//     Otherwise it is the error of logging in again (returned by later requests
+//     too, unless ctx ended the login), or the request or decoding error.
 //     Reading stops at [httpbody.MaxSize]. A status outside 200 to 299 is
 //     reported from the bytes read, and an oversized success body that the
 //     caller needs wraps [httpbody.ErrTooLarge].
@@ -462,12 +462,12 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - time.Duration: for a rate-limited request, the wait the homeserver
 //     asks for, from the Retry-After header or else retry_after_ms. It is
 //     negative for any other request, and for a 429 that gives no wait.
-//   - error: for a status outside 200 to 299, the Matrix API error decoded
-//     from the first [httpbody.MaxSize] bytes of the body. Such a status
-//     without one gives [ErrUnexpectedStatus], which also wraps the read error
-//     when the body breaks off. Otherwise it is the request or decoding error,
-//     which wraps [httpbody.ErrTooLarge] for a 2xx body that the caller needs
-//     and that is larger than [httpbody.MaxSize].
+//   - error: for a status outside 200 to 299, [ErrUnexpectedStatus] with the
+//     status. It also wraps the Matrix API error decoded from the first
+//     [httpbody.MaxSize] bytes of the body, or the read error of a body that
+//     breaks off. Otherwise it is the request or decoding error, which wraps
+//     [httpbody.ErrTooLarge] for a 2xx body that the caller needs and that is
+//     larger than [httpbody.MaxSize].
 func (c *client) send(
 	ctx context.Context,
 	method, path string,
@@ -518,7 +518,7 @@ func (c *client) send(
 		// whatever the body is. A proxy in front of the homeserver can answer a
 		// 429 with a body that is not a Matrix error.
 		if readErr != nil && !errors.Is(readErr, httpbody.ErrTooLarge) {
-			return retryWait(res, &apiResError{}), fmt.Errorf("%w: %v: reading %s response body: %w", ErrUnexpectedStatus, res.Status, method, readErr)
+			return retryWait(res, &apiResError{}), fmt.Errorf("%w: %v: reading %s response body: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), method, readErr)
 		}
 
 		resError := &apiResError{}
@@ -528,7 +528,7 @@ func (c *client) send(
 			return retryWait(res, &apiResError{}), fmt.Errorf(
 				"%w: %v (unmarshal error: %w)",
 				ErrUnexpectedStatus,
-				res.Status,
+				redact.Status(res.StatusCode),
 				redact.ReadError(err),
 			)
 		}
@@ -538,12 +538,13 @@ func (c *client) send(
 		// Every Matrix error names its code, so a body without one, such as
 		// the reply a redirect carries, is not the homeserver's error.
 		if resError.Code == "" {
-			return wait, fmt.Errorf("%w: %v", ErrUnexpectedStatus, res.Status)
+			return wait, fmt.Errorf("%w: %v", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 		}
 
+		resError.ShownCode = redact.ServerText(resError.Code, req, secrets...)
 		resError.Message = redact.ServerText(resError.Message, req, secrets...)
 
-		return wait, resError
+		return wait, fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), resError)
 	}
 
 	// A reply the caller does not need is decoded only to reject one that is

@@ -382,6 +382,7 @@ func TestSendContextErrors(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrSendFailed)
 			require.ErrorIs(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.status)
 		})
 	}
 

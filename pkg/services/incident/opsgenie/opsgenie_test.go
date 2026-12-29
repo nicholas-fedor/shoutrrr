@@ -483,18 +483,18 @@ func TestSendContextErrors(t *testing.T) {
 		body string
 		want string
 	}{
-		"message": {body: unauthorizedBody, want: ": 401 - Could not authenticate"},
+		"message": {body: unauthorizedBody, want: ": 401 Unauthorized - Could not authenticate"},
 		"message and invalid fields": {
 			body: `{"message":"Request body is not processable","errors":{"teams":"is unknown","message":"is empty"}}`,
-			want: ": 401 - Request body is not processable; message: is empty; teams: is unknown",
+			want: ": 401 Unauthorized - Request body is not processable; message: is empty; teams: is unknown",
 		},
-		"invalid fields alone": {body: `{"errors":{"message":"is empty"}}`, want: ": 401 - message: is empty"},
+		"invalid fields alone": {body: `{"errors":{"message":"is empty"}}`, want: ": 401 Unauthorized - message: is empty"},
 		"credentials": {
 			body: `{"message":"unknown ` + testAPIKey + `","errors":{"key":"` + testAPIKey + `"}}`,
-			want: ": 401 - unknown [redacted]; key: [redacted]",
+			want: ": 401 Unauthorized - unknown [redacted]; key: [redacted]",
 		},
-		"another format": {body: `{"detail":"` + testAPIKey + `"}`, want: ": 401"},
-		"page":           {body: "<html>" + testAPIKey + "</html>", want: ": 401"},
+		"another format": {body: `{"detail":"` + testAPIKey + `"}`, want: ": 401 Unauthorized"},
+		"page":           {body: "<html>" + testAPIKey + "</html>", want: ": 401 Unauthorized"},
 	}
 
 	for name, tt := range replies {

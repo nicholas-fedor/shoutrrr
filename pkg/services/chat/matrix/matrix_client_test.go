@@ -280,7 +280,13 @@ func TestAPIRequestFailures(t *testing.T) {
 		{
 			name:        "Matrix API error",
 			reply:       reply{status: http.StatusBadRequest, body: `{"error":"invalid request","errcode":"M_INVALID_PARAM"}`},
+			wantText:    "400 Bad Request: M_INVALID_PARAM: invalid request",
 			wantMessage: "invalid request",
+		},
+		{
+			name:     "Matrix API error without a message",
+			reply:    reply{status: http.StatusForbidden, body: `{"errcode":"M_FORBIDDEN"}`},
+			wantText: "403 Forbidden: M_FORBIDDEN",
 		},
 		{name: "error status without a Matrix error", reply: reply{status: http.StatusInternalServerError, body: "internal server error"}, wantErr: ErrUnexpectedStatus},
 		{name: "error status with JSON but no error code", reply: reply{status: http.StatusBadGateway, body: `{"error":"bad gateway"}`}, wantErr: ErrUnexpectedStatus},
@@ -441,7 +447,8 @@ func requireAPIError(t *testing.T, err error) *apiResError {
 // login, whose requests carry no token. The client logs in again only for
 // that error code, only when it can, and at most once. After that login
 // fails, later requests fail with its error without being sent. A renewal
-// left pending by an earlier room logs in before the request is sent.
+// left pending by an earlier room logs in before the request is sent. A token
+// that is a part of the error code does not keep the client from logging in.
 func TestAPIDoLogsInAgain(t *testing.T) {
 	t.Parallel()
 
@@ -453,6 +460,7 @@ func TestAPIDoLogsInAgain(t *testing.T) {
 	// a renewal is pending, and the outcome to expect.
 	tests := []struct {
 		name       string
+		token      string
 		wantCode   string
 		wantText   string
 		replies    []reply
@@ -465,6 +473,13 @@ func TestAPIDoLogsInAgain(t *testing.T) {
 			replies:    []reply{unknownToken, flows, login, ok(`{"joined_rooms":[]}`)},
 			canRenew:   true,
 			wantTokens: []string{"Bearer old", "", "", "Bearer new"},
+		},
+		{
+			name:       "token that is a part of the error code",
+			token:      "UNKNOWN_TOKEN",
+			replies:    []reply{unknownToken, flows, login, ok(`{"joined_rooms":[]}`)},
+			canRenew:   true,
+			wantTokens: []string{"Bearer UNKNOWN_TOKEN", "", "", "Bearer new"},
 		},
 		{
 			name:       "no login to renew",
@@ -515,7 +530,7 @@ func TestAPIDoLogsInAgain(t *testing.T) {
 			t.Parallel()
 
 			c, httpClient := newScriptedClient(t, tt.replies...)
-			c.accessToken = "old"
+			c.accessToken = cmp.Or(tt.token, "old")
 
 			if tt.canRenew {
 				service := &Service{}
@@ -548,6 +563,19 @@ func TestAPIDoLogsInAgain(t *testing.T) {
 			assert.Equal(t, tt.wantTokens, tokens)
 		})
 	}
+}
+
+// TestAPIDoRedactsErrorCode verifies that the text of a Matrix API error leaves
+// out an access token that the homeserver repeats in the error code.
+func TestAPIDoRedactsErrorCode(t *testing.T) {
+	t.Parallel()
+
+	c, _ := newScriptedClient(t, reply{status: http.StatusForbidden, body: `{"errcode":"M_SECRETtoken","error":"Forbidden"}`})
+	c.accessToken = "SECRETtoken"
+
+	err := c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{})
+
+	require.EqualError(t, err, "unexpected HTTP status: 403 Forbidden: M_[redacted]: Forbidden")
 }
 
 // TestSendMessageToRoomFailedRenewal verifies that a message the homeserver
@@ -1184,7 +1212,7 @@ func TestLoginPassword(t *testing.T) {
 		refused := reply{status: http.StatusForbidden, body: `{"errcode":"M_FORBIDDEN","error":"Invalid password SECRET\\\"word"}`}
 
 		c, _ := newScriptedClient(t, refused)
-		require.EqualError(t, c.loginPassword(t.Context(), "user", `SECRET"word`), "failed to log in: Invalid password [redacted]")
+		require.EqualError(t, c.loginPassword(t.Context(), "user", `SECRET"word`), "failed to log in: unexpected HTTP status: 403 Forbidden: M_FORBIDDEN: Invalid password [redacted]")
 	})
 
 	t.Run("reply without a token", func(t *testing.T) {

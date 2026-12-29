@@ -548,14 +548,16 @@ func (s *Service) doSend(ctx context.Context, config *Config, payload *Notificat
 	defer func() { _ = res.Body.Close() }()
 
 	// The body is not logged because it can echo the request, including its credentials.
-	s.LogAttrs(ctx, slog.LevelDebug, "response received", slog.String(logging.KeyStatus, res.Status))
+	if s.Slog().Enabled(ctx, slog.LevelDebug) {
+		s.LogAttrs(ctx, slog.LevelDebug, "response received", slog.String(logging.KeyStatus, redact.Status(res.StatusCode)))
+	}
 
 	if res.StatusCode == http.StatusUnauthorized {
-		return ErrAuthenticationFailed
+		return fmt.Errorf("%w: %s", ErrAuthenticationFailed, redact.Status(res.StatusCode))
 	}
 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 	}
 
 	return nil

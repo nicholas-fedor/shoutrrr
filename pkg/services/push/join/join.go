@@ -167,7 +167,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - error: the request error, or the error reading a 200 reply or
 //     decoding a 200 JSON reply. [ErrSendFailed] for a status other than 200
 //     or a reply that does not report success. The error carries Join's reason
-//     when the reply gives one.
+//     when the reply gives one, or the read error when the reply breaks off.
 func (s *Service) sendToDevices(ctx context.Context, config *Config, message string) error {
 	devices := strings.Join(config.Devices, ",")
 
@@ -211,28 +211,25 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 	defer func() { _ = res.Body.Close() }()
 
 	body, readErr := httpbody.Read(res.Body)
+	if readErr != nil {
+		// The unread part of a 200 reply could hold a refusal.
+		if res.StatusCode == http.StatusOK {
+			return fmt.Errorf("reading response body: %w", readErr)
+		}
 
-	// The unread part of a 200 reply could hold a refusal, so a read error
-	// fails the send. An error status fails it below either way.
-	if readErr != nil && res.StatusCode == http.StatusOK {
-		return fmt.Errorf("reading response body: %w", readErr)
+		return fmt.Errorf("%w: %q, response status %q: %w", ErrSendFailed, devices, redact.Status(res.StatusCode), readErr)
 	}
 
 	var response apiResponse
 
-	// replyErr holds the error reading or decoding the reply. A read error
-	// reaches here only with an error status.
-	replyErr := readErr
-	if replyErr == nil {
-		replyErr = json.Unmarshal(body, &response, jsonopts.Default)
-	}
+	decodeErr := json.Unmarshal(body, &response, jsonopts.Default)
 
 	// Join accepts a push with a 200 status and success in the reply. A JSON
 	// reply that does not decode cannot show that Join accepted the push. A
 	// reply that is not JSON leaves the HTTP status to decide.
 	if res.StatusCode == http.StatusOK {
 		switch {
-		case replyErr == nil:
+		case decodeErr == nil:
 			if response.Success {
 				return nil
 			}
@@ -240,21 +237,21 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 			jsontext.AllowDuplicateNames(true),
 			jsontext.AllowInvalidUTF8(true),
 		):
-			return fmt.Errorf("decoding response body: %w", replyErr)
+			return fmt.Errorf("decoding response body: %w", decodeErr)
 		default:
 			return nil
 		}
 	}
 
-	if message := redact.ServerText(response.ErrorMessage, req); replyErr == nil && message != "" {
+	if message := redact.ServerText(response.ErrorMessage, req); decodeErr == nil && message != "" {
 		return fmt.Errorf(
 			"%w: %q, response status %q: %s",
 			ErrSendFailed,
 			devices,
-			res.Status,
+			redact.Status(res.StatusCode),
 			message,
 		)
 	}
 
-	return fmt.Errorf("%w: %q, response status %q", ErrSendFailed, devices, res.Status)
+	return fmt.Errorf("%w: %q, response status %q", ErrSendFailed, devices, redact.Status(res.StatusCode))
 }

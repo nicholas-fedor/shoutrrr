@@ -258,7 +258,7 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("%w: %s", ErrSendFailedStatus, res.Status)
+		return fmt.Errorf("%w: %s", ErrSendFailedStatus, redact.Status(res.StatusCode))
 	}
 
 	return nil

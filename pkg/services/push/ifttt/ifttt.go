@@ -219,7 +219,7 @@ func (s *Service) doSend(ctx context.Context, payload []byte, postURL string) er
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 	}
 
 	return nil

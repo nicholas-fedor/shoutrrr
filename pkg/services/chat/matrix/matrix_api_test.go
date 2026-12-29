@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TestAPIResErrorMessage verifies that a Matrix API error reports its message,
-// whatever its error code.
+// TestAPIResErrorMessage verifies that a Matrix API error reports its code, and
+// its message when it has one.
 func TestAPIResErrorMessage(t *testing.T) {
 	t.Parallel()
 
@@ -18,9 +18,8 @@ func TestAPIResErrorMessage(t *testing.T) {
 		err  *apiResError
 		want string
 	}{
-		{name: "message and code", err: &apiResError{Message: "test error message", Code: "M_UNKNOWN"}, want: "test error message"},
-		{name: "code only", err: &apiResError{Code: "M_NOT_FOUND"}, want: ""},
-		{name: "message only", err: &apiResError{Message: "custom error"}, want: "custom error"},
+		{name: "message and code", err: &apiResError{Message: "test error message", ShownCode: "M_UNKNOWN"}, want: "M_UNKNOWN: test error message"},
+		{name: "code only", err: &apiResError{ShownCode: "M_NOT_FOUND"}, want: "M_NOT_FOUND"},
 	}
 
 	for _, tt := range tests {

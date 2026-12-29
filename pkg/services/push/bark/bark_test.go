@@ -568,7 +568,7 @@ func TestSendServerErrors(t *testing.T) {
 		apiErr, ok := errors.AsType[*APIResponse](err)
 		require.True(t, ok, "error %v is not an *APIResponse", err)
 		assert.Equal(t, int64(http.StatusBadRequest), apiErr.Code)
-		assert.Contains(t, err.Error(), "failed to get device token")
+		assert.EqualError(t, err, "failed to send bark notification: 400 Bad Request: server response: failed to get device token: failed to get [[redacted]] device token from database")
 	})
 
 	t.Run("code without a message", func(t *testing.T) {
@@ -582,6 +582,35 @@ func TestSendServerErrors(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrUnexpectedStatus)
 		assert.Contains(t, err.Error(), "500")
+	})
+
+	// A proxy can change the status, so the error names the one that arrived.
+	t.Run("status that differs from the code", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "bark://:devicekey@hostname")
+		client, _ := newRespondingClient(t, http.StatusBadGateway, deviceErrorBody)
+		service.SetHTTPClient(client)
+
+		assert.EqualError(
+			t,
+			service.Send("Message", nil),
+			"failed to send bark notification: 502 Bad Gateway: server response: failed to get device token: failed to get [[redacted]] device token from database",
+		)
+	})
+
+	t.Run("failure code with a success status", func(t *testing.T) {
+		t.Parallel()
+
+		service := newTestService(t, "bark://:devicekey@hostname")
+		client, _ := newRespondingClient(t, http.StatusOK, deviceErrorBody)
+		service.SetHTTPClient(client)
+
+		assert.EqualError(
+			t,
+			service.Send("Message", nil),
+			"failed to send bark notification: 400 Bad Request: server response: failed to get device token: failed to get [[redacted]] device token from database",
+		)
 	})
 
 	t.Run("code in an oversized reply", func(t *testing.T) {

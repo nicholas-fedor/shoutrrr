@@ -77,8 +77,8 @@ func serverError(err error, req *http.Request, token string) error {
 	// ErrorResponse matched, so err is a jsonclient.Error.
 	jsonErr, _ := errors.AsType[jsonclient.Error](err)
 	if jsonErr.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("server error (%d): %w", jsonErr.StatusCode, errorRes)
+		return fmt.Errorf("server error (%s): %w", redact.Status(jsonErr.StatusCode), errorRes)
 	}
 
-	return fmt.Errorf("client error (%d): %w", jsonErr.StatusCode, errorRes)
+	return fmt.Errorf("client error (%s): %w", redact.Status(jsonErr.StatusCode), errorRes)
 }

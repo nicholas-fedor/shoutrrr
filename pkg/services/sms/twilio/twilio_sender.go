@@ -197,17 +197,18 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 //   - res: the error response.
 //
 // Returns:
-//   - error: [ErrSendFailed] with the Twilio message and code, or with the
-//     status when the body holds no Twilio error.
+//   - error: [ErrSendFailed] with the status, and with the Twilio message and
+//     code when the body holds them. It also wraps the read error of a body
+//     that breaks off or is oversized.
 func parseAPIError(req *http.Request, res *http.Response) error {
 	apiErr, err := httpbody.DecodeErrorReply[apiErrorResponse](res.Body)
 	if err != nil {
-		return fmt.Errorf("%w: response status %q (failed to read body)", ErrSendFailed, res.Status)
+		return fmt.Errorf("%w: response status %q: %w", ErrSendFailed, redact.Status(res.StatusCode), err)
 	}
 
 	if message := redact.ServerText(apiErr.Message, req); message != "" {
-		return fmt.Errorf("%w: %s (code %d)", ErrSendFailed, message, apiErr.Code)
+		return fmt.Errorf("%w: response status %q: %s (code %d)", ErrSendFailed, redact.Status(res.StatusCode), message, apiErr.Code)
 	}
 
-	return fmt.Errorf("%w: response status %q", ErrSendFailed, res.Status)
+	return fmt.Errorf("%w: response status %q", ErrSendFailed, redact.Status(res.StatusCode))
 }

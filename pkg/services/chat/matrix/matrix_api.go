@@ -82,8 +82,12 @@ type apiResVersions struct {
 type apiResError struct {
 	// Message describes the error.
 	Message string `json:"error"`
-	// Code is the Matrix error code, such as M_FORBIDDEN.
+	// Code is the Matrix error code as the homeserver sent it, such as
+	// M_FORBIDDEN. It can repeat a credential, so it is only compared.
 	Code string `json:"errcode"`
+	// ShownCode is Code without the credentials of the request, for the text
+	// of the error.
+	ShownCode string `json:"-"`
 	// RetryAfterMS is how many milliseconds a rate-limited client waits before
 	// it tries again. The spec deprecates it in favor of the Retry-After
 	// header.
@@ -163,12 +167,17 @@ const (
 	aliasSigil = "#"
 )
 
-// Error returns the error message from the Matrix API error response.
+// Error returns the error code and message of the Matrix API error response.
 //
 // Returns:
-//   - string: the message.
+//   - string: the text, such as "M_FORBIDDEN: You are not in this room", or the
+//     code alone when there is no message.
 func (e *apiResError) Error() string {
-	return e.Message
+	if e.Message == "" {
+		return e.ShownCode
+	}
+
+	return e.ShownCode + ": " + e.Message
 }
 
 // encode returns the event content as JSON.

@@ -153,8 +153,8 @@ func TestSendToRecipientRedactsUnparsableURL(t *testing.T) {
 	assert.NotContains(t, err.Error(), "ACSECRETsid")
 }
 
-// TestParseAPIError verifies that an error response reports the Twilio error
-// message and code from a JSON body, and the status otherwise.
+// TestParseAPIError verifies that an error response reports its status, with the
+// message and code of a JSON body or the error of reading the body.
 func TestParseAPIError(t *testing.T) {
 	t.Parallel()
 
@@ -162,31 +162,31 @@ func TestParseAPIError(t *testing.T) {
 	tests := []struct {
 		body   io.Reader
 		name   string
-		status string
+		status int
 		want   []string
 	}{
 		{
 			name:   "Twilio error",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body:   strings.NewReader(invalidToBody),
-			want:   []string{"The 'To' number +15559876543 is not a valid phone number.", "code 21211"},
+			want:   []string{`"400 Bad Request": The 'To' number +15559876543 is not a valid phone number.`, "code 21211"},
 		},
 		{
 			name:   "Twilio error with the auth token",
-			status: "401 Unauthorized",
+			status: http.StatusUnauthorized,
 			body:   strings.NewReader(`{"message":"unknown SECRETtoken","code":20003}`),
-			want:   []string{"unknown [redacted] (code 20003)"},
+			want:   []string{`"401 Unauthorized": unknown [redacted] (code 20003)`},
 		},
 		{
 			name:   "Twilio error with the Authorization header",
-			status: "401 Unauthorized",
+			status: http.StatusUnauthorized,
 			body:   strings.NewReader(`{"message":"unknown ` + basicAuthorization(testAccountSID, "SECRETtoken") + `","code":20003}`),
 			want:   []string{"unknown Basic [redacted] (code 20003)"},
 		},
-		{name: "JSON without a message", status: "400 Bad Request", body: strings.NewReader(`{"code":0}`), want: []string{`"400 Bad Request"`}},
-		{name: "not JSON", status: "500 Internal Server Error", body: strings.NewReader("Internal Server Error"), want: []string{`"500 Internal Server Error"`}},
-		{name: "empty body", status: "400 Bad Request", body: strings.NewReader(""), want: []string{`"400 Bad Request"`}},
-		{name: "unreadable body", status: "502 Bad Gateway", body: failingReader{}, want: []string{`"502 Bad Gateway"`, "failed to read body"}},
+		{name: "JSON without a message", status: http.StatusBadRequest, body: strings.NewReader(`{"code":0}`), want: []string{`"400 Bad Request"`}},
+		{name: "not JSON", status: http.StatusInternalServerError, body: strings.NewReader("Internal Server Error"), want: []string{`"500 Internal Server Error"`}},
+		{name: "empty body", status: http.StatusBadRequest, body: strings.NewReader(""), want: []string{`"400 Bad Request"`}},
+		{name: "unreadable body", status: http.StatusBadGateway, body: failingReader{}, want: []string{`"502 Bad Gateway"`, "read failure"}},
 	}
 
 	for _, tt := range tests {
@@ -196,7 +196,7 @@ func TestParseAPIError(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://api.twilio.com/", http.NoBody)
 			req.SetBasicAuth(testAccountSID, "SECRETtoken")
 
-			err := parseAPIError(req, &http.Response{Status: tt.status, Body: io.NopCloser(tt.body)})
+			err := parseAPIError(req, &http.Response{StatusCode: tt.status, Body: io.NopCloser(tt.body)})
 
 			require.ErrorIs(t, err, ErrSendFailed)
 

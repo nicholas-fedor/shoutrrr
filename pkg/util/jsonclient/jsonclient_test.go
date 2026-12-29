@@ -65,7 +65,7 @@ func TestError_Error(t *testing.T) {
 				Body:       "",
 				err:        nil,
 			},
-			want: "unknown error (HTTP 500)",
+			want: "unknown error (HTTP 500 Internal Server Error)",
 		},
 	}
 
@@ -104,7 +104,7 @@ func TestError_String(t *testing.T) {
 				Body:       "",
 				err:        nil,
 			},
-			want: "unknown error (HTTP 401)",
+			want: "unknown error (HTTP 401 Unauthorized)",
 		},
 		{
 			name: "returns wrapped error message",
@@ -1671,8 +1671,8 @@ func TestError_Unwrap(t *testing.T) {
 		err:        nil,
 	}
 
-	assert.Equal(t, "unknown error (HTTP 500)", jsonErrNil.Error(), "Error() should return generic message")
-	assert.Equal(t, "unknown error (HTTP 500)", jsonErrNil.String(), "String() should return generic message")
+	assert.Equal(t, "unknown error (HTTP 500 Internal Server Error)", jsonErrNil.Error(), "Error() should return generic message")
+	assert.Equal(t, "unknown error (HTTP 500 Internal Server Error)", jsonErrNil.String(), "String() should return generic message")
 
 	// Unwrap exposes the inner error to errors.Is and errors.As
 	require.ErrorIs(t, jsonErr, innerErr)

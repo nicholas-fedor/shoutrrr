@@ -510,13 +510,13 @@ func TestSendErrors(t *testing.T) {
 			name:      "error response",
 			rawURL:    testServiceURL,
 			response:  cannedResponse{statusCode: http.StatusUnauthorized, body: unauthorizedBody},
-			wantInErr: "failed to send notification to Gotify: client error (401): server responded with Unauthorized (401)",
+			wantInErr: "failed to send notification to Gotify: client error (401 Unauthorized): server responded with Unauthorized (401)",
 		},
 		{
 			name:      "error response with the token in the query",
 			rawURL:    testServiceURL + "?useheader=no",
 			response:  cannedResponse{statusCode: http.StatusUnauthorized, body: unauthorizedBody},
-			wantInErr: "failed to send notification to Gotify: client error (401): server responded with Unauthorized (401)",
+			wantInErr: "failed to send notification to Gotify: client error (401 Unauthorized): server responded with Unauthorized (401)",
 		},
 		{
 			name:      "status without an error body",
