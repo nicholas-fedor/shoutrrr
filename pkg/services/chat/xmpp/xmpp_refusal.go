@@ -9,6 +9,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"mellium.im/sasl"
@@ -162,12 +163,7 @@ func (c *credentials) secrets(passwords ...string) []string {
 	secrets := make([]string, 0, 3*len(passwords)+2*len(c.messages))
 
 	for _, password := range passwords {
-		var read string
-
-		// A password that is not well-formed makes the server's whole reply unreadable.
-		_ = xml.Unmarshal([]byte("<text>"+password+"</text>"), &read) //nolint:errcheck // Nothing is read then.
-
-		secrets = append(secrets, password, referencePattern.ReplaceAllStringFunc(password, html.UnescapeString), read)
+		secrets = append(secrets, password, referencePattern.ReplaceAllStringFunc(password, parseText), parseText(password))
 	}
 
 	for _, message := range c.messages {
@@ -292,6 +288,23 @@ func parserError(err error) error {
 	return redact.WithMessage(err, message[:parser[0]+start]+redact.Placeholder+message[end+1:])
 }
 
+// parseText reads text as the XML parser reads the content of an element.
+//
+// Parameters:
+//   - text: the text, which can hold references and elements.
+//
+// Returns:
+//   - string: what the parser reads, or the text as it is when the parser rejects it.
+func parseText(text string) string {
+	var read string
+
+	if xml.Unmarshal([]byte("<text>"+text+"</text>"), &read) != nil {
+		return text
+	}
+
+	return read
+}
+
 // stanzaError finds the stanza error in an error. The library's answer to binding a
 // resource holds a pointer, which is nil when the server gives no reason.
 //
@@ -326,7 +339,8 @@ func stanzaError(err error) (stanza.Error, bool) {
 //
 // Returns:
 //   - string: the text, which is empty when nothing of it can be shown. That includes a
-//     text with a credential that is encoded for XML or a URL, and one over 64 KiB.
+//     text with a credential that is encoded for XML or a URL, or that the server decoded
+//     as HTML or a URL. It also includes a text over 64 KiB.
 func serverText(text string, secrets []string) string {
 	if len(text) > maxText {
 		return ""
@@ -335,15 +349,23 @@ func serverText(text string, secrets []string) string {
 	line := foldSpaces(text)
 
 	for _, secret := range secrets {
-		secret = foldSpaces(secret)
-		if secret == "" {
+		// Undoing an encoding also replaces the references and escapes that the credential
+		// itself has. Most credentials have none, so their forms are all the same.
+		forms := slices.Compact([]string{
+			foldSpaces(secret), foldSpaces(html.UnescapeString(secret)), foldSpaces(unescapePath(secret)),
+		})
+		if forms[0] == "" {
 			continue
 		}
 
 		// Another credential stays in the text, because it can be a part of the encoded
 		// form of this one. There are too many ways to encode a character to find where
 		// that form is.
-		if holdsEncoded(strings.ReplaceAll(line, secret, " "), secret, maxEncodings) {
+		rest := strings.ReplaceAll(line, forms[0], " ")
+
+		if slices.ContainsFunc(forms, func(form string) bool {
+			return form != "" && (strings.Contains(rest, form) || holdsEncoded(rest, form, maxEncodings))
+		}) {
 			return ""
 		}
 	}
