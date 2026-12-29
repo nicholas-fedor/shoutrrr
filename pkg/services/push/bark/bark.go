@@ -310,20 +310,28 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 		response.Code = cmp.Or(response.Code, http.StatusOK)
 	}
 
-	if decodeErr == nil && response.Code != http.StatusOK {
-		response.Message = redact.ServerText(response.Message, httpReq, config.DeviceKey)
-		if response.Message != "" {
-			return &response
-		}
-
-		return fmt.Errorf("%w: %d", ErrUnexpectedStatus, response.Code)
-	}
-
 	// A body that reports success does not override a status outside 2xx. A
 	// proxy in front of the server can also answer an error status with a
 	// body that is not JSON, such as an HTML page.
-	if httpResp.StatusCode < http.StatusOK || httpResp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("%w: %d", ErrUnexpectedStatus, httpResp.StatusCode)
+	status := httpResp.StatusCode
+	accepted := status >= http.StatusOK && status < http.StatusMultipleChoices
+
+	if decodeErr == nil && response.Code != http.StatusOK {
+		// The code tells what went wrong only when the status does not.
+		if accepted {
+			status = int(response.Code)
+		}
+
+		response.Message = redact.ServerText(response.Message, httpReq, config.DeviceKey)
+		if response.Message != "" {
+			return fmt.Errorf("%s: %w", redact.Status(status), &response)
+		}
+
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(status))
+	}
+
+	if !accepted {
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(status))
 	}
 
 	if decodeErr != nil {

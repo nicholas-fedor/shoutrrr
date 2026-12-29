@@ -306,13 +306,15 @@ func (s *Service) doSend(ctx context.Context, config *Config, params types.Param
 		}()
 
 		// The body is not logged because it can echo the request, including its credentials.
-		s.LogAttrs(ctx, slog.LevelDebug, "response received", slog.String(logging.KeyStatus, res.Status))
+		if s.Slog().Enabled(ctx, slog.LevelDebug) {
+			s.LogAttrs(ctx, slog.LevelDebug, "response received", slog.String(logging.KeyStatus, redact.Status(res.StatusCode)))
+		}
 	}
 
 	// A redirect the HTTP client did not follow never reached the webhook,
 	// so only a 2xx status counts as delivered.
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 	}
 
 	return nil

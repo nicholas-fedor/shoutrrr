@@ -302,8 +302,8 @@ func newEventPayload(message string, payloadFields *Config) (EventPayload, error
 //
 // Returns:
 //   - error: an error for an encoded event over 512 KB, before any request. An
-//     error for a status outside 2xx, with the message of PagerDuty's error
-//     reply, or else the status. Otherwise the encoding or request error.
+//     error for a status outside 2xx, with the status and what PagerDuty's
+//     error reply says is wrong. Otherwise the encoding or request error.
 func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *EventPayload) error {
 	// Marshal the payload into JSON format
 	jsonBody, err := json.Marshal(payload, jsonopts.Default)
@@ -333,15 +333,14 @@ func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *Event
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
 		if err != nil {
-			return fmt.Errorf("%w: HTTP %d: %w", errPagerDutyNotificationFailed, resp.StatusCode, err)
+			return fmt.Errorf("%w: %s: %w", errPagerDutyNotificationFailed, redact.Status(resp.StatusCode), err)
 		}
 
-		reason := cmp.Or(reply.Message, reply.Error, strings.Join(reply.Errors, "; "))
-		if message := redact.ServerText(reason, req, payload.RoutingKey); message != "" {
-			return fmt.Errorf("%w: %s", errPagerDutyNotificationFailed, message)
+		if reason := redact.ServerText(reply.reason(), req, payload.RoutingKey); reason != "" {
+			return fmt.Errorf("%w: %s: %s", errPagerDutyNotificationFailed, redact.Status(resp.StatusCode), reason)
 		}
 
-		return fmt.Errorf("%w: HTTP %d", errPagerDutyNotificationFailed, resp.StatusCode)
+		return fmt.Errorf("%w: %s", errPagerDutyNotificationFailed, redact.Status(resp.StatusCode))
 	}
 
 	return nil

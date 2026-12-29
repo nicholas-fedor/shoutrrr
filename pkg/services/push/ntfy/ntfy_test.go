@@ -469,10 +469,10 @@ func TestSendLogs(t *testing.T) {
 	assert.Equal(t, "DEBUG notification sent\n", logs.String())
 }
 
-// TestSendErrors verifies that a send reports ntfy's error response without
-// the credentials. A status outside 2xx without an ntfy error, a redirect
-// included, fails with its status. So does a transport error. An invalid param
-// fails before any request.
+// TestSendErrors verifies that a send reports the status and ntfy's error
+// response without the credentials. A status outside 2xx without an ntfy error,
+// a redirect included, fails with that status. A transport error and an invalid
+// param fail the send too, the latter before any request.
 func TestSendErrors(t *testing.T) {
 	t.Parallel()
 
@@ -486,7 +486,7 @@ func TestSendErrors(t *testing.T) {
 		{
 			name:      "error response",
 			response:  cannedResponse{statusCode: http.StatusForbidden, body: forbiddenBody},
-			wantError: "failed to send ntfy notification: server response: forbidden (40301), see: https://ntfy.sh/docs/publish/#authentication",
+			wantError: "failed to send ntfy notification: got unexpected HTTP status: 403 Forbidden: server response: forbidden (40301), see: https://ntfy.sh/docs/publish/#authentication",
 		},
 		{
 			name:      "status without an error body",

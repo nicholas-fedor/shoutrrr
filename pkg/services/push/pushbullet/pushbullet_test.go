@@ -358,7 +358,7 @@ func TestSendCutOffReply(t *testing.T) {
 }
 
 // TestSendContextErrors verifies how a send fails:
-//   - It reports the API's error message, naming the target.
+//   - It reports the status and the API's error message, naming the target.
 //   - It wraps other request errors.
 //   - It fails a redirect with its status, even when the body is JSON.
 //   - It rejects a reply that is not JSON, whatever its status.
@@ -381,7 +381,7 @@ func TestSendContextErrors(t *testing.T) {
 		responseErr, ok := errors.AsType[*ResponseError](err)
 		require.True(t, ok, "error %v is not a *ResponseError", err)
 		assert.Equal(t, "invalid_request", responseErr.ErrorData.Type)
-		assert.EqualError(t, err, `sending to target "device": API error: Access token is missing or invalid.`)
+		assert.EqualError(t, err, `sending to target "device": API error: got unexpected HTTP status: 401 Unauthorized: Access token is missing or invalid.`)
 	})
 
 	t.Run("error status without a JSON body", func(t *testing.T) {

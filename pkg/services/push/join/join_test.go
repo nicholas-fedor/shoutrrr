@@ -342,10 +342,10 @@ func TestSendChecksConfig(t *testing.T) {
 // the API key and stops when the caller's context is canceled.
 //
 // A 200 reply cut off before its end fails with the read error, since the
-// unread part could hold a refusal. A cut-off error status still fails with
-// ErrSendFailed and its status. A 200 reply that is JSON but does not decode
-// as Join's reply fails with the decoding error, since it cannot show that
-// Join accepted the push.
+// unread part could hold a refusal. A cut-off error status fails with
+// ErrSendFailed, its status and the read error. A 200 reply that is JSON but
+// does not decode as Join's reply fails with the decoding error, since it
+// cannot show that Join accepted the push.
 func TestSendContextErrors(t *testing.T) {
 	t.Parallel()
 
@@ -367,6 +367,7 @@ func TestSendContextErrors(t *testing.T) {
 		err := service.SendContext(t.Context(), "message", nil)
 
 		require.ErrorIs(t, err, ErrSendFailed)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Contains(t, err.Error(), "503 Service Unavailable")
 	})
 

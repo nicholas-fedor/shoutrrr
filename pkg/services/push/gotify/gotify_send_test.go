@@ -97,17 +97,17 @@ func TestSendRequestErrorResponses(t *testing.T) {
 		{
 			name:      "client error response",
 			response:  cannedResponse{statusCode: http.StatusUnauthorized, body: unauthorizedBody},
-			wantError: "client error (401): server responded with Unauthorized (401): you need to provide a valid access token or user credentials to access this api",
+			wantError: "client error (401 Unauthorized): server responded with Unauthorized (401): you need to provide a valid access token or user credentials to access this api",
 		},
 		{
 			name:      "bad request response",
 			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"error":"Bad Request","errorCode":400,"errorDescription":"Field 'message' is required"}`},
-			wantError: "client error (400): server responded with Bad Request (400): Field 'message' is required",
+			wantError: "client error (400 Bad Request): server responded with Bad Request (400): Field 'message' is required",
 		},
 		{
 			name:      "server error response",
 			response:  cannedResponse{statusCode: http.StatusInternalServerError, body: `{"error":"Internal Server Error","errorCode":500,"errorDescription":"database is locked"}`},
-			wantError: "server error (500): server responded with Internal Server Error (500): database is locked",
+			wantError: "server error (500 Internal Server Error): server responded with Internal Server Error (500): database is locked",
 		},
 		{
 			name:      "client status without an error body",
@@ -160,7 +160,7 @@ func TestSendRequestErrorResponses(t *testing.T) {
 				statusCode: http.StatusInternalServerError,
 				body:       `{"error":"Internal Server Error","errorCode":500,"errorDescription":"database is locked"}` + strings.Repeat(" ", httpbody.MaxSize),
 			},
-			wantError: "server error (500): server responded with Internal Server Error (500): database is locked",
+			wantError: "server error (500 Internal Server Error): server responded with Internal Server Error (500): database is locked",
 		},
 	}
 

@@ -205,7 +205,7 @@ func doSend(ctx context.Context, client types.HTTPClient, token string, push *Pu
 		if jsonclient.ErrorResponse(err, errorResponse) && errorResponse.ErrorData.Message != "" {
 			errorResponse.ErrorData.Message = redact.ServerText(errorResponse.ErrorData.Message, req, token)
 
-			return fmt.Errorf("API error: %w", errorResponse)
+			return fmt.Errorf("API error: %w: %w", err, errorResponse)
 		}
 
 		return fmt.Errorf("failed to push: %w", err)

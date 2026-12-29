@@ -55,26 +55,26 @@ func TestStatusError(t *testing.T) {
 	// tests lists error replies with the error text each one gives.
 	tests := []struct {
 		name   string
-		status string
+		status int
 		body   string
 		want   string
 	}{
 		{
 			name:   "unknown webhook",
-			status: "404 Not Found",
+			status: http.StatusNotFound,
 			body:   `{"code":"UNKNOWN_WEBHOOK","message":"Unknown webhook."}`,
 			want:   "server returned unexpected status: 404 Not Found: UNKNOWN_WEBHOOK",
 		},
 		{
 			name:   "one failed field",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body: `{"code":"INVALID_FORM_BODY","message":"Invalid form body.","errors":[` +
 				`{"path":"content","message":"Text must not exceed 4,000 characters.","code":"CONTENT_EXCEEDS_MAX_LENGTH"}]}`,
 			want: "server returned unexpected status: 400 Bad Request: INVALID_FORM_BODY (content: CONTENT_EXCEEDS_MAX_LENGTH)",
 		},
 		{
 			name:   "two failed fields, one without a code",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body: `{"code":"INVALID_FORM_BODY","errors":[` +
 				`{"path":"username","code":"WEBHOOK_NAME_LENGTH_INVALID"},{"path":"embeds.0.title","message":"Too long."}]}`,
 			want: "server returned unexpected status: 400 Bad Request: " +
@@ -82,26 +82,26 @@ func TestStatusError(t *testing.T) {
 		},
 		{
 			name:   "more failed fields than an error names",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body: `{"code":"INVALID_FORM_BODY","errors":[{"path":"a","code":"A"},{"path":"b","code":"B"},` +
 				`{"path":"c","code":"C"},{"path":"d","code":"D"},{"path":"e","code":"E"},{"path":"f","code":"F"}]}`,
 			want: "server returned unexpected status: 400 Bad Request: INVALID_FORM_BODY (a: A, b: B, c: C, d: D, e: E)",
 		},
 		{
 			name:   "rate limited",
-			status: "429 Too Many Requests",
+			status: http.StatusTooManyRequests,
 			body:   `{"code":"RATE_LIMITED","message":"You're being rate limited.","global":false,"retry_after":0.428}`,
 			want:   "server returned unexpected status: 429 Too Many Requests: RATE_LIMITED",
 		},
 		{
 			name:   "failed fields without a code",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body:   `{"errors":[{"path":"content","code":"CONTENT_EXCEEDS_MAX_LENGTH"}]}`,
 			want:   "server returned unexpected status: 400 Bad Request: (content: CONTENT_EXCEEDS_MAX_LENGTH)",
 		},
 		{
 			name:   "malformed entries among failed fields",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body: `{"code":"INVALID_FORM_BODY","errors":[5,{"path":"content","code":"CONTENT_EXCEEDS_MAX_LENGTH"},` +
 				`{"path":7},"text",{"path":"username","code":"WEBHOOK_NAME_LENGTH_INVALID"}]}`,
 			want: "server returned unexpected status: 400 Bad Request: " +
@@ -109,43 +109,43 @@ func TestStatusError(t *testing.T) {
 		},
 		{
 			name:   "errors of another shape",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body:   `{"code":"INVALID_FORM_BODY","errors":{"content":{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH"}]}}}`,
 			want:   "server returned unexpected status: 400 Bad Request: INVALID_FORM_BODY",
 		},
 		{
 			name:   "code that is not a name",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body:   `{"code":"<script>alert(1)</script>","errors":[{"path":"a b","code":"A"},{"path":"content","code":"line\nbreak"}]}`,
 			want:   "server returned unexpected status: 400 Bad Request: (content)",
 		},
 		{
 			name:   "code longer than an error quotes",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body:   `{"code":"` + strings.Repeat("A", maxNameLength+1) + `"}`,
 			want:   "server returned unexpected status: 400 Bad Request",
 		},
 		{
 			name:   "code of the longest length",
-			status: "400 Bad Request",
+			status: http.StatusBadRequest,
 			body:   `{"code":"` + strings.Repeat("A", maxNameLength) + `"}`,
 			want:   "server returned unexpected status: 400 Bad Request: " + strings.Repeat("A", maxNameLength),
 		},
 		{
 			name:   "JSON without a code",
-			status: "500 Internal Server Error",
+			status: http.StatusInternalServerError,
 			body:   `{"message":"SECRET details"}`,
 			want:   "server returned unexpected status: 500 Internal Server Error",
 		},
 		{
 			name:   "error page",
-			status: "502 Bad Gateway",
+			status: http.StatusBadGateway,
 			body:   "<html><body>Bad Gateway</body></html>",
 			want:   "server returned unexpected status: 502 Bad Gateway",
 		},
 		{
 			name:   "empty body",
-			status: "503 Service Unavailable",
+			status: http.StatusServiceUnavailable,
 			body:   "",
 			want:   "server returned unexpected status: 503 Service Unavailable",
 		},
@@ -156,7 +156,7 @@ func TestStatusError(t *testing.T) {
 			t.Parallel()
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPostURL, http.NoBody)
-			err := statusError(req, &http.Response{Status: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))})
+			err := statusError(req, &http.Response{StatusCode: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))})
 
 			require.ErrorIs(t, err, ErrUnexpectedStatus)
 			assert.EqualError(t, err, tt.want)
@@ -172,7 +172,7 @@ func TestStatusErrorUnreadableReply(t *testing.T) {
 	body := io.MultiReader(strings.NewReader(`{"code":"UNKNOWN_WEBHOOK"`), iotest.ErrReader(errTransport))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPostURL, http.NoBody)
-	err := statusError(req, &http.Response{Status: "404 Not Found", Body: io.NopCloser(body)})
+	err := statusError(req, &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(body)})
 
 	require.ErrorIs(t, err, ErrUnexpectedStatus)
 	require.NotErrorIs(t, err, errTransport)

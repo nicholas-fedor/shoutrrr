@@ -306,6 +306,10 @@ linters:
         # Prevent use of syscall package https://go.googlesource.com/proposal/+/refs/heads/master/design/freeze-syscall.md
         - pattern: syscall\.
           msg: Use golang.org/x/sys instead
+        # A server can repeat a credential of the request in the text after the status code.
+        - pattern: ^http\.Response\.Status$
+          pkg: ^net/http$
+          msg: Use redact.Status with the response's StatusCode instead
       # Exclude godoc examples from forbidigo checks.
       # Default: true
       # exclude-godoc-examples: false
@@ -314,7 +318,7 @@ linters:
       # and (for methods and fields) the type name.
       # This makes it possible to handle import renaming and forbid struct fields and methods.
       # Default: false
-      # analyze-types: true
+      analyze-types: true
 
     ####################################################################################################
     # https://golangci-lint.run/docs/linters/configuration/#funcorder
@@ -630,6 +634,11 @@ linters:
         linters:
           - sloglint
         text: "key-value pairs should not be used"
+      # Tests set and print a server's status text without passing it to a user.
+      - path: _test\.go
+        linters:
+          - forbidigo
+        text: "Use redact.Status"
       # Exclude dupword from running on doc.go files.
       - path: "doc.go$"
         linters:

@@ -249,11 +249,11 @@ func CheckStatus(res *http.Response, key string) error {
 	if textTypeOf(res.Header) != "" {
 		reply, err := ReadReply(res.Body)
 		if reason := Reason(res.Header, reply, key); err == nil && reason != "" {
-			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
+			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode), reason)
 		}
 	}
 
-	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 }
 
 // LevelState returns the state that a message's level gives a ping whose

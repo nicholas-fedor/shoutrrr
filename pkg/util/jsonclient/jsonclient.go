@@ -155,7 +155,7 @@ func (je Error) Error() string {
 //     no underlying error.
 func (je Error) String() string {
 	if je.err == nil {
-		return fmt.Sprintf("unknown error (HTTP %v)", je.StatusCode)
+		return fmt.Sprintf("unknown error (HTTP %s)", redact.Status(je.StatusCode))
 	}
 
 	return je.err.Error()
@@ -565,9 +565,9 @@ func parseResponse(res *http.Response, response any) error {
 
 	body, err := httpbody.Read(res.Body)
 	if err != nil {
-		err = fmt.Errorf("%w: %v: %w", ErrUnexpectedStatus, res.Status, err)
+		err = fmt.Errorf("%w: %v: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), err)
 	} else {
-		err = fmt.Errorf("%w: %v", ErrUnexpectedStatus, res.Status)
+		err = fmt.Errorf("%w: %v", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 	}
 
 	return Error{StatusCode: res.StatusCode, Body: string(body), err: err}

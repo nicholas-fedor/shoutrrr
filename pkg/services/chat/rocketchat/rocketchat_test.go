@@ -289,11 +289,11 @@ func TestSendErrors(t *testing.T) {
 		body string
 		want string
 	}{
-		"error reply":                {body: `{"success":false,"error":"invalid-channel"}`, want: "notification failed: 400 invalid-channel"},
-		"error with the tokens":      {body: `{"success":false,"error":"no hook tokenA/tokenB"}`, want: "notification failed: 400 no hook [redacted]/[redacted]"},
-		"JSON without an error":      {body: `{"success":false}`, want: "notification failed: 400"},
-		"page that is not JSON":      {body: "<html>/hooks/tokenA/tokenB</html>", want: "notification failed: 400"},
-		"error reply without a body": {body: "", want: "notification failed: 400"},
+		"error reply":                {body: `{"success":false,"error":"invalid-channel"}`, want: "notification failed: 400 Bad Request: invalid-channel"},
+		"error with the tokens":      {body: `{"success":false,"error":"no hook tokenA/tokenB"}`, want: "notification failed: 400 Bad Request: no hook [redacted]/[redacted]"},
+		"JSON without an error":      {body: `{"success":false}`, want: "notification failed: 400 Bad Request"},
+		"page that is not JSON":      {body: "<html>/hooks/tokenA/tokenB</html>", want: "notification failed: 400 Bad Request"},
+		"error reply without a body": {body: "", want: "notification failed: 400 Bad Request"},
 	}
 
 	for name, tt := range refusals {
@@ -324,7 +324,7 @@ func TestSendErrors(t *testing.T) {
 		err := service.Send("test message", nil)
 		require.ErrorIs(t, err, ErrNotificationFailed)
 		require.ErrorIs(t, err, errBodyRead)
-		assert.ErrorContains(t, err, "notification failed: 500: ")
+		assert.ErrorContains(t, err, "notification failed: 500 Internal Server Error: ")
 	})
 
 	t.Run("transport failure", func(t *testing.T) {
@@ -392,7 +392,7 @@ func TestSendTLSServer(t *testing.T) {
 		wantErr string
 	}{
 		{name: "accepted", status: http.StatusOK},
-		{name: "rejected", status: http.StatusBadRequest, body: `{"success":false,"error":"bad request"}`, wantErr: "notification failed: 400 bad request"},
+		{name: "rejected", status: http.StatusBadRequest, body: `{"success":false,"error":"bad request"}`, wantErr: "notification failed: 400 Bad Request: bad request"},
 	}
 
 	for _, tt := range tests {

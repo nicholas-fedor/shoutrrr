@@ -183,11 +183,11 @@ func statusError(req *http.Request, res *http.Response) error {
 		// A webhook token has the form of a code, so a reply can repeat it as one.
 		_, token, _ := strings.CutLast(req.URL.Path, "/")
 		if reason := redact.ServerText(body.reason(), req, token); reason != "" {
-			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, res.Status, reason)
+			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode), reason)
 		}
 	}
 
-	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, res.Status)
+	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
 }
 
 // isName reports whether text is safe to quote as an error code or a field

@@ -302,10 +302,10 @@ func (s *Service) sendToDevice(ctx context.Context, device, message string, conf
 			"%w: %q, response status %q: %s",
 			ErrSendFailed,
 			device,
-			res.Status,
+			redact.Status(res.StatusCode),
 			reason,
 		)
 	}
 
-	return fmt.Errorf("%w: %q, response status %q", ErrSendFailed, device, res.Status)
+	return fmt.Errorf("%w: %q, response status %q", ErrSendFailed, device, redact.Status(res.StatusCode))
 }

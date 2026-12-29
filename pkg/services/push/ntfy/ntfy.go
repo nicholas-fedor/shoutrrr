@@ -260,7 +260,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 			response.Message = redact.ServerText(response.Message, req)
 			response.Link = redact.ServerText(response.Link, req)
 
-			return response
+			return fmt.Errorf("%w: %w", err, response)
 		}
 
 		return fmt.Errorf("posting to ntfy API: %w", err)

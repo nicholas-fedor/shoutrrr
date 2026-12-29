@@ -570,9 +570,9 @@ func TestSendEventSizeLimit(t *testing.T) {
 }
 
 // TestSendErrorResponses verifies that a send fails with
-// errPagerDutyNotificationFailed for an error status. The error reports the
-// message, error, or errors of a JSON reply without the integration key. Any other
-// reply gives the status alone.
+// errPagerDutyNotificationFailed for an error status. The error names the status.
+// It then gives the message or error of a JSON reply and the listed problems,
+// without the integration key. Any other reply gives the status alone.
 func TestSendErrorResponses(t *testing.T) {
 	t.Parallel()
 
@@ -583,18 +583,24 @@ func TestSendErrorResponses(t *testing.T) {
 		want       string
 		statusCode int
 	}{
-		{name: "message", statusCode: http.StatusBadRequest, body: invalidEventBody, want: "Event object is invalid"},
-		{name: "error field", statusCode: http.StatusTooManyRequests, body: `{"error":"rate limited"}`, want: "rate limited"},
-		{name: "errors list", statusCode: http.StatusBadRequest, body: `{"errors":["first","second"]}`, want: "first; second"},
-		{name: "JSON without a message", statusCode: http.StatusBadRequest, body: `{"status":"invalid event"}`, want: "HTTP 400"},
-		{name: "not JSON", statusCode: http.StatusBadGateway, body: "<html>" + testIntegrationKey + "</html>", want: "HTTP 502"},
+		{name: "message", statusCode: http.StatusBadRequest, body: invalidEventBody, want: "400 Bad Request: Event object is invalid: Length of 'routing_key' is incorrect (should be 32 characters)"},
+		{name: "error field", statusCode: http.StatusTooManyRequests, body: `{"error":"rate limited"}`, want: "429 Too Many Requests: rate limited"},
+		{name: "errors list", statusCode: http.StatusBadRequest, body: `{"errors":["first","second"]}`, want: "400 Bad Request: first; second"},
+		{name: "JSON without a message", statusCode: http.StatusBadRequest, body: `{"status":"invalid event"}`, want: "400 Bad Request"},
+		{name: "not JSON", statusCode: http.StatusBadGateway, body: "<html>" + testIntegrationKey + "</html>", want: "502 Bad Gateway"},
 		{
 			name:       "message with the integration key",
 			statusCode: http.StatusBadRequest,
 			body:       `{"message":"unknown key ` + testIntegrationKey + `"}`,
-			want:       "unknown key [redacted]",
+			want:       "400 Bad Request: unknown key [redacted]",
 		},
-		{name: "empty body", statusCode: http.StatusInternalServerError, body: "", want: "HTTP 500"},
+		{
+			name:       "problem with the integration key",
+			statusCode: http.StatusBadRequest,
+			body:       `{"message":"Event object is invalid","errors":["unknown key ` + testIntegrationKey + `"]}`,
+			want:       "400 Bad Request: Event object is invalid: unknown key [redacted]",
+		},
+		{name: "empty body", statusCode: http.StatusInternalServerError, body: "", want: "500 Internal Server Error"},
 	}
 
 	for _, tt := range tests {
@@ -626,7 +632,7 @@ func TestSendErrorResponses(t *testing.T) {
 
 		require.ErrorIs(t, err, errPagerDutyNotificationFailed)
 		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-		assert.ErrorContains(t, err, "HTTP 502")
+		assert.ErrorContains(t, err, "502 Bad Gateway")
 	})
 }
 

@@ -631,17 +631,17 @@ func TestIntegrationSendErrorStatus(t *testing.T) {
 		{
 			name:      "bad request",
 			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"result":"error","msg":"Invalid request","code":"BAD_REQUEST"}`},
-			wantError: `failed to send zulip message: response status code unexpected: 400: Invalid request (BAD_REQUEST)`,
+			wantError: `failed to send zulip message: response status code unexpected: 400 Bad Request: Invalid request (BAD_REQUEST)`,
 		},
 		{
 			name:      "unauthorized",
 			response:  cannedResponse{statusCode: http.StatusUnauthorized, body: `{"result":"error","msg":"Invalid API key","code":"INVALID_API_KEY"}`},
-			wantError: `failed to send zulip message: response status code unexpected: 401: Invalid API key (INVALID_API_KEY)`,
+			wantError: `failed to send zulip message: response status code unexpected: 401 Unauthorized: Invalid API key (INVALID_API_KEY)`,
 		},
 		{
 			name:      "service unavailable without a body",
 			response:  cannedResponse{statusCode: http.StatusServiceUnavailable},
-			wantError: "failed to send zulip message: response status code unexpected: 503",
+			wantError: "failed to send zulip message: response status code unexpected: 503 Service Unavailable",
 		},
 	}
 

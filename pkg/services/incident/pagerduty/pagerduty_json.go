@@ -1,5 +1,10 @@
 package pagerduty
 
+import (
+	"cmp"
+	"strings"
+)
+
 // EventPayload represents the payload being sent to the PagerDuty Events API v2.
 //
 // See: https://developer.pagerduty.com/docs/events-api-v2-overview
@@ -93,4 +98,23 @@ type errorReply struct {
 type messageDetails struct {
 	// Message is the notification message.
 	Message string `json:"message"`
+}
+
+// reason returns what the reply says is wrong.
+//
+// PagerDuty's message is general, such as "Event object is invalid". The list of
+// problems names the field that is wrong.
+//
+// Returns:
+//   - string: the message, or else the error, followed by each listed problem. It
+//     is empty when the reply has none of them.
+func (r *errorReply) reason() string {
+	summary := cmp.Or(r.Message, r.Error)
+	problems := strings.Join(r.Errors, "; ")
+
+	if summary != "" && problems != "" {
+		summary += ": "
+	}
+
+	return summary + problems
 }

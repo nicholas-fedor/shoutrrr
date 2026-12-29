@@ -165,14 +165,14 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	if res.StatusCode != http.StatusOK {
 		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
 		if err != nil {
-			return fmt.Errorf("%w: %d: %w", ErrNotificationFailed, res.StatusCode, err)
+			return fmt.Errorf("%w: %s: %w", ErrNotificationFailed, redact.Status(res.StatusCode), err)
 		}
 
 		if message := redact.ServerText(reply.Error, req, config.TokenA, config.TokenB); message != "" {
-			return fmt.Errorf("%w: %d %s", ErrNotificationFailed, res.StatusCode, message)
+			return fmt.Errorf("%w: %s: %s", ErrNotificationFailed, redact.Status(res.StatusCode), message)
 		}
 
-		return fmt.Errorf("%w: %d", ErrNotificationFailed, res.StatusCode)
+		return fmt.Errorf("%w: %s", ErrNotificationFailed, redact.Status(res.StatusCode))
 	}
 
 	return nil

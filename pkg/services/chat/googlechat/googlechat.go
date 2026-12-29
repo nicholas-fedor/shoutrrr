@@ -129,7 +129,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.StatusCode)
+		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(resp.StatusCode))
 	}
 
 	return nil

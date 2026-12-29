@@ -210,12 +210,12 @@ func (s *Service) setAuthentication(req *http.Request, config *Config) {
 func refusalError(req *http.Request, res *http.Response) error {
 	reply, err := httpbody.DecodeErrorReply[sendErrorResponse](res.Body)
 	if err != nil {
-		return fmt.Errorf("%w: server returned status %d: %w", ErrSendFailed, res.StatusCode, err)
+		return fmt.Errorf("%w: server returned status %s: %w", ErrSendFailed, redact.Status(res.StatusCode), err)
 	}
 
 	message := redact.ServerText(reply.Error, req)
 	if message == "" {
-		return fmt.Errorf("%w: server returned status %d", ErrSendFailed, res.StatusCode)
+		return fmt.Errorf("%w: server returned status %s", ErrSendFailed, redact.Status(res.StatusCode))
 	}
 
 	var details []string
@@ -242,5 +242,5 @@ func refusalError(req *http.Request, res *http.Response) error {
 		message += " (" + strings.Join(details, "; ") + ")"
 	}
 
-	return fmt.Errorf("%w: server returned status %d: %s", ErrSendFailed, res.StatusCode, message)
+	return fmt.Errorf("%w: server returned status %s: %s", ErrSendFailed, redact.Status(res.StatusCode), message)
 }

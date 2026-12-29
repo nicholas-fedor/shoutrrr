@@ -297,7 +297,7 @@ func (s *Service) getRequestBody(message string, config *Config) *RequestBody {
 //     oversized body.
 func (s *Service) handleResponse(req *http.Request, resp *http.Response, token string) error {
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, resp.Status)
+		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, redact.Status(resp.StatusCode))
 	}
 
 	var response Response

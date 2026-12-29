@@ -37,9 +37,9 @@ var (
 	// password sends without logging in.
 	ErrUnsupportedLoginFlows = errors.New("homeserver offers no password login, so use an access token")
 
-	// ErrUnexpectedStatus is returned for a status outside 200 to 299 whose
-	// body holds no Matrix error, such as a redirect that the HTTP client did
-	// not follow.
+	// ErrUnexpectedStatus is returned for a status outside 200 to 299, such as
+	// a refused request or a redirect that the HTTP client did not follow. The
+	// homeserver's error code and message follow when the reply holds them.
 	ErrUnexpectedStatus = errors.New("unexpected HTTP status")
 
 	// ErrNoJoinedRooms is returned when a send without configured rooms finds
