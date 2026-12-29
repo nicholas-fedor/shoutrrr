@@ -38,4 +38,8 @@ var (
 	// errUnexpectedServerChallenge is returned when the server issues an additional
 	// challenge after the client has finished sending credentials.
 	errUnexpectedServerChallenge = errors.New("unexpected server challenge")
+
+	// errTooMuchData is returned when the server sends far more data than the
+	// replies of a session take.
+	errTooMuchData = errors.New("the server sent too much data")
 )

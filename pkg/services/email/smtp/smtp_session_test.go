@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -409,7 +410,8 @@ func TestSessionRunLogsStartTLS(t *testing.T) {
 // A send stops without sending mail at a missing sender or at a rejected
 // greeting, STARTTLS, or AUTH, and it closes the connection. After a failed
 // AUTH, net/smtp itself cancels the exchange with "*", sends QUIT and closes
-// the connection. No case logs a warning about closing it.
+// the connection. No case logs a warning about closing it. A reply without an end
+// fails the step that waits for it.
 func TestSessionRunErrors(t *testing.T) {
 	t.Parallel()
 
@@ -546,6 +548,62 @@ func TestSessionRunErrors(t *testing.T) {
 			wantFail: failureIDs{FailSendRecipient, FailClosingSession},
 			want:     []string{"EHLO localhost", testMailFrom, testRcptTo, "DATA", "QUIT"},
 		},
+		{
+			name: "endless greeting",
+			server: func() *fakeSMTP {
+				server := newFakeSMTP()
+				server.greeting = "flood"
+
+				return server
+			},
+			rawURL:    testServiceURL,
+			wantFail:  failureIDs{FailGetSMTPClient, FailCreateSMTPClient},
+			wantCause: errTooMuchData,
+		},
+		{
+			name:      "endless EHLO reply",
+			server:    withReplies(map[string][]string{"EHLO": {"flood"}}),
+			rawURL:    testServiceURL,
+			wantFail:  failureIDs{FailHandshake},
+			wantCause: errTooMuchData,
+			want:      []string{"EHLO localhost"},
+		},
+		{
+			name: "endless EHLO reply after STARTTLS",
+			server: func() *fakeSMTP {
+				server := newFakeSMTP()
+				server.startTLS = true
+				server.replies["EHLO"] = []string{"", "flood"}
+
+				return server
+			},
+			rawURL:    "smtp://localhost:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&skiptlsverify=yes",
+			wantFail:  failureIDs{FailEnableStartTLS},
+			wantCause: errTooMuchData,
+			want:      []string{"EHLO localhost", "STARTTLS", "EHLO localhost"},
+		},
+		{
+			name: "endless login reply over implicit TLS",
+			server: func() *fakeSMTP {
+				server := newFakeSMTP()
+				server.implicitTLS = true
+				server.replies["AUTH"] = []string{"flood"}
+
+				return server
+			},
+			rawURL:    "smtp://user:pass@localhost:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&encryption=ImplicitTLS&skiptlsverify=yes",
+			wantFail:  failureIDs{FailAuthenticating},
+			wantCause: errTooMuchData,
+			want:      []string{"EHLO localhost", "AUTH PLAIN " + b64("\x00user\x00pass")},
+		},
+		{
+			name:      "endless reply to the recipient",
+			server:    withReplies(map[string][]string{"RCPT": {"flood"}}),
+			rawURL:    testServiceURL,
+			wantFail:  failureIDs{FailSendRecipient, FailSetRecipient},
+			wantCause: errTooMuchData,
+			want:      []string{"EHLO localhost", testMailFrom, testRcptTo},
+		},
 	}
 
 	for _, tt := range tests {
@@ -574,6 +632,26 @@ func TestSessionRunErrors(t *testing.T) {
 			assert.NotContains(t, logs.String(), "closing the SMTP connection failed")
 		})
 	}
+}
+
+// TestSessionRunManyRecipients verifies that the limit on what the server can send grows
+// with the recipients. Each of 200 recipients gets a reply of 8 KiB, which is more than
+// 1 MiB in all.
+func TestSessionRunManyRecipients(t *testing.T) {
+	t.Parallel()
+
+	const recipients = 200
+
+	reply := strings.Repeat(replyLine+"\r\n", 16) + "250 OK"
+
+	server := newFakeSMTP()
+	server.replies["RCPT"] = slices.Repeat([]string{reply}, recipients)
+
+	service := newTestService(t, testServiceURL, server)
+	service.Config.ToAddresses = slices.Repeat([]string{"rec@example.com"}, recipients)
+
+	require.NoError(t, service.Send("Hello", nil))
+	assert.Len(t, server.messages, recipients)
 }
 
 // TestSessionRunUntrustedCertificate verifies that a STARTTLS upgrade to a
