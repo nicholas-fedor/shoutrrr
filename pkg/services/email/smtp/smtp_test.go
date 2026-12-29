@@ -2,6 +2,7 @@ package smtp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -46,6 +47,8 @@ type fakeSMTP struct {
 	// the whole exchange, in which a 334 line reads one client line before
 	// the next.
 	replies map[string][]string
+	// closeErr is the error of the client's first close of each connection.
+	closeErr error
 	// greeting is the first line the server sends.
 	greeting string
 	// extensions are the EHLO keywords the server advertises before 8BITMIME.
@@ -76,13 +79,18 @@ type cancelAfterReset struct {
 	reset atomic.Bool
 }
 
-// countingConn counts the client's closes of a connection.
+// countingConn counts the client's closes of a connection. Closing it again
+// fails as it does for a TCP connection, which an in-memory pipe does not do.
 type countingConn struct {
 	// Conn is the wrapped connection.
 	net.Conn
 
+	// err is the error of the first Close.
+	err error
 	// closes is incremented on every Close.
 	closes *atomic.Int32
+	// closed is set by the first Close.
+	closed atomic.Bool
 }
 
 // Values shared by the SMTP tests.
@@ -922,7 +930,7 @@ func (s *fakeSMTP) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 
 		go s.serve(ctx, server)
 
-		return &countingConn{Conn: client, closes: &s.closes}, nil
+		return &countingConn{Conn: client, err: s.closeErr, closes: &s.closes}, nil
 	}
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
@@ -954,7 +962,7 @@ func (s *fakeSMTP) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 
 	<-accepted
 
-	return &countingConn{Conn: client, closes: &s.closes}, nil
+	return &countingConn{Conn: client, err: s.closeErr, closes: &s.closes}, nil
 }
 
 // message returns the DATA content of the index-th message, failing the test
@@ -1211,9 +1219,14 @@ func (c *cancelAfterReset) Write(p []byte) (int, error) {
 // Close counts the close and closes the connection.
 //
 // Returns:
-//   - error: the close error.
+//   - error: the error set for the first close, or else its close error.
+//     [net.ErrClosed] after the first close.
 func (c *countingConn) Close() error {
 	c.closes.Add(1)
 
-	return c.Conn.Close()
+	if c.closed.Swap(true) {
+		return net.ErrClosed
+	}
+
+	return cmp.Or(c.err, c.Conn.Close())
 }

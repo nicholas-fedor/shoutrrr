@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/smtp"
 	"os"
 	"strings"
@@ -63,17 +64,8 @@ func (s *session) auth() error {
 	return fail(FailAuthenticating, s.config.replyError(err, s.responses))
 }
 
-// closeClient closes the SMTP client and logs a warning if Close fails.
-//
-// Parameters:
-//   - ctx: the context of the send, passed to the warning.
-func (s *session) closeClient(ctx context.Context) {
-	if closeErr := s.client.Close(); closeErr != nil {
-		s.svc.LogAttrs(ctx, slog.LevelWarn, "closing the SMTP connection failed", slog.Any(logging.KeyError, closeErr))
-	}
-}
-
-// closeIfOpen closes the client when [session.quit] has not already done so.
+// closeIfOpen closes the client when [session.quit] has not already done so. A
+// connection that fails to close is logged as a warning.
 //
 // Parameters:
 //   - ctx: the context of the send, passed to its warning.
@@ -82,7 +74,11 @@ func (s *session) closeIfOpen(ctx context.Context) {
 		return
 	}
 
-	s.closeClient(ctx)
+	// net/smtp closes the connection itself when a login fails.
+	if err := s.client.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		s.svc.LogAttrs(ctx, slog.LevelWarn, "closing the SMTP connection failed", slog.Any(logging.KeyError, err))
+	}
+
 	s.closed = true
 }
 
