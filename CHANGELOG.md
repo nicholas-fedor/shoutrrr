@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Limit how much a mail server can send by @nicholas-fedor in [#2679](https://github.com/nicholas-fedor/shoutrrr/pull/2679)
 - Stop warning about the connection after a failed login by @nicholas-fedor in [#2677](https://github.com/nicholas-fedor/shoutrrr/pull/2677)
 - Name the HTTP status in every refused send's error by @nicholas-fedor in [#2675](https://github.com/nicholas-fedor/shoutrrr/pull/2675)
 - Keep the service's error when a send times out by @nicholas-fedor in [#2673](https://github.com/nicholas-fedor/shoutrrr/pull/2673)
