@@ -10,6 +10,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,6 +209,7 @@ func TestNewMelliumSessionRefusedLogin(t *testing.T) {
 		{name: "temporary failure", mechanism: "PLAIN", answer: saslFailure("temporary-auth-failure", ""), want: "temporary-auth-failure"},
 		{name: "unknown condition", mechanism: "PLAIN", answer: saslFailure("bad-day", ""), want: "undefined-condition"},
 		{name: "no condition", mechanism: "PLAIN", answer: "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>", want: "undefined-condition"},
+		{name: "text over 64 KiB", mechanism: "PLAIN", answer: saslFailure("not-authorized", strings.Repeat("a", 64<<10+1)), want: "not-authorized"},
 		{name: "unprintable text", mechanism: "PLAIN", answer: saslFailure("not-authorized", "\u200b"), want: "not-authorized"},
 		{
 			name: "Prosody with PLAIN", mechanism: "PLAIN",
@@ -328,6 +330,8 @@ func TestNewMelliumSessionRefusedLoginEncodings(t *testing.T) {
 		{name: "escaped twice as numbers", password: `SECRET"'1`, sent: "SECRET&amp;#34;&amp;#x27;1", want: condition},
 		{name: "escaped twice in several ways", password: `SECRET"'1`, sent: "SECRET&amp;quot;&amp;#39;1", want: condition},
 		{name: "escaped three times", password: `SECRET"&1`, sent: "SECRET&amp;amp;quot;&amp;amp;amp;1", want: condition},
+		{name: "escaped four times", password: "SECRET&1", sent: "SECRET&amp;amp;amp;amp;1", want: condition},
+		{name: "escaped, then encoded twice for a URL", password: "SECRET&1", sent: "SECRET%2526amp%253B1", want: condition},
 		{name: "entity escaped twice", password: "SECRET&lt;1", sent: "SECRET&amp;amp;lt;1", want: condition},
 		{name: "start of an entity escaped twice", password: "SECRET&hearts", sent: "SECRET&amp;amp;hearts", want: condition},
 		{name: "encoded for a path", password: "SECRET& +1", sent: "SECRET%26%20+1", want: condition},
@@ -518,6 +522,41 @@ func TestServerErrorOverlappingPasswords(t *testing.T) {
 			err := login.serverError(stanza.Error{Condition: stanza.NotAuthorized, Text: map[string]string{"": tt.text}}, tt.room)
 
 			assert.EqualError(t, err, "not-authorized")
+		})
+	}
+}
+
+// TestServerErrorLongText verifies that an error shows the condition instead of more than
+// 64 KiB of text. The texts of all languages count together. Shorter text is cut to 500
+// characters.
+func TestServerErrorLongText(t *testing.T) {
+	t.Parallel()
+
+	const half = 32 << 10
+
+	// tests lists the texts of a refusal with the length of the error for each.
+	tests := []struct {
+		name  string
+		texts map[string]string
+		want  int
+	}{
+		{name: "at the limit", texts: map[string]string{"": strings.Repeat("a", 2*half)}, want: 500},
+		{name: "one text", texts: map[string]string{"": strings.Repeat("a", 2*half+1)}, want: len("gone")},
+		{
+			name:  "two languages",
+			texts: map[string]string{"en": strings.Repeat("a", half), "de": strings.Repeat("b", half+1)},
+			want:  len("gone"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			login := credentials{password: loginPassword}
+			err := login.serverError(stanza.Error{Condition: stanza.Gone, Text: tt.texts})
+
+			assert.Equal(t, tt.want, utf8.RuneCountInString(err.Error()))
 		})
 	}
 }

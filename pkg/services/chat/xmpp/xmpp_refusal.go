@@ -34,8 +34,15 @@ type credentials struct {
 	messages [][]byte
 }
 
-// maxEncodings is how many encodings of a server's text are undone to find a credential.
-const maxEncodings = 2
+// These limits bound the time that a server can take up with its text, because the search
+// for a credential does not stop at the deadline of the send.
+const (
+	// maxEncodings is how many encodings of the text are undone to find a credential.
+	// Each one more triples the work.
+	maxEncodings = 3
+	// maxText is how many bytes of text an error can come with. Longer text is not shown.
+	maxText = 64 << 10
+)
 
 // escapePattern matches a character that is encoded for a URL.
 var escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
@@ -177,8 +184,16 @@ func (c *credentials) serverError(err error, passwords ...string) error {
 
 	secrets := c.secrets(passwords...)
 	texts := make(map[string]string, len(refusal.Text))
+	length := 0
 
 	for lang, text := range refusal.Text {
+		// The server can split a long text into many languages.
+		if length += len(text); length > maxText {
+			clear(texts)
+
+			break
+		}
+
 		// Without any text, the message of the error is its condition.
 		if text = serverText(text, secrets); text != "" {
 			texts[lang] = text
@@ -268,8 +283,12 @@ func stanzaError(err error) (stanza.Error, bool) {
 //
 // Returns:
 //   - string: the text, which is empty when nothing of it can be shown. That includes a
-//     text with a credential that is encoded for XML or a URL.
+//     text with a credential that is encoded for XML or a URL, and one over 64 KiB.
 func serverText(text string, secrets []string) string {
+	if len(text) > maxText {
+		return ""
+	}
+
 	line := foldSpaces(text)
 
 	for _, secret := range secrets {
