@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"mellium.im/sasl"
 	"mellium.im/xmpp/stanza"
 	"mellium.im/xmpp/stream"
 )
@@ -31,6 +32,9 @@ type scriptedServer struct {
 	// password is the password that the client logs in with, or empty for
 	// [loginPassword].
 	password string
+	// header holds the namespaces and addresses in the header of the server's stream. Empty
+	// means those of an ordinary server.
+	header string
 }
 
 // loginPassword is the usual password of the logins to a scripted server.
@@ -160,7 +164,8 @@ func (s *scriptedServer) serve(conn net.Conn) {
 
 		switch start.Name.Local {
 		case "stream":
-			reply = "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' id='1' from='localhost' version='1.0'>" +
+			header := cmp.Or(s.header, "xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='localhost'")
+			reply = "<stream:stream " + header + " id='1' version='1.0'>" +
 				"<stream:features>" + features + "</stream:features>"
 		case "auth", "response":
 			message, _ := base64.StdEncoding.DecodeString(element.Payload)
@@ -319,6 +324,8 @@ func TestNewMelliumSessionRefusedLoginEncodings(t *testing.T) {
 		{name: "entity", password: "SECRET&lt;1", sent: "SECRET&amp;lt;1", want: condition},
 		{name: "start of an entity", password: "SECRET&hearts", sent: "SECRET&amp;hearts", want: redacted},
 		{name: "entity without escapes", password: "SECRET&amp;1", sent: "SECRET&amp;1", want: redacted},
+		{name: "entity in a malformed password", password: "SECRET<&amp;1", sent: "SECRET&lt;&amp;1", want: redacted},
+		{name: "HTML entity without a semicolon", password: "SECRET&copy=1", sent: "SECRET&amp;copy=1", want: redacted},
 		{name: "element without escapes", password: "SECRET<br/>1", sent: "SECRET<br/>1", want: redacted},
 		{
 			name: "plain beside an encoded address", password: "SECRET pw", sent: "SECRET\npw at https://example.com/a%20b",
@@ -402,6 +409,13 @@ func TestNewMelliumSessionServerErrors(t *testing.T) {
 				return `<?xml version="1.0" encoding="` + loginPassword + `"?>`
 			}},
 			want: "xml: encoding [redacted] declared but Decoder.CharsetReader is nil",
+		},
+		{
+			name: "address of the answer",
+			server: scriptedServer{refuse: acceptLogin, bind: func(id string) string {
+				return "<iq type='result' id='" + id + "' from='SECRET-'/>"
+			}},
+			want: "idna: invalid label [redacted]",
 		},
 		{
 			name: "stream error",
@@ -561,6 +575,67 @@ func TestServerErrorLongText(t *testing.T) {
 	}
 }
 
+// TestNewMelliumSessionStreamHeader verifies that the errors about the header of the
+// server's stream leave out what the server sent and keep the rest.
+func TestNewMelliumSessionStreamHeader(t *testing.T) {
+	t.Parallel()
+
+	const (
+		streams  = "xmlns:stream='http://etherx.jabber.org/streams' "
+		location = "xmpp: stream location [redacted] does not match previously set location localhost"
+		origin   = "xmpp: stream origin [redacted] does not match previously set origin alice@localhost/shoutrrr"
+		xmlns    = "expected jabber:client or jabber:server for default namespace, got [redacted]: invalid-namespace"
+		element  = "expected stream open element {http://etherx.jabber.org/streams stream}, got [redacted]: invalid-namespace"
+	)
+
+	// tests lists headers with the error for each.
+	tests := []struct {
+		name   string
+		header string
+		want   string
+	}{
+		{name: "server", header: streams + "xmlns='jabber:client' from='SECRET.example.com'", want: location},
+		{name: "client", header: streams + "xmlns='jabber:client' from='localhost' to='SECRET@localhost'", want: origin},
+		{name: "namespace", header: streams + "xmlns='SECRET'", want: xmlns},
+		{name: "namespace like the error", header: streams + "xmlns='SECRET got SECRET: invalid-namespace SECRET'", want: xmlns},
+		{name: "element", header: "xmlns:stream='SECRET'", want: element},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := scriptedServer{header: tt.header, mechanism: "PLAIN"}
+			err := server.login(t)
+
+			require.NotErrorIs(t, err, ErrAuthenticationFailed)
+			assert.EqualError(t, err, "negotiating XMPP session: "+tt.want)
+		})
+	}
+}
+
+// TestNewMelliumSessionRefusedHeaderText verifies that a refusal keeps its kind when the
+// server's own text looks like an error about the header.
+func TestNewMelliumSessionRefusedHeaderText(t *testing.T) {
+	t.Parallel()
+
+	const text = "expected another password, got this one: invalid-namespace"
+
+	login := scriptedServer{mechanism: "PLAIN", refuse: func(string) string { return saslFailure("not-authorized", text) }}
+	require.EqualError(t, login.login(t), "authentication failed: "+text)
+
+	bind := scriptedServer{mechanism: "PLAIN", refuse: acceptLogin, bind: refuseBind(
+		"<error type='cancel'><conflict xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>" +
+			"<text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>" + text + "</text></error>",
+	)}
+	err := bind.login(t)
+
+	require.EqualError(t, err, "negotiating XMPP session: "+text)
+
+	var refusal stanza.Error
+	require.ErrorAs(t, err, &refusal)
+}
+
 // TestStanzaErrorCondition verifies the condition of a refusal without one, as a value
 // from a room and as a pointer from binding a resource. The library's error is not changed.
 func TestStanzaErrorCondition(t *testing.T) {
@@ -592,6 +667,23 @@ func TestServerErrorRoomParser(t *testing.T) {
 		t, login.serverError(err, "room&1"),
 		"decoding the stanza error: xml: unsupported version [redacted]; only version 1.0 is supported",
 	)
+}
+
+// TestParserErrorIterationCount verifies that the error about the iteration count of a SCRAM
+// challenge leaves out what the server sent as the count.
+func TestParserErrorIterationCount(t *testing.T) {
+	t.Parallel()
+
+	client := sasl.NewClient(sasl.ScramSha256, sasl.Credentials(func() ([]byte, []byte, []byte) {
+		return []byte("alice"), []byte(loginPassword), nil
+	}))
+
+	_, _, err := client.Step(nil)
+	require.NoError(t, err)
+
+	_, _, err = client.Step([]byte("i=" + loginPassword))
+	require.ErrorContains(t, err, loginPassword)
+	assert.EqualError(t, parserError(err), "strconv.Atoi: parsing [redacted]: invalid syntax")
 }
 
 // TestParserErrorUnchanged verifies that an error without a quote from the server's XML is

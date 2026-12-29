@@ -44,8 +44,25 @@ const (
 	maxText = 64 << 10
 )
 
-// escapePattern matches a character that is encoded for a URL.
-var escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+var (
+	// escapePattern matches a character that is encoded for a URL.
+	escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+	// headerPattern matches the start of the library's errors about the header of the
+	// server's stream. Its groups are the text before and after what the server sent.
+	headerPattern = regexp.MustCompile(
+		`(?s)^(xmpp: stream (?:location|origin) |expected .*? got ).+( does not match previously set |: invalid-namespace)`,
+	)
+
+	// quotePattern matches the start of the errors that quote the server without a type to
+	// recognize them by. They are about the XML version and encoding, the domain of an
+	// address and the iteration count of SCRAM.
+	quotePattern = regexp.MustCompile(`xml: |idna: invalid label |strconv\.Atoi: parsing `)
+
+	// referencePattern matches a reference that every XML parser replaces. HTML has more,
+	// and some of them need no semicolon.
+	referencePattern = regexp.MustCompile(`&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);`)
+)
 
 // loginError prepares the error of a failed login, which includes opening the stream
 // and binding a resource. A refused login is marked with [ErrAuthenticationFailed].
@@ -68,7 +85,7 @@ func (c *credentials) loginError(err error) error {
 		return fmt.Errorf("%w: %w", ErrAuthenticationFailed, err)
 	}
 
-	return fmt.Errorf("negotiating XMPP session: %w", err)
+	return fmt.Errorf("negotiating XMPP session: %w", headerError(err))
 }
 
 // record makes a mechanism keep the messages it sends, which hold the password or a
@@ -137,11 +154,12 @@ func (c *credentials) saslRefusal(err error) (string, bool) {
 //   - passwords: the passwords to leave out besides that of the login.
 //
 // Returns:
-//   - []string: each password with what the parser reads when a server does not escape it,
-//     then each message of the login in base64 with its SCRAM proof. Some can be empty.
+//   - []string: each password with its references replaced and with what the parser reads
+//     when a server does not escape it, then each message of the login in base64 with its
+//     SCRAM proof. Some can be empty.
 func (c *credentials) secrets(passwords ...string) []string {
 	passwords = append([]string{c.password}, passwords...)
-	secrets := make([]string, 0, 2*(len(passwords)+len(c.messages))) //nolint:mnd // Each password and message adds two.
+	secrets := make([]string, 0, 3*len(passwords)+2*len(c.messages))
 
 	for _, password := range passwords {
 		var read string
@@ -149,7 +167,7 @@ func (c *credentials) secrets(passwords ...string) []string {
 		// A password that is not well-formed makes the server's whole reply unreadable.
 		_ = xml.Unmarshal([]byte("<text>"+password+"</text>"), &read) //nolint:errcheck // Nothing is read then.
 
-		secrets = append(secrets, password, read)
+		secrets = append(secrets, password, referencePattern.ReplaceAllStringFunc(password, html.UnescapeString), read)
 	}
 
 	for _, message := range c.messages {
@@ -173,8 +191,8 @@ func (c *credentials) secrets(passwords ...string) []string {
 //   - passwords: other passwords that the server knows, such as that of a room.
 //
 // Returns:
-//   - error: a [stanza.Error] without the credentials for a stanza error. An error of the
-//     XML parser leaves out what it quotes from the server. Any other error is returned
+//   - error: a [stanza.Error] without the credentials for a stanza error. An error of a
+//     parser leaves out what it quotes from the server. Any other error is returned
 //     as it is.
 func (c *credentials) serverError(err error, passwords ...string) error {
 	refusal, ok := stanzaError(err)
@@ -205,14 +223,40 @@ func (c *credentials) serverError(err error, passwords ...string) error {
 	return refusal
 }
 
-// parserError leaves out what the XML parser quotes from the server, because it can be
-// a password or a part of one.
+// headerError leaves out what the library quotes from the header of the server's stream,
+// because it can be a password. The library changes the letters of an address, so a
+// password cannot be recognized in it.
+//
+// Parameters:
+//   - err: the library's error.
+//
+// Returns:
+//   - error: err with a placeholder for the quoted part when it is an error about the
+//     header, otherwise err as it is.
+func headerError(err error) error {
+	// The server's own text in a stanza error can look like an error about the header.
+	if _, sent := errors.AsType[stanza.Error](err); sent {
+		return err
+	}
+
+	message := err.Error()
+
+	cleaned := headerPattern.ReplaceAllString(message, "${1}"+redact.Placeholder+"${2}")
+	if cleaned == message {
+		return err
+	}
+
+	return redact.WithMessage(err, cleaned)
+}
+
+// parserError leaves out what the parsers of XML, addresses and SCRAM challenges quote
+// from the server, because it can be a password or a part of one.
 //
 // Parameters:
 //   - err: the library's error, which may be nil.
 //
 // Returns:
-//   - error: err with a placeholder for the quoted part when it is an error of the parser,
+//   - error: err with a placeholder for the quoted part when it is an error of a parser,
 //     otherwise err as it is.
 func parserError(err error) error {
 	// The server's own text in a refused login can look like an error of the parser.
@@ -234,19 +278,18 @@ func parserError(err error) error {
 		return redact.WithMessage(err, strings.Replace(message, malformed.Msg, reason, 1))
 	}
 
-	// The errors about the XML version and encoding have no type of their own. That of a
-	// room's answer has other text before it.
-	parser := strings.Index(message, "xml: ")
-	if parser < 0 {
+	// The error of a room's answer has other text before that of the parser.
+	parser := quotePattern.FindStringIndex(message)
+	if parser == nil {
 		return err
 	}
 
-	start, end := strings.Index(message[parser:], `"`), strings.LastIndex(message, `"`)
+	start, end := strings.Index(message[parser[0]:], `"`), strings.LastIndex(message, `"`)
 	if start < 0 {
 		return err
 	}
 
-	return redact.WithMessage(err, message[:parser+start]+redact.Placeholder+message[end+1:])
+	return redact.WithMessage(err, message[:parser[0]+start]+redact.Placeholder+message[end+1:])
 }
 
 // stanzaError finds the stanza error in an error. The library's answer to binding a
