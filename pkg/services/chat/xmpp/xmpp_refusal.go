@@ -39,13 +39,17 @@ type credentials struct {
 // for a credential does not stop at the deadline of the send.
 const (
 	// maxEncodings is how many encodings of a text or a credential are undone to compare
-	// them. Each one more can triple the work.
+	// them. Each one more can quadruple the work.
 	maxEncodings = 3
 	// maxText is how many bytes of text an error can come with. Longer text is not shown.
 	maxText = 64 << 10
 )
 
 var (
+	// controlPattern matches a reference to a character from U+0080 to U+009F. HTML reads
+	// most of these numbers as other characters, such as the euro sign.
+	controlPattern = regexp.MustCompile(`&#(?:0*1(?:2[89]|[345]\d)|x0*[89][0-9A-Fa-f]);`)
+
 	// escapePattern matches a character that is encoded for a URL.
 	escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 
@@ -403,10 +407,15 @@ func serverText(text string, secrets []string) string {
 //     single spaces.
 func decodings(text string) []string {
 	texts := []string{foldSpaces(text)}
+	decodedCount := 0
 
 	for range maxEncodings {
-		for _, encoded := range texts {
-			for _, decode := range []func(string) string{html.UnescapeString, unescapePath, unescapeQuery} {
+		// Each round only decodes the texts that the round before it added.
+		added := texts[decodedCount:]
+		decodedCount = len(texts)
+
+		for _, encoded := range added {
+			for _, decode := range []func(string) string{html.UnescapeString, unescapeXML, unescapePath, unescapeQuery} {
 				if decoded := foldSpaces(decode(encoded)); !slices.Contains(texts, decoded) {
 					texts = append(texts, decoded)
 				}
@@ -427,6 +436,18 @@ func decodings(text string) []string {
 //   - string: the text with single spaces.
 func foldSpaces(text string) string {
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// unescapeXML decodes text that is encoded for XML. It differs from decoding HTML only in
+// the control characters from U+0080 to U+009F.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the decoded text.
+func unescapeXML(text string) string {
+	return html.UnescapeString(controlPattern.ReplaceAllStringFunc(text, parseText))
 }
 
 // unescapePath decodes text that is encoded for the path of a URL. A percent sign that
