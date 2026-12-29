@@ -43,9 +43,9 @@ import (
 type fakeSMTP struct {
 	// replies overrides the reply to a command verb, in order, before the
 	// default replies apply. An empty entry uses the default reply, "close"
-	// closes the connection, and "hang" stops answering. The AUTH entry is
-	// the whole exchange, in which a 334 line reads one client line before
-	// the next.
+	// closes the connection, "hang" stops answering, and "flood" sends a reply
+	// without an end. The AUTH entry is the whole exchange, in which a 334
+	// line reads one client line before the next.
 	replies map[string][]string
 	// closeErr is the error of the client's first close of each connection.
 	closeErr error
@@ -105,6 +105,10 @@ const (
 	// testRcptTo is the RCPT command for the test recipient.
 	testRcptTo = "RCPT TO:<rec@example.com>"
 )
+
+// replyLine is a line of a longer reply. It takes 512 bytes with its line ending, which is
+// the most that RFC 5321 allows.
+var replyLine = "250-" + strings.Repeat("x", 506)
 
 // testCertificate is a self-signed certificate for localhost, mail.example.com,
 // and 127.0.0.1, created once for the tests.
@@ -1062,6 +1066,14 @@ func (s *fakeSMTP) serve(ctx context.Context, conn net.Conn) {
 			return false
 		case "hang":
 			_, _ = io.Copy(io.Discard, conn)
+
+			return false
+		case "flood":
+			// The client can write while the reply goes on.
+			go func() { _, _ = io.Copy(io.Discard, conn) }()
+
+			for text.PrintfLine("%s", replyLine) == nil {
+			}
 
 			return false
 		default:

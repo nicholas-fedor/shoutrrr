@@ -210,6 +210,32 @@ func TestDialClientDefaultDialer(t *testing.T) {
 	require.NoError(t, client.Hello("localhost"))
 }
 
+// TestDialClientTLSConnection verifies that a TLS connection from a custom dial function
+// counts as encrypted, so a send over it logs in with a password.
+func TestDialClientTLSConnection(t *testing.T) {
+	t.Parallel()
+
+	server := newFakeSMTP()
+	server.implicitTLS = true
+
+	service := newTestService(
+		t,
+		"smtp://user:pass@mail.example.com:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&encryption=None&usestarttls=no&skiptlsverify=yes",
+		server,
+	)
+	service.SetDialContext(func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := server.dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+
+		return tls.Client(conn, newTLSConfig(service.Config)), nil
+	})
+
+	require.NoError(t, service.Send("Hello", nil))
+	assert.Contains(t, server.received(), "AUTH PLAIN "+b64("\x00user\x00pass"))
+}
+
 // SetDeadline records the deadline and returns the configured error, or sets
 // the deadline on the connection.
 //

@@ -11,6 +11,46 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
+// limitedConn is a connection that stops reading once the server has sent too much.
+// [net/smtp] keeps a whole reply in memory and does not limit its size.
+type limitedConn struct {
+	// Conn is the wrapped connection.
+	net.Conn
+
+	// left is the number of bytes that can still be read.
+	left int64
+}
+
+// Limits on what the server can send in a session. TLS records and certificates count
+// too.
+const (
+	// maxSessionRead is the number of bytes for a session without its recipients, 1 MiB.
+	// A certificate message of the TLS handshake can hold up to 256 KiB.
+	maxSessionRead = 1 << 20
+	// maxRecipientRead is the number of bytes added for each recipient, 16 KiB. A
+	// recipient takes five replies, which are usually one line of at most 512 bytes.
+	maxRecipientRead = 16 << 10
+)
+
+// Read reads from the connection until the limit is reached.
+//
+// Parameters:
+//   - buffer: receives the data.
+//
+// Returns:
+//   - int: the number of bytes read.
+//   - error: an error once the limit is reached, or the connection's error.
+func (c *limitedConn) Read(buffer []byte) (int, error) {
+	if c.left == 0 {
+		return 0, errTooMuchData
+	}
+
+	count, err := c.Conn.Read(buffer[:min(int64(len(buffer)), c.left)])
+	c.left -= int64(count)
+
+	return count, err //nolint:wrapcheck // The connection's own error is the result.
+}
+
 // dialClient establishes a connection to the SMTP server using the provided configuration.
 //
 // A custom dial function is used when non-nil; otherwise a default [net.Dialer]
@@ -18,7 +58,8 @@ import (
 // [useImplicitTLS] reports that it is required. The context deadline is applied
 // to the connection when present. When the context ends before the returned
 // stop function is called, the connection's blocked reads and writes return at
-// once.
+// once. Reading more than 1 MiB plus 16 KiB for each recipient fails, unless dial
+// returned a TLS connection.
 //
 // Parameters:
 //   - ctx: Context that bounds dialing and the connection deadline.
@@ -41,6 +82,15 @@ func dialClient(ctx context.Context, config *Config, dial types.DialContextFunc)
 	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
 		return nil, nil, fail(FailConnectToServer, err)
+	}
+
+	// The limit covers the whole session. One that started again with each command could be
+	// evaded, because a server can make the TLS client write in the middle of a reply. It
+	// sits below TLS, because net/smtp recognizes a TLS connection by its type. A custom
+	// dial function can return a TLS connection, which has no limit. Wrapped, it would
+	// count as unencrypted, and the login would be refused.
+	if _, isTLS := conn.(*tls.Conn); !isTLS {
+		conn = &limitedConn{Conn: conn, left: maxSessionRead + int64(len(config.ToAddresses))*maxRecipientRead}
 	}
 
 	if useImplicitTLS(config.Encryption, config.Port) {
