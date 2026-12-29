@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/home-assistant/home-assistant:stable docker digest to c3df304 by @renovate[bot] in [#2660](https://github.com/nicholas-fedor/shoutrrr/pull/2660)
 - Update binwiederhier/ntfy:latest docker digest to d8d5029 by @renovate[bot] in [#2659](https://github.com/nicholas-fedor/shoutrrr/pull/2659)
 
 ## [0.29.0] - 2026-12-28
