@@ -42,15 +42,22 @@ type ServiceRouter struct {
 // DefaultTimeout is the send budget used when a service does not report a longer one.
 const DefaultTimeout = types.DefaultSendTimeout
 
+// lateResultWait is how long the router waits for a service's result after its
+// budget has run out. A service needs a moment to notice the end of its context
+// and return its error, which can take over 100 milliseconds on an overloaded
+// machine. A service that ignores its context holds up the send for the whole
+// wait.
+const lateResultWait = 500 * time.Millisecond
+
 // Errors the router returns.
 var (
 	// ErrNoSenders is returned by a send on a nil router.
 	ErrNoSenders = errors.New("error sending message: no senders")
 	// ErrServiceTimeout reports a service whose send budget ran out while the
-	// caller's context was still live. It wraps the service's error when the
-	// router received that error before it stopped waiting. A part of a send
-	// with an earlier deadline of its own, such as one target of several, is
-	// reported with the service's error alone.
+	// caller's context was still live. It wraps the service's own error when
+	// that error arrives within half a second after the budget ran out. A part of
+	// a send with an earlier deadline of its own, such as one target of several,
+	// is reported with the service's error alone.
 	ErrServiceTimeout = errors.New("failed to send: timed out")
 	// ErrCustomURLsNotSupported reports a custom URL, such as
 	// generic+https://, for a service that does not accept one.
@@ -571,10 +578,10 @@ func serviceLogger(logger types.StdLogger, service types.Service) types.StdLogge
 	return logbridge.With(logger, logging.KeyService, service.GetID())
 }
 
-// sendBudget returns how long the router waits for one service.
+// sendBudget returns how long one service may take to send.
 //
 // A positive Timeout is the exact fixed timeout for every service. Otherwise the
-// wait is the greater of [DefaultTimeout] and the service's [types.ServiceTimeout].
+// budget is the greater of [DefaultTimeout] and the service's [types.ServiceTimeout].
 //
 // Parameters:
 //   - service: The service being sent to.
@@ -672,18 +679,14 @@ func (r *ServiceRouter) sendToService(
 	return awaitResult(ctx, sendCtx, result, service.GetID(), index)
 }
 
-// awaitResult waits for the service result or for sendCtx to end, wrapping a
-// failure in a *types.TargetError. A send cut short by the caller's context
-// reports that context's error, and one cut short by the service's budget reports
-// [ErrServiceTimeout]. A service error that matches [context.DeadlineExceeded]
-// is wrapped with [ErrServiceTimeout] only when the service's budget ran out
-// while the caller's context was live, so it keeps what the service reported.
-// An error from a part of the send whose own deadline came earlier, such as one
-// target of several, is returned as the service reported it.
+// awaitResult waits for the service's result and wraps a failure in a
+// *types.TargetError. When the caller's context ends before the service
+// returns, it returns that context's error at once.
 //
-// The service's error is kept only when its result is received. When the
-// result and the end of sendCtx are ready together, either one may be taken.
-// A result that arrives after awaitResult returns is dropped.
+// When the service's budget runs out first, awaitResult gives the service half a
+// second more to return. A failure then matches [ErrServiceTimeout] and keeps
+// the service's own error if one arrived. A success that arrives in that time
+// counts as sent, because the provider took the message.
 //
 // Parameters:
 //   - ctx: the caller's context the send derives from.
@@ -700,31 +703,68 @@ func awaitResult(
 	serviceID string,
 	index int,
 ) error {
+	var (
+		err      error
+		timedOut bool
+	)
+
 	select {
-	case res := <-result:
-		if res == nil {
-			return nil
-		}
-
-		// The service's error and sendCtx's timer arrive at the same instant
-		// when the budget runs out, so the deadline decides, not sendCtx.Err.
-		budget, _ := sendCtx.Deadline()
-		if errors.Is(res, context.DeadlineExceeded) && ctx.Err() == nil && !time.Now().Before(budget) {
-			res = fmt.Errorf("%w: %v: %w", ErrServiceTimeout, serviceID, res)
-		}
-
-		return &types.TargetError{URL: serviceID, Index: index, Err: res}
+	case err = <-result:
+		timedOut = err != nil && budgetSpent(ctx, sendCtx)
 	case <-sendCtx.Done():
-		if err := ctx.Err(); err != nil {
-			return &types.TargetError{URL: serviceID, Index: index, Err: fmt.Errorf("sending to %v: %w", serviceID, err)}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			err = fmt.Errorf("sending to %v: %w", serviceID, ctxErr)
+
+			break
 		}
 
-		return &types.TargetError{
-			URL:   serviceID,
-			Index: index,
-			Err:   fmt.Errorf("%w: %v", ErrServiceTimeout, serviceID),
+		lateCtx, cancel := context.WithTimeout(ctx, lateResultWait)
+		defer cancel()
+
+		select {
+		case err = <-result:
+			timedOut = true
+		case <-lateCtx.Done():
+			err = fmt.Errorf("%w: %v", ErrServiceTimeout, serviceID)
+
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				err = fmt.Errorf("sending to %v: %w", serviceID, ctxErr)
+			}
 		}
 	}
+
+	if err == nil {
+		return nil
+	}
+
+	if timedOut {
+		err = fmt.Errorf("%w: %v: %w", ErrServiceTimeout, serviceID, err)
+	}
+
+	return &types.TargetError{URL: serviceID, Index: index, Err: err}
+}
+
+// budgetSpent reports whether the service's own budget has run out, rather than
+// the caller's context.
+//
+// It compares the clock with the deadlines, because a service's error can arrive
+// just before either context reports its end.
+//
+// Parameters:
+//   - ctx: the caller's context the send derives from.
+//   - sendCtx: the send's context, bounded by the service's budget.
+//
+// Returns:
+//   - bool: true when the budget ended first and has passed.
+func budgetSpent(ctx, sendCtx context.Context) bool {
+	budget, _ := sendCtx.Deadline()
+	if ctx.Err() != nil || time.Now().Before(budget) {
+		return false
+	}
+
+	callerDeadline, ok := ctx.Deadline()
+
+	return !ok || budget.Before(callerDeadline)
 }
 
 // cloneParams returns a copy of params that a single service send can own.

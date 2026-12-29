@@ -33,6 +33,9 @@ type pastDeadlineContext struct {
 	deadline time.Time
 }
 
+// errRefused is a service's own reason for a failed send.
+var errRefused = errors.New("broker refused the login")
+
 func newBudgetMock(t *testing.T, id string, block func(context.Context) error) *budgetMock {
 	t.Helper()
 
@@ -184,8 +187,8 @@ func TestSendWithoutServiceTimeoutUsesDefault(t *testing.T) {
 		close(release)
 		synctest.Wait()
 
-		if time.Since(start) != DefaultTimeout {
-			t.Fatalf("elapsed = %s, want %s", time.Since(start), DefaultTimeout)
+		if want := DefaultTimeout + lateResultWait; time.Since(start) != want {
+			t.Fatalf("elapsed = %s, want %s", time.Since(start), want)
 		}
 
 		if len(errs) != 1 {
@@ -205,30 +208,62 @@ func (c pastDeadlineContext) Deadline() (time.Time, bool) {
 	return c.deadline, true
 }
 
-// TestAwaitResultTimeoutLabel verifies that a service error that matches
-// context.DeadlineExceeded is labeled ErrServiceTimeout only when the service's
-// budget ran out, and keeps the service's error. An error from a part of the
-// send whose own deadline came earlier is returned as the service reported it.
+// TestAwaitResultTimeoutLabel verifies that a service's error is labeled
+// ErrServiceTimeout, and kept, only when the service's own budget ran out. An
+// error from a part of the send whose own deadline came earlier, or from a send
+// that the caller's context ended, is returned as the service reported it.
 func TestAwaitResultTimeoutLabel(t *testing.T) {
 	t.Parallel()
 
-	serviceErr := fmt.Errorf("sending to chat %q: %w", "hung", context.DeadlineExceeded)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
 
-	// tests lists send contexts with whether the result should be labeled.
+	past := time.Now().Add(-time.Second)
+	deadlineErr := fmt.Errorf("sending to chat %q: %w", "hung", context.DeadlineExceeded)
+
+	// tests lists caller contexts, budget ends and service errors with whether the
+	// result should be labeled.
 	tests := []struct {
-		sendCtx context.Context //nolint:containedctx // Each case needs its own send context.
-		name    string
-		labeled bool
+		ctx        context.Context //nolint:containedctx // Each case needs its own caller context.
+		budget     time.Time
+		serviceErr error
+		name       string
+		labeled    bool
 	}{
 		{
-			name:    "budget ran out",
-			sendCtx: pastDeadlineContext{Context: t.Context(), deadline: time.Now().Add(-time.Second)},
-			labeled: true,
+			name:       "budget ran out",
+			ctx:        t.Context(),
+			budget:     past,
+			serviceErr: deadlineErr,
+			labeled:    true,
 		},
 		{
-			name:    "budget still live",
-			sendCtx: pastDeadlineContext{Context: t.Context(), deadline: time.Now().Add(time.Hour)},
-			labeled: false,
+			name:       "budget ran out with an error that is not a deadline",
+			ctx:        t.Context(),
+			budget:     past,
+			serviceErr: errRefused,
+			labeled:    true,
+		},
+		{
+			name:       "budget still live",
+			ctx:        t.Context(),
+			budget:     time.Now().Add(time.Hour),
+			serviceErr: deadlineErr,
+			labeled:    false,
+		},
+		{
+			name:       "caller's deadline passed first",
+			ctx:        pastDeadlineContext{Context: t.Context(), deadline: past},
+			budget:     past,
+			serviceErr: deadlineErr,
+			labeled:    false,
+		},
+		{
+			name:       "caller canceled first",
+			ctx:        canceled,
+			budget:     past,
+			serviceErr: context.Canceled,
+			labeled:    false,
 		},
 	}
 
@@ -237,22 +272,114 @@ func TestAwaitResultTimeoutLabel(t *testing.T) {
 			t.Parallel()
 
 			result := make(chan error, 1)
-			result <- serviceErr
+			result <- tt.serviceErr
 
-			err := awaitResult(t.Context(), tt.sendCtx, result, "telegram", 0)
+			sendCtx := pastDeadlineContext{Context: t.Context(), deadline: tt.budget}
+			err := awaitResult(tt.ctx, sendCtx, result, "telegram", 0)
 
 			var targetErr *types.TargetError
 
 			require.ErrorAs(t, err, &targetErr)
-			require.ErrorIs(t, err, serviceErr)
-			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.ErrorIs(t, err, tt.serviceErr)
 
 			if tt.labeled {
 				require.ErrorIs(t, err, ErrServiceTimeout)
 			} else {
 				require.NotErrorIs(t, err, ErrServiceTimeout)
-				assert.Equal(t, serviceErr, targetErr.Err)
+				assert.Equal(t, tt.serviceErr, targetErr.Err)
 			}
+		})
+	}
+}
+
+// TestAwaitResultAfterBudget verifies what a send reports when the service's
+// result arrives after the budget ran out, and that the wait for it ends after
+// half a second or with the caller's context.
+func TestAwaitResultAfterBudget(t *testing.T) {
+	t.Parallel()
+
+	const budget = 2 * time.Second
+
+	// tests lists when the service returns and the caller cancels, counted from
+	// the end of the budget, with the outcome. A zero cancelAfter never cancels.
+	tests := []struct {
+		serviceErr  error
+		wantErr     error
+		name        string
+		wantText    string
+		returnAfter time.Duration
+		cancelAfter time.Duration
+		wantWait    time.Duration
+	}{
+		{
+			name:        "error within the wait",
+			serviceErr:  errRefused,
+			returnAfter: 100 * time.Millisecond,
+			wantWait:    100 * time.Millisecond,
+			wantErr:     ErrServiceTimeout,
+			wantText:    "failed to send: timed out: mqtt: broker refused the login",
+		},
+		{
+			name:        "success within the wait",
+			returnAfter: 100 * time.Millisecond,
+			wantWait:    100 * time.Millisecond,
+		},
+		{
+			name:        "error after the wait",
+			serviceErr:  errRefused,
+			returnAfter: time.Minute,
+			wantWait:    lateResultWait,
+			wantErr:     ErrServiceTimeout,
+			wantText:    "failed to send: timed out: mqtt",
+		},
+		{
+			name:        "caller cancels during the wait",
+			serviceErr:  errRefused,
+			returnAfter: time.Minute,
+			cancelAfter: 100 * time.Millisecond,
+			wantWait:    100 * time.Millisecond,
+			wantErr:     context.Canceled,
+			wantText:    "sending to mqtt: context canceled",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancelCaller := context.WithCancel(t.Context())
+				defer cancelCaller()
+
+				sendCtx, cancel := context.WithTimeout(ctx, budget)
+				defer cancel()
+
+				if tt.cancelAfter > 0 {
+					time.AfterFunc(budget+tt.cancelAfter, cancelCaller)
+				}
+
+				result := make(chan error, 1)
+
+				time.AfterFunc(budget+tt.returnAfter, func() { result <- tt.serviceErr })
+
+				start := time.Now()
+				err := awaitResult(ctx, sendCtx, result, "mqtt", 3)
+
+				assert.Equal(t, budget+tt.wantWait, time.Since(start))
+
+				if tt.wantErr == nil {
+					require.NoError(t, err)
+
+					return
+				}
+
+				var targetErr *types.TargetError
+
+				require.ErrorAs(t, err, &targetErr)
+				require.ErrorIs(t, err, tt.wantErr)
+				require.EqualError(t, targetErr.Err, tt.wantText)
+				assert.Equal(t, 3, targetErr.Index)
+			})
 		})
 	}
 }

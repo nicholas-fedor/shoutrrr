@@ -36,6 +36,8 @@ type SenderOptions struct {
 	DialContext DialContextFunc
 
 	// Timeout, when set, is the exact fixed timeout for every service on the sender.
-	// Zero leaves each service's own send budget in effect.
+	// Zero leaves each service's own send budget in effect. A send that runs out
+	// of time can return up to half a second later, while the router waits for the
+	// service's own error.
 	Timeout time.Duration
 }
