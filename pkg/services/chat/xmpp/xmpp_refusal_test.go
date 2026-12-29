@@ -354,6 +354,24 @@ func TestNewMelliumSessionRefusedLoginEncodings(t *testing.T) {
 		{name: "escaped, then encoded for a URL", password: `SECRET"'1`, sent: "SECRET%26quot%3B%26%23x27%3B1", want: condition},
 		{name: "escaped twice with a line break", password: "SECRET pw&1", sent: "SECRET\npw&amp;amp;1", want: condition},
 		{name: "encoded for a path, then escaped", password: "SECRET& 1", sent: "SECRET&amp;amp;%201", want: condition},
+		{name: "ampersand at the end", password: "SECRET&", sent: "SECRET&amp;", want: redacted},
+		{name: "ampersand at the end escaped twice", password: "SECRET&", sent: "SECRET&amp;amp;", want: condition},
+		{name: "percent sign at the end encoded twice", password: "SECRET%", sent: "SECRET%2525", want: condition},
+		{
+			name: "ampersand at the end beside an encoded address", password: "SECRET&", sent: "SECRET&amp; at https://example.com/a%20b",
+			want: "Bad password [redacted] at https://example.com/a%20b; for alice",
+		},
+		{name: "decoded as a query", password: "SECRET+pw", sent: "SECRET pw", want: condition},
+		{name: "plus sign", password: "SECRET+pw", sent: "SECRET+pw", want: redacted},
+		{name: "encoded for a path, then twice for a query", password: "SECRET%2B+1", sent: "SECRET%2525252B%252B1", want: condition},
+		{name: "decoded twice", password: "SECRET%2526amp;1", sent: "SECRET&amp;1", want: condition},
+		{name: "decoded as a query, then escaped", password: "SECRET+<pw", sent: "SECRET &amp;lt;pw", want: condition},
+		{name: "one space", password: " ", sent: "&amp;#32;", want: condition},
+		{name: "two spaces", password: "  ", sent: "&amp;#32;&amp;#32;", want: condition},
+		{name: "tab encoded for a URL", password: "\t", sent: "%09", want: condition},
+		{name: "plus sign decoded as a query, then escaped", password: "+", sent: "&amp;#32;", want: condition},
+		{name: "encoded space decoded, then escaped", password: "%20", sent: "&amp;#32;", want: condition},
+		{name: "one space without an encoding", password: " ", sent: "rejected", want: "Bad password rejected; for alice"},
 	}
 
 	for _, tt := range tests {
@@ -485,17 +503,22 @@ func TestNewMelliumSessionServerErrors(t *testing.T) {
 func TestMelliumSessionSendToRoomRefusedSecrets(t *testing.T) {
 	t.Parallel()
 
-	// tests lists texts of the room with the end of the error for each.
+	// tests lists passwords of the room with its text and the end of the error for each.
 	tests := []struct {
-		name string
-		text string
-		want string
+		name     string
+		password string
+		text     string
+		want     string
 	}{
 		{
-			name: "plain", text: "Wrong password room&1 for alice with " + testPassword,
+			name: "plain", password: "room&1", text: "Wrong password room&1 for alice with " + testPassword,
 			want: "Wrong password [redacted] for alice with [redacted]",
 		},
-		{name: "encoded", text: "Wrong password room&amp;1 for alice", want: "not-authorized"},
+		{name: "encoded", password: "room&1", text: "Wrong password room&amp;1 for alice", want: "not-authorized"},
+		{name: "decoded as a query", password: "room+pw", text: "Wrong password room pw for alice", want: "not-authorized"},
+		{name: "one space", password: " ", text: "Wrong password &#32; for alice", want: "not-authorized"},
+		{name: "two spaces", password: "  ", text: "Wrong password &#32;&#32; for alice", want: "not-authorized"},
+		{name: "no password", password: "", text: "Wrong password &#32; for alice", want: "Wrong password &#32; for alice"},
 	}
 
 	for _, tt := range tests {
@@ -507,7 +530,7 @@ func TestMelliumSessionSendToRoomRefusedSecrets(t *testing.T) {
 			srv.refuseText.Store(&tt.text)
 			srv.refuseJoin.Store(true)
 
-			err := session.SendToRoom(testContext(t), testRoom, "bot", "room&1", "Deploy finished")
+			err := session.SendToRoom(testContext(t), testRoom, "bot", tt.password, "Deploy finished")
 
 			var refusal stanza.Error
 			require.ErrorAs(t, err, &refusal)

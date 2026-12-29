@@ -38,8 +38,8 @@ type credentials struct {
 // These limits bound the time that a server can take up with its text, because the search
 // for a credential does not stop at the deadline of the send.
 const (
-	// maxEncodings is how many encodings of the text are undone to find a credential.
-	// Each one more triples the work.
+	// maxEncodings is how many encodings of a text or a credential are undone to compare
+	// them. Each one more can triple the work.
 	maxEncodings = 3
 	// maxText is how many bytes of text an error can come with. Longer text is not shown.
 	maxText = 64 << 10
@@ -174,7 +174,7 @@ func (c *credentials) secrets(passwords ...string) []string {
 		secrets = append(secrets, base64.StdEncoding.EncodeToString(message), proof)
 	}
 
-	return secrets
+	return slices.Compact(secrets)
 }
 
 // serverError removes credentials from the server's own text in an error.
@@ -340,7 +340,9 @@ func stanzaError(err error) (stanza.Error, bool) {
 // Returns:
 //   - string: the text, which is empty when nothing of it can be shown. That includes a
 //     text with a credential that is encoded for XML or a URL, or that the server decoded
-//     as HTML or a URL. It also includes a text over 64 KiB.
+//     as HTML or a URL. With a credential that is only white space, or decodes to it, it
+//     includes any other text that has something encoded. It also includes a text over
+//     64 KiB.
 func serverText(text string, secrets []string) string {
 	if len(text) > maxText {
 		return ""
@@ -349,57 +351,70 @@ func serverText(text string, secrets []string) string {
 	line := foldSpaces(text)
 
 	for _, secret := range secrets {
-		// Undoing an encoding also replaces the references and escapes that the credential
-		// itself has. Most credentials have none, so their forms are all the same.
-		forms := slices.Compact([]string{
-			foldSpaces(secret), foldSpaces(html.UnescapeString(secret)), foldSpaces(unescapePath(secret)),
-		})
-		if forms[0] == "" {
+		if secret == "" {
 			continue
 		}
 
 		// Another credential stays in the text, because it can be a part of the encoded
 		// form of this one. There are too many ways to encode a character to find where
 		// that form is.
-		rest := strings.ReplaceAll(line, forms[0], " ")
+		plain, rest := foldSpaces(secret), line
+		if plain != "" {
+			rest = strings.ReplaceAll(line, plain, " ")
+		}
 
-		if slices.ContainsFunc(forms, func(form string) bool {
-			return form != "" && (strings.Contains(rest, form) || holdsEncoded(rest, form, maxEncodings))
+		texts := decodings(rest)
+
+		// The last character of the credential can also start its own encoded form, such as
+		// that of an ampersand. The rest of that form would stay in the text after the placeholder.
+		if rest != line && slices.ContainsFunc(decodings(line), func(decoded string) bool {
+			return strings.Contains(decoded, plain) &&
+				!slices.Contains(texts, foldSpaces(strings.ReplaceAll(decoded, plain, " ")))
 		}) {
 			return ""
+		}
+
+		// The credential can hold references and escapes of its own, which the server or
+		// the search decodes.
+		for _, form := range decodings(secret) {
+			// White space is in every text, so it can only be told apart when it is encoded.
+			if form == "" && len(texts) > 1 {
+				return ""
+			}
+
+			if form != "" && slices.ContainsFunc(texts, func(decoded string) bool {
+				return strings.Contains(decoded, form)
+			}) {
+				return ""
+			}
 		}
 	}
 
 	return redact.ServerText(text, nil, secrets...)
 }
 
-// holdsEncoded reports whether a text holds a credential that is encoded for XML or a URL.
+// decodings undoes up to three encodings of a text for XML or a URL, in any order.
 //
 // Parameters:
-//   - text: the text without the credential where it is not encoded.
-//   - secret: the credential with single spaces, which is not empty.
-//   - encodings: how many encodings to undo, in any order.
+//   - text: the text.
 //
 // Returns:
-//   - bool: true when the text holds the credential after that, with any white space at its
-//     spaces.
-func holdsEncoded(text, secret string, encodings int) bool {
-	if encodings == 0 {
-		return false
-	}
+//   - []string: the text and each different text that comes from decoding it, all with
+//     single spaces.
+func decodings(text string) []string {
+	texts := []string{foldSpaces(text)}
 
-	for _, decode := range []func(string) string{html.UnescapeString, unescapePath, unescapeQuery} {
-		decoded := decode(text)
-		if decoded == text {
-			continue
-		}
-
-		if strings.Contains(foldSpaces(decoded), secret) || holdsEncoded(decoded, secret, encodings-1) {
-			return true
+	for range maxEncodings {
+		for _, encoded := range texts {
+			for _, decode := range []func(string) string{html.UnescapeString, unescapePath, unescapeQuery} {
+				if decoded := foldSpaces(decode(encoded)); !slices.Contains(texts, decoded) {
+					texts = append(texts, decoded)
+				}
+			}
 		}
 	}
 
-	return false
+	return texts
 }
 
 // foldSpaces replaces each run of white space with one space and leaves out a run at
