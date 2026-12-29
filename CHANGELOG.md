@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Report every refused login and keep passwords out of errors by @nicholas-fedor in [#2662](https://github.com/nicholas-fedor/shoutrrr/pull/2662)
+
 ### Chores
 
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to c3df304 by @renovate[bot] in [#2660](https://github.com/nicholas-fedor/shoutrrr/pull/2660)
