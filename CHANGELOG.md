@@ -12,8 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Report every refused login and keep passwords out of errors by @nicholas-fedor in [#2662](https://github.com/nicholas-fedor/shoutrrr/pull/2662)
 
+### Documentation
+
+- Update hextra to v0.13.1 and remove the edit link workaround by @nicholas-fedor in [#2670](https://github.com/nicholas-fedor/shoutrrr/pull/2670)
+
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1229.162338 by @renovate[bot] in [#2668](https://github.com/nicholas-fedor/shoutrrr/pull/2668)
 - Update peter-evans/create-pull-request action to v8.1.5 by @renovate[bot] in [#2669](https://github.com/nicholas-fedor/shoutrrr/pull/2669)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1229.53243 by @renovate[bot] in [#2666](https://github.com/nicholas-fedor/shoutrrr/pull/2666)
 - Update ghcr.io/home-assistant/home-assistant:stable docker digest to c3df304 by @renovate[bot] in [#2660](https://github.com/nicholas-fedor/shoutrrr/pull/2660)
