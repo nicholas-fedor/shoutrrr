@@ -361,6 +361,8 @@ sender.Enqueue("Task finished in %v", time.Now().Sub(start))
 - **Parameters**: `params` is a `*types.Params` value for `Send`, `SendContext`, `SendAsync`, and `Flush`, including
   `shoutrrr.SendContext`. `SendItems` accepts `types.Params` by value. Use setter methods such as `SetTitle`, `SetMessage`, and `SetLevel` to configure service-specific options. Use `shoutrrr docs` to view supported parameters for each service.
 - **Timeouts**: The default is 10 seconds per service. A longer service timeout extends that service. A positive `SenderOptions.Timeout` is the exact fixed timeout for every service.
+  When a service runs out of time, the router waits up to half a second more for the service's own error and includes it.
+  The error matches `router.ErrServiceTimeout`.
 - **Duplicate URLs**: A `Sender` sends to every URL it is given, including duplicates. The CLI's `send` command removes
   duplicate URLs before sending.
 
