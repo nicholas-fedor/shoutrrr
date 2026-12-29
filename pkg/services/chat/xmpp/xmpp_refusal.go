@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -33,9 +34,11 @@ type credentials struct {
 	messages [][]byte
 }
 
-// referencePattern matches a complete character or entity reference, such as "&#39;" or
-// "&quot;". The query of a URL can hold the start of one, as in "?a=1&section=2".
-var referencePattern = regexp.MustCompile(`&(?:#\d+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);`)
+// maxEncodings is how many encodings of a server's text are undone to find a credential.
+const maxEncodings = 2
+
+// escapePattern matches a character that is encoded for a URL.
+var escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 
 // loginError prepares the error of a failed login, which includes opening the stream
 // and binding a resource. A refused login is marked with [ErrAuthenticationFailed].
@@ -127,13 +130,19 @@ func (c *credentials) saslRefusal(err error) (string, bool) {
 //   - passwords: the passwords to leave out besides that of the login.
 //
 // Returns:
-//   - []string: the forms of each password, then each message of the login in base64
-//     with its SCRAM proof, which is empty for a message without one.
+//   - []string: each password with what the parser reads when a server does not escape it,
+//     then each message of the login in base64 with its SCRAM proof. Some can be empty.
 func (c *credentials) secrets(passwords ...string) []string {
-	secrets := passwordForms(c.password)
+	passwords = append([]string{c.password}, passwords...)
+	secrets := make([]string, 0, 2*(len(passwords)+len(c.messages))) //nolint:mnd // Each password and message adds two.
 
 	for _, password := range passwords {
-		secrets = append(secrets, passwordForms(password)...)
+		var read string
+
+		// A password that is not well-formed makes the server's whole reply unreadable.
+		_ = xml.Unmarshal([]byte("<text>"+password+"</text>"), &read) //nolint:errcheck // Nothing is read then.
+
+		secrets = append(secrets, password, read)
 	}
 
 	for _, message := range c.messages {
@@ -225,44 +234,6 @@ func parserError(err error) error {
 	return redact.WithMessage(err, message[:parser+start]+redact.Placeholder+message[end+1:])
 }
 
-// passwordForms lists how a password can appear in the server's text after its references
-// are replaced.
-//
-// Parameters:
-//   - password: the password, which may be empty.
-//
-// Returns:
-//   - []string: the password itself and what the parser reads for a server that does not
-//     escape it, each also with its own references replaced.
-func passwordForms(password string) []string {
-	var read string
-
-	// A password that is not well-formed makes the server's whole reply unreadable.
-	_ = xml.Unmarshal([]byte("<text>"+password+"</text>"), &read) //nolint:errcheck // Nothing is read then.
-
-	// A semicolon after the password can complete a reference at its end.
-	completed := func(form string) string {
-		return strings.TrimSuffix(replaceReferences(form+";"), ";")
-	}
-
-	return []string{
-		password, replaceReferences(password), completed(password),
-		read, replaceReferences(read), completed(read),
-	}
-}
-
-// replaceReferences replaces each complete character or entity reference with its
-// character.
-//
-// Parameters:
-//   - text: the text.
-//
-// Returns:
-//   - string: the text with the characters.
-func replaceReferences(text string) string {
-	return referencePattern.ReplaceAllStringFunc(text, html.UnescapeString)
-}
-
 // stanzaError finds the stanza error in an error. The library's answer to binding a
 // resource holds a pointer, which is nil when the server gives no reason.
 //
@@ -293,12 +264,96 @@ func stanzaError(err error) (stanza.Error, bool) {
 //
 // Parameters:
 //   - text: the text after the parser decoded it.
-//   - secrets: the credentials to leave out.
+//   - secrets: the credentials to leave out. Empty ones are ignored.
 //
 // Returns:
-//   - string: the text, which is empty when nothing of it can be shown.
+//   - string: the text, which is empty when nothing of it can be shown. That includes a
+//     text with a credential that is encoded for XML or a URL.
 func serverText(text string, secrets []string) string {
-	// A server that escapes its text twice leaves references in it, and a character has
-	// several of them.
-	return redact.ServerText(replaceReferences(text), nil, secrets...)
+	line := foldSpaces(text)
+
+	for _, secret := range secrets {
+		secret = foldSpaces(secret)
+		if secret == "" {
+			continue
+		}
+
+		// Another credential stays in the text, because it can be a part of the encoded
+		// form of this one. There are too many ways to encode a character to find where
+		// that form is.
+		if holdsEncoded(strings.ReplaceAll(line, secret, " "), secret, maxEncodings) {
+			return ""
+		}
+	}
+
+	return redact.ServerText(text, nil, secrets...)
+}
+
+// holdsEncoded reports whether a text holds a credential that is encoded for XML or a URL.
+//
+// Parameters:
+//   - text: the text without the credential where it is not encoded.
+//   - secret: the credential with single spaces, which is not empty.
+//   - encodings: how many encodings to undo, in any order.
+//
+// Returns:
+//   - bool: true when the text holds the credential after that, with any white space at its
+//     spaces.
+func holdsEncoded(text, secret string, encodings int) bool {
+	if encodings == 0 {
+		return false
+	}
+
+	for _, decode := range []func(string) string{html.UnescapeString, unescapePath, unescapeQuery} {
+		decoded := decode(text)
+		if decoded == text {
+			continue
+		}
+
+		if strings.Contains(foldSpaces(decoded), secret) || holdsEncoded(decoded, secret, encodings-1) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// foldSpaces replaces each run of white space with one space and leaves out a run at
+// either end.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the text with single spaces.
+func foldSpaces(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// unescapePath decodes text that is encoded for the path of a URL. A percent sign that
+// starts no valid escape stays, because the text around a URL can hold one.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the decoded text.
+func unescapePath(text string) string {
+	return escapePattern.ReplaceAllStringFunc(text, func(escape string) string {
+		character, _ := url.PathUnescape(escape) //nolint:errcheck // The pattern matches only valid escapes.
+
+		return character
+	})
+}
+
+// unescapeQuery decodes text that is encoded for the query of a URL, where a plus sign is
+// a space.
+//
+// Parameters:
+//   - text: the text.
+//
+// Returns:
+//   - string: the decoded text.
+func unescapeQuery(text string) string {
+	return unescapePath(strings.ReplaceAll(text, "+", " "))
 }

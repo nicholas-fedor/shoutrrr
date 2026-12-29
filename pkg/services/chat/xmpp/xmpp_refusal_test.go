@@ -223,8 +223,8 @@ func TestNewMelliumSessionRefusedLogin(t *testing.T) {
 		},
 		{
 			name: "address with a query", mechanism: "PLAIN",
-			answer: saslFailure("not-authorized", "See https://example.com/?a=1&section=2&copy=3"),
-			want:   "See https://example.com/?a=1&section=2&copy=3",
+			answer: saslFailure("not-authorized", "100% sure? See https://example.com/a%20b?a=1&section=2&copy=3"),
+			want:   "100% sure? See https://example.com/a%20b?a=1&section=2&copy=3",
 		},
 		{name: "ejabberd", mechanism: "PLAIN", answer: saslFailure("not-authorized", "Invalid username or password"), want: "Invalid username or password"},
 		{
@@ -297,27 +297,45 @@ func TestNewMelliumSessionRefusedLoginSecrets(t *testing.T) {
 	}
 }
 
-// TestNewMelliumSessionRefusedLoginSpellings verifies that the password is left out of the
-// error when the server escapes it twice or does not escape it.
-func TestNewMelliumSessionRefusedLoginSpellings(t *testing.T) {
+// TestNewMelliumSessionRefusedLoginEncodings verifies that no encoding of the password gets
+// into the error. The error shows the condition instead of a text with an encoded password.
+func TestNewMelliumSessionRefusedLoginEncodings(t *testing.T) {
 	t.Parallel()
+
+	const (
+		redacted  = "Bad password [redacted]; for alice"
+		condition = "not-authorized"
+	)
 
 	// tests lists passwords with the XML that the server writes for each.
 	tests := []struct {
 		name     string
 		password string
 		sent     string
+		want     string
 	}{
-		{name: "escaped twice", password: "SECRET&1", sent: "SECRET&amp;amp;1"},
-		{name: "quote escaped twice", password: `SECRET"1`, sent: "SECRET&amp;quot;1"},
-		{name: "quote escaped twice as a number", password: `SECRET"1`, sent: "SECRET&amp;#34;1"},
-		{name: "escaped twice in hexadecimal", password: `SECRET'1`, sent: "SECRET&amp;#x27;1"},
-		{name: "escaped twice in several ways", password: `SECRET"'1`, sent: "SECRET&amp;quot;&amp;#39;1"},
-		{name: "entity escaped twice", password: "SECRET&lt;1", sent: "SECRET&amp;amp;lt;1"},
-		{name: "entity in a malformed password", password: "SECRET<&amp;1", sent: "SECRET&lt;&amp;amp;1"},
-		{name: "element with an entity", password: "SECRET<br/>&amp;lt;1", sent: "SECRET<br/>&amp;lt;1"},
-		{name: "entity without escapes", password: "SECRET&amp;1", sent: "SECRET&amp;1"},
-		{name: "element without escapes", password: "SECRET<br/>1", sent: "SECRET<br/>1"},
+		{name: "entity", password: "SECRET&lt;1", sent: "SECRET&amp;lt;1", want: condition},
+		{name: "start of an entity", password: "SECRET&hearts", sent: "SECRET&amp;hearts", want: redacted},
+		{name: "entity without escapes", password: "SECRET&amp;1", sent: "SECRET&amp;1", want: redacted},
+		{name: "element without escapes", password: "SECRET<br/>1", sent: "SECRET<br/>1", want: redacted},
+		{
+			name: "plain beside an encoded address", password: "SECRET pw", sent: "SECRET\npw at https://example.com/a%20b",
+			want: "Bad password [redacted] at https://example.com/a%20b; for alice",
+		},
+		{name: "white space left out", password: "SECRET  pw&1", sent: "SECRET pw&amp;amp;1", want: condition},
+		{name: "white space encoded", password: "SECRET  pw", sent: "SECRET%20%20pw", want: condition},
+		{name: "escaped twice", password: "SECRET&1", sent: "SECRET&amp;amp;1", want: condition},
+		{name: "escaped twice as numbers", password: `SECRET"'1`, sent: "SECRET&amp;#34;&amp;#x27;1", want: condition},
+		{name: "escaped twice in several ways", password: `SECRET"'1`, sent: "SECRET&amp;quot;&amp;#39;1", want: condition},
+		{name: "escaped three times", password: `SECRET"&1`, sent: "SECRET&amp;amp;quot;&amp;amp;amp;1", want: condition},
+		{name: "entity escaped twice", password: "SECRET&lt;1", sent: "SECRET&amp;amp;lt;1", want: condition},
+		{name: "start of an entity escaped twice", password: "SECRET&hearts", sent: "SECRET&amp;amp;hearts", want: condition},
+		{name: "encoded for a path", password: "SECRET& +1", sent: "SECRET%26%20+1", want: condition},
+		{name: "encoded for a query", password: "SECRET& +1", sent: "SECRET%26+%2B1", want: condition},
+		{name: "encoded twice for a URL", password: "SECRET&1", sent: "SECRET%25261", want: condition},
+		{name: "escaped, then encoded for a URL", password: `SECRET"'1`, sent: "SECRET%26quot%3B%26%23x27%3B1", want: condition},
+		{name: "escaped twice with a line break", password: "SECRET pw&1", sent: "SECRET\npw&amp;amp;1", want: condition},
+		{name: "encoded for a path, then escaped", password: "SECRET& 1", sent: "SECRET&amp;amp;%201", want: condition},
 	}
 
 	for _, tt := range tests {
@@ -325,10 +343,10 @@ func TestNewMelliumSessionRefusedLoginSpellings(t *testing.T) {
 			t.Parallel()
 
 			server := scriptedServer{password: tt.password, mechanism: "PLAIN", refuse: func(string) string {
-				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/><text>Bad password " + tt.sent + " for alice</text></failure>"
+				return "<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/><text>Bad password " + tt.sent + "; for alice</text></failure>"
 			}}
 
-			require.EqualError(t, server.login(t), "authentication failed: Bad password [redacted] for alice")
+			require.EqualError(t, server.login(t), "authentication failed: "+tt.want)
 		})
 	}
 }
@@ -438,22 +456,70 @@ func TestNewMelliumSessionServerErrors(t *testing.T) {
 
 // TestMelliumSessionSendToRoomRefusedSecrets verifies that a room that repeats a password
 // in its refusal does not put it into the error. The room's own password and that of the
-// login are both left out, escaped or not. The error keeps the room's condition and the rest of its text.
+// login are both left out. The error keeps the room's condition.
 func TestMelliumSessionSendToRoomRefusedSecrets(t *testing.T) {
 	t.Parallel()
 
-	srv, session := startFakeServer(t, newPlaintextConfig())
-	text := "Wrong password room&1 or room&amp;1 for alice with " + testPassword
+	// tests lists texts of the room with the end of the error for each.
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{
+			name: "plain", text: "Wrong password room&1 for alice with " + testPassword,
+			want: "Wrong password [redacted] for alice with [redacted]",
+		},
+		{name: "encoded", text: "Wrong password room&amp;1 for alice", want: "not-authorized"},
+	}
 
-	srv.refuseText.Store(&text)
-	srv.refuseJoin.Store(true)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	err := session.SendToRoom(testContext(t), testRoom, "bot", "room&1", "Deploy finished")
+			srv, session := startFakeServer(t, newPlaintextConfig())
 
-	var refusal stanza.Error
-	require.ErrorAs(t, err, &refusal)
-	assert.Equal(t, stanza.NotAuthorized, refusal.Condition)
-	assert.EqualError(t, err, "joining MUC "+testRoom+": Wrong password [redacted] or [redacted] for alice with [redacted]")
+			srv.refuseText.Store(&tt.text)
+			srv.refuseJoin.Store(true)
+
+			err := session.SendToRoom(testContext(t), testRoom, "bot", "room&1", "Deploy finished")
+
+			var refusal stanza.Error
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, stanza.NotAuthorized, refusal.Condition)
+			assert.EqualError(t, err, "joining MUC "+testRoom+": "+tt.want)
+		})
+	}
+}
+
+// TestServerErrorOverlappingPasswords verifies that no part of an encoded password of a room
+// gets into the error when the password of the login is a part of that text.
+func TestServerErrorOverlappingPasswords(t *testing.T) {
+	t.Parallel()
+
+	// tests lists passwords with the text of the room for each.
+	tests := []struct {
+		name  string
+		login string
+		room  string
+		text  string
+	}{
+		{name: "start of the password", login: "SECRET", room: "SECRET&1", text: "Wrong password SECRET&amp;1"},
+		{name: "part of the encoding", login: "amp", room: "SECRET&1", text: "Wrong password SECRET&amp;1"},
+		{name: "part of the encoding with spaces", login: "amp      ", room: "SECRET&1", text: "Wrong password SECRET&amp;1"},
+		{name: "longer than the password", login: "&amp;", room: "S&1", text: "Wrong password S&amp;1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			login := credentials{password: tt.login}
+			err := login.serverError(stanza.Error{Condition: stanza.NotAuthorized, Text: map[string]string{"": tt.text}}, tt.room)
+
+			assert.EqualError(t, err, "not-authorized")
+		})
+	}
 }
 
 // TestStanzaErrorCondition verifies the condition of a refusal without one, as a value
@@ -472,36 +538,6 @@ func TestStanzaErrorCondition(t *testing.T) {
 	}
 
 	assert.Empty(t, bound.Condition)
-}
-
-// TestPasswordFormsAtReferences verifies that a password that ends like a reference is
-// left out of a text. A semicolon after the password completes that reference.
-func TestPasswordFormsAtReferences(t *testing.T) {
-	t.Parallel()
-
-	// tests lists passwords with what the parser reads when the server repeats each.
-	tests := []struct {
-		password string
-		read     string
-	}{
-		{password: "SECRET", read: "SECRET"},
-		{password: "SECRET&1", read: "SECRET&1"},
-		{password: "SECRET&lt", read: "SECRET&lt"},
-		{password: "SECRET&#4", read: "SECRET&#4"},
-		{password: "SECRET&hearts", read: "SECRET&hearts"},
-		{password: "SECRET&amp;hearts", read: "SECRET&amp;hearts"},
-		{password: "SECRET&amp;1&lt", read: "SECRET&amp;1&lt"},
-		{password: "SECRET<br/>&amp;lt;1&amp;gt", read: "SECRET&lt;1&gt"},
-	}
-
-	for _, tt := range tests {
-		for _, end := range []string{";", "."} {
-			text := serverText("Bad password "+tt.read+end+" Try again", passwordForms(tt.password))
-
-			assert.NotContains(t, text, "SECRET", tt.password+end)
-			assert.Contains(t, text, "Try again", tt.password+end)
-		}
-	}
 }
 
 // TestServerErrorRoomParser verifies that a room's answer that the parser cannot read does
