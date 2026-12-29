@@ -31,7 +31,8 @@ var (
 	// ErrInvalidRoomJID is returned when a rooms= value is not a valid JID.
 	ErrInvalidRoomJID = errors.New("room is not a valid JID")
 
-	// ErrAuthenticationFailed is returned when SASL authentication is rejected.
+	// ErrAuthenticationFailed is returned when the server refuses the login, for
+	// any reason that it gives.
 	ErrAuthenticationFailed = errors.New("authentication failed")
 
 	// ErrServiceNotOffered is returned when the domain's SRV records say it
