@@ -38,6 +38,21 @@ func b64(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
+// cramResponse returns the answer of the user "user" with the password "pass"
+// to a CRAM-MD5 challenge.
+//
+// Parameters:
+//   - challenge: the challenge, before base64.
+//
+// Returns:
+//   - string: the response line, in base64.
+func cramResponse(challenge string) string {
+	mac := hmac.New(md5.New, []byte("pass"))
+	mac.Write([]byte(challenge))
+
+	return b64("user " + hex.EncodeToString(mac.Sum(nil)))
+}
+
 // parseMessage parses a message the server received.
 //
 // Parameters:
@@ -90,13 +105,6 @@ func newTestSession(t *testing.T, server *fakeSMTP, config *Config) *session {
 // the transactions, and QUIT ends the session.
 func TestSessionRun(t *testing.T) {
 	t.Parallel()
-
-	cramResponse := func() string {
-		mac := hmac.New(md5.New, []byte("pass"))
-		mac.Write([]byte("<1896.697170952@mock.local>"))
-
-		return b64("user " + hex.EncodeToString(mac.Sum(nil)))
-	}()
 
 	// tests lists URLs and servers with the client lines each send should
 	// produce.
@@ -169,7 +177,7 @@ func TestSessionRun(t *testing.T) {
 			name:   "CRAM-MD5",
 			server: func() *fakeSMTP { return newFakeSMTP("AUTH CRAM-MD5") },
 			rawURL: "smtp://user:pass@localhost:2525/?auth=crammd5&fromaddress=sender@example.com&toaddresses=rec@example.com&usestarttls=no",
-			want:   []string{"EHLO localhost", "AUTH CRAM-MD5", cramResponse, testMailFrom, testRcptTo, "DATA", "QUIT"},
+			want:   []string{"EHLO localhost", "AUTH CRAM-MD5", cramResponse("<1896.697170952@mock.local>"), testMailFrom, testRcptTo, "DATA", "QUIT"},
 		},
 		{
 			name:   "XOAUTH2",
@@ -400,7 +408,8 @@ func TestSessionRunLogsStartTLS(t *testing.T) {
 //
 // A send stops without sending mail at a missing sender or at a rejected
 // greeting, STARTTLS, or AUTH, and it closes the connection. After a failed
-// AUTH, net/smtp itself cancels the exchange with "*" and sends QUIT.
+// AUTH, net/smtp itself cancels the exchange with "*", sends QUIT and closes
+// the connection. No case logs a warning about closing it.
 func TestSessionRunErrors(t *testing.T) {
 	t.Parallel()
 
@@ -477,6 +486,26 @@ func TestSessionRunErrors(t *testing.T) {
 			want:     []string{"EHLO localhost", "AUTH XOAUTH2 " + b64("user=user\x01auth=Bearer token\x01\x01"), "", "*", "QUIT"},
 		},
 		{
+			name:     "CRAM-MD5 rejected",
+			server:   withReplies(map[string][]string{"AUTH": {"334 " + b64("<1@mock.local>"), "535 5.7.8 Authentication credentials invalid"}}),
+			rawURL:   "smtp://user:pass@localhost:2525/?auth=crammd5&fromaddress=sender@example.com&toaddresses=rec@example.com&usestarttls=no",
+			wantFail: failureIDs{FailAuthenticating},
+			want:     []string{"EHLO localhost", "AUTH CRAM-MD5", cramResponse("<1@mock.local>"), "*", "QUIT"},
+		},
+		{
+			name: "PLAIN rejected over implicit TLS",
+			server: func() *fakeSMTP {
+				server := newFakeSMTP()
+				server.implicitTLS = true
+				server.replies["AUTH"] = []string{"535 5.7.8 Authentication credentials invalid"}
+
+				return server
+			},
+			rawURL:   "smtp://user:pass@localhost:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&encryption=ImplicitTLS&skiptlsverify=yes",
+			wantFail: failureIDs{FailAuthenticating},
+			want:     []string{"EHLO localhost", "AUTH PLAIN " + b64("\x00user\x00pass"), "*", "QUIT"},
+		},
+		{
 			name:     "PLAIN to a remote server without TLS",
 			rawURL:   "smtp://user:pass@mail.example.com:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&usestarttls=no",
 			wantFail: failureIDs{FailAuthenticating},
@@ -523,12 +552,14 @@ func TestSessionRunErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			var logs bytes.Buffer
+
 			server := newFakeSMTP()
 			if tt.server != nil {
 				server = tt.server()
 			}
 
-			err := newTestService(t, tt.rawURL, server).Send("Hello", tt.params)
+			err := newLoggingService(t, tt.rawURL, server, log.New(&logs, "", 0)).Send("Hello", tt.params)
 
 			for _, id := range tt.wantFail {
 				require.ErrorIs(t, err, fail(id, nil))
@@ -540,6 +571,7 @@ func TestSessionRunErrors(t *testing.T) {
 
 			assert.Equal(t, tt.want, server.received())
 			assert.Positive(t, server.closes.Load())
+			assert.NotContains(t, logs.String(), "closing the SMTP connection failed")
 		})
 	}
 }
@@ -690,6 +722,27 @@ func TestSessionAuth(t *testing.T) {
 
 	require.NoError(t, session.auth())
 	assert.Empty(t, server.received())
+}
+
+// TestSessionCloseIfOpenWarning verifies that a session warns about a
+// connection that fails to close.
+func TestSessionCloseIfOpenWarning(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+
+	server := newFakeSMTP()
+	server.closeErr = os.ErrPermission
+
+	config := newInitialConfig()
+	config.Host = "localhost"
+
+	session := newTestSession(t, server, config)
+	session.svc.SetLogger(log.New(&logs, "", 0))
+
+	session.closeIfOpen(t.Context())
+
+	assert.Equal(t, []string{"WARN closing the SMTP connection failed error=\"permission denied\""}, warningLines(logs.String()))
 }
 
 // TestSessionCloseIfOpen verifies that a session closes its connection once.
