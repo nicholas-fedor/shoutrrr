@@ -2,7 +2,6 @@ package pushbullet
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -195,10 +194,8 @@ func doSend(ctx context.Context, client types.HTTPClient, token string, push *Pu
 
 	req.Header.Set("Access-Token", token)
 
-	// The reply is the created push. It is decoded only to reject a reply that
-	// is not JSON, such as a page from an intermediate server.
-	err = jsonclient.Do(client, req, &struct{}{})
-	if err != nil && !errors.Is(err, httpbody.ErrReadFailed) {
+	err = jsonclient.Do(client, req, &httpbody.UnneededReply{})
+	if err != nil {
 		// Every Pushbullet error has a message. A JSON body without one, such
 		// as a proxy's, is not the API's error.
 		errorResponse := &ResponseError{}

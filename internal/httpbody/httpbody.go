@@ -32,6 +32,14 @@ type limitedBody struct {
 	failed bool
 }
 
+// UnneededReply is the target to decode a success reply into when the service does not
+// need what it says. [DecodeJSON] then fails only a reply that is not a JSON object, such
+// as a page from an intermediate server. It accepts one that breaks off or is larger than
+// [MaxSize], because the provider already has the message.
+//
+// It is only for a provider that reports every refusal by status.
+type UnneededReply struct{}
+
 // Limits on reading response bodies.
 const (
 	// MaxSize is the most of a response body that services read, 1 MiB.
@@ -52,8 +60,9 @@ var (
 	// because the connection dropped, the context ended, or the body is over
 	// the read limit. [DecodeJSON] and [DecodeErrorReply] return it. A body that
 	// is not JSON, or that holds only whitespace up to the limit, does not give
-	// it. [Read] cannot tell whether the body is JSON, so it returns the plain
-	// read error or [ErrTooLarge] instead.
+	// it. Neither does one decoded into an [UnneededReply]. [Read] cannot tell
+	// whether the body is JSON, so it returns the plain read error or
+	// [ErrTooLarge] instead.
 	ErrReadFailed = errors.New("response body could not be read")
 
 	// ErrTooLarge reports a response body larger than the read limit.
@@ -140,7 +149,8 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 //     first also wraps [ErrTooLarge] when the body holds more than [MaxSize]
 //     bytes, or else the body's read error.
 //     A body of only whitespace up to the limit gives [ErrTooLarge] alone.
-//     What out received before the end of the read stays in it.
+//     What out received before the end of the read stays in it. An
+//     [UnneededReply] never gives [ErrReadFailed].
 func DecodeJSON(body io.Reader, out any) error {
 	limited, ok := body.(*limitedBody)
 	if !ok {
@@ -156,6 +166,10 @@ func DecodeJSON(body io.Reader, out any) error {
 		_, mismatched := errors.AsType[*json.SemanticError](err)
 
 		if !invalid && !mismatched {
+			if _, unneeded := out.(*UnneededReply); unneeded {
+				return nil
+			}
+
 			return fmt.Errorf("%w: %w", ErrReadFailed, err)
 		}
 	}
