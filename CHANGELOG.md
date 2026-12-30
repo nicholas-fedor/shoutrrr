@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the service's error when a send times out by @nicholas-fedor in [#2673](https://github.com/nicholas-fedor/shoutrrr/pull/2673)
 - Report every refused login and keep passwords out of errors by @nicholas-fedor in [#2662](https://github.com/nicholas-fedor/shoutrrr/pull/2662)
 
+### Performance
+
+- Reuse the text formatter for log records of a plain logger by @nicholas-fedor in [#2694](https://github.com/nicholas-fedor/shoutrrr/pull/2694)
+
 ### Changed
 
 - Share the check for success replies a service does not need by @nicholas-fedor in [#2692](https://github.com/nicholas-fedor/shoutrrr/pull/2692)
