@@ -11,4 +11,7 @@
 // Transports read the proxy environment variables (HTTP_PROXY, HTTPS_PROXY and
 // NO_PROXY) unless the application has set its own proxy function on
 // DefaultTransport, which is kept.
+//
+// The package also has the TLS settings and the read limit for services that open their
+// own connections, such as SMTP and XMPP.
 package transport

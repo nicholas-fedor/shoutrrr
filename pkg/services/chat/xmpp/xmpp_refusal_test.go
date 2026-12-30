@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"mellium.im/sasl"
+	"mellium.im/xmpp/jid"
 	"mellium.im/xmpp/stanza"
 	"mellium.im/xmpp/stream"
 )
@@ -425,6 +426,14 @@ func TestNewMelliumSessionServerErrors(t *testing.T) {
 			target: stanza.Error{Type: stanza.Cancel, Condition: stanza.UndefinedCondition},
 		},
 		{
+			name: "refused resource with an unknown condition",
+			server: scriptedServer{refuse: acceptLogin, bind: refuseBind(
+				"<error type='cancel'><SECRET xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>",
+			)},
+			want:   "undefined-condition",
+			target: stanza.Error{Type: stanza.Cancel, Condition: stanza.UndefinedCondition},
+		},
+		{
 			name: "XML version",
 			server: scriptedServer{refuse: func(string) string {
 				return `<?xml version="` + loginPassword + `"?>`
@@ -452,6 +461,14 @@ func TestNewMelliumSessionServerErrors(t *testing.T) {
 			}},
 			want:   "policy-violation",
 			target: stream.PolicyViolation,
+		},
+		{
+			name: "stream error with an unknown condition",
+			server: scriptedServer{refuse: func(string) string {
+				return "<stream:error><SECRET xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>"
+			}},
+			want:   "undefined-condition",
+			target: stream.Error{Err: "SECRET"},
 		},
 		{
 			name: "text without escapes",
@@ -540,6 +557,89 @@ func TestMelliumSessionSendToRoomRefusedSecrets(t *testing.T) {
 			require.ErrorAs(t, err, &refusal)
 			assert.Equal(t, stanza.NotAuthorized, refusal.Condition)
 			assert.EqualError(t, err, "joining MUC "+testRoom+": "+tt.want)
+		})
+	}
+}
+
+// TestMelliumSessionStreamEndedSecrets verifies that a server that repeats the password of a
+// room when it ends the stream does not put it into an error. The session keeps the reason,
+// so the waiting join, a later join, a leave and a chat message all return it.
+func TestMelliumSessionStreamEndedSecrets(t *testing.T) {
+	t.Parallel()
+
+	const roomPassword = "ROOM-"
+
+	// tests lists what the server sends instead of an answer with the reason for each.
+	tests := []struct {
+		name string
+		sent string
+		want string
+	}{
+		{
+			name: "text of a stream error",
+			sent: "<stream:error><policy-violation xmlns='urn:ietf:params:xml:ns:xmpp-streams'/>" +
+				"<text xmlns='urn:ietf:params:xml:ns:xmpp-streams'>Wrong password " + roomPassword + "</text></stream:error>",
+			want: "policy-violation",
+		},
+		{
+			name: "condition of a stream error",
+			sent: "<stream:error><" + roomPassword + " xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>",
+			want: "undefined-condition",
+		},
+		{
+			name: "host of a stream error",
+			sent: "<stream:error><see-other-host xmlns='urn:ietf:params:xml:ns:xmpp-streams'>" + roomPassword +
+				"</see-other-host></stream:error>",
+			want: "see-other-host",
+		},
+		{
+			name: "text without escapes",
+			sent: "<message><body>Wrong password a&" + roomPassword + "; for alice</body></message>",
+			want: "XML syntax error on line 1: invalid character entity [redacted]",
+		},
+		{
+			name: "address of a presence",
+			sent: "<presence from='" + roomPassword + "'/>",
+			want: "reading a presence: idna: invalid label [redacted]",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clientConn, serverConn := net.Pipe()
+			srv := newFakeServer(t, serverConn)
+			srv.silentJoin.Store(true)
+
+			session, err := newMelliumSession(t.Context(), newPlaintextConfig(), clientConn)
+			require.NoError(t, err)
+
+			joined := make(chan error, 1)
+
+			go func() { joined <- session.SendToRoom(testContext(t), testRoom, "nick", roomPassword, "hello") }()
+
+			srv.waitForPresences(t, 1)
+
+			_, err = serverConn.Write([]byte(tt.sent))
+			require.NoError(t, err)
+
+			occupant := jid.MustParse(testRoom + "/nick")
+
+			for _, err := range []error{
+				<-joined,
+				session.SendToRoom(testContext(t), testRoom, "nick", roomPassword, "hello"),
+				session.(*melliumSession).leaveRoom(testContext(t), occupant),
+				session.SendChat(testContext(t), "bob@localhost", "hello"),
+			} {
+				require.ErrorIs(t, err, errStreamEnded)
+				assert.NotContains(t, err.Error(), roomPassword)
+				assert.True(t, strings.HasSuffix(err.Error(), "the XMPP stream ended: "+tt.want), err.Error())
+			}
+
+			_ = session.Close()
+
+			<-srv.done
 		})
 	}
 }

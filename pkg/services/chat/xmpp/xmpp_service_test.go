@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
@@ -342,6 +343,93 @@ func TestSendDialsConfiguredAddress(t *testing.T) {
 
 			assert.Equal(t, "tcp", network)
 			assert.Equal(t, tt.wantAddr, addr)
+		})
+	}
+}
+
+// TestSendContextEndlessServer verifies what stops a send to a server that never stops
+// sending. The read limit does, both before the login and while a room answers a join. The
+// end of the context does too, although the server leaves no read waiting.
+func TestSendContextEndlessServer(t *testing.T) {
+	t.Parallel()
+
+	const header = "<?xml version='1.0'?><stream:stream id='1' from='localhost' version='1.0' xmlns='jabber:client' " +
+		"xmlns:stream='http://etherx.jabber.org/streams'><stream:features><feature>"
+
+	// flood sends the start of a stream and then chunk without an end.
+	flood := func(conn net.Conn, chunk string) {
+		defer func() { _ = conn.Close() }()
+
+		go func() { _, _ = io.Copy(io.Discard, conn) }()
+
+		_, err := io.WriteString(conn, header)
+		for err == nil {
+			_, err = io.WriteString(conn, chunk)
+		}
+	}
+
+	// tests lists targets and servers with the time each send has and the error that
+	// should end it.
+	tests := []struct {
+		serve   func(t *testing.T, conn net.Conn)
+		wantErr error
+		name    string
+		targets string
+		timeout time.Duration
+	}{
+		{
+			name:    "before the login",
+			targets: "to=bob@localhost",
+			serve:   func(_ *testing.T, conn net.Conn) { flood(conn, string(endlessText)) },
+			timeout: time.Minute,
+			wantErr: transport.ErrTooMuchData,
+		},
+		{
+			name:    "answer to a join",
+			targets: "rooms=" + testRoom,
+			serve: func(t *testing.T, conn net.Conn) {
+				t.Helper()
+
+				newFakeServer(t, conn).floodJoin.Store(true)
+			},
+			timeout: time.Minute,
+			wantErr: transport.ErrTooMuchData,
+		},
+		{
+			// Single bytes keep the server busy for longer than the send has.
+			name:    "context ends",
+			targets: "rooms=a@localhost,b@localhost,c@localhost",
+			serve:   func(_ *testing.T, conn net.Conn) { flood(conn, "x") },
+			timeout: 50 * time.Millisecond,
+			wantErr: context.DeadlineExceeded,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = listener.Close() })
+
+			go func() {
+				conn, err := listener.Accept()
+				if err == nil {
+					tt.serve(t, conn)
+				}
+			}()
+
+			service := newTestService(t, "xmpp://alice:"+testPassword+"@localhost:5222/?disabletls=yes&"+tt.targets, nil)
+			service.SetSessionFactory(nil)
+			service.SetDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), tt.timeout)
+			t.Cleanup(cancel)
+
+			require.ErrorIs(t, service.SendContext(ctx, "hello", nil), tt.wantErr)
 		})
 	}
 }

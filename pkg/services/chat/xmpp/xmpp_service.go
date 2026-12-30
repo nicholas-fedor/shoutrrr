@@ -13,6 +13,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/msgtext"
+	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -112,8 +113,9 @@ func (s *Service) Send(message string, params *types.Params) error {
 // the server, negotiates a session, and sends chat and MUC messages. Delivery
 // continues after a per-target failure. The session is closed after the send.
 // A context without a deadline is bounded by the budget that
-// [Service.ServiceTimeout] reports. The first send without TLS, or without
-// certificate verification, logs a warning.
+// [Service.ServiceTimeout] reports. The connection is closed as soon as the
+// context ends. The first send without TLS, or without certificate
+// verification, logs a warning.
 //
 // Parameters:
 //   - ctx: Parent context for cancellation and deadlines.
@@ -157,6 +159,11 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return err
 	}
 
+	// When ctx ends, the library stops only a read that is waiting for the server. A
+	// server that keeps sending would hold the session open.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+
 	newSession := s.newSession
 	if newSession == nil {
 		newSession = newMelliumSession
@@ -166,7 +173,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	if err != nil {
 		_ = conn.Close()
 
-		return err
+		return transport.WithContextErr(ctx, err)
 	}
 	defer func() { _ = session.Close() }()
 
@@ -203,7 +210,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		sends,
 		httpclient.SharedDeadline,
 		func(ctx context.Context, send func(context.Context) error) error {
-			return send(ctx)
+			return transport.WithContextErr(ctx, send(ctx))
 		},
 	)
 }
