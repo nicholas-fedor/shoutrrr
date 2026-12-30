@@ -561,6 +561,33 @@ func TestServiceSendSignature(t *testing.T) {
 	})
 }
 
+// TestServiceSendAcceptedResponses verifies that Send succeeds for a
+// success response with the older StatusCode, alone or beside the code.
+func TestServiceSendAcceptedResponses(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the response bodies of an accepted message.
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "older code", body: `{"Extra":null,"StatusCode":0,"StatusMessage":"success"}`},
+		{name: "both codes", body: `{"StatusCode":0,"StatusMessage":"success","code":0,"data":{},"msg":"success"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, _ := newRespondingClient(t, http.StatusOK, tt.body)
+			service := newTestService(t, fullURL)
+			service.SetHTTPClient(client)
+
+			require.NoError(t, service.Send("message", nil))
+		})
+	}
+}
+
 // TestServiceSendResponseErrors verifies that Send reports HTTP error
 // statuses and error codes in the response body as ErrSendFailed.
 func TestServiceSendResponseErrors(t *testing.T) {
@@ -574,6 +601,9 @@ func TestServiceSendResponseErrors(t *testing.T) {
 		wantContains string
 	}{
 		{name: "non-zero response code", status: http.StatusOK, body: `{"code":1,"msg":"some error"}`, wantContains: "server returned code 1: some error"},
+		{name: "older code alone", status: http.StatusOK, body: `{"StatusCode":9499,"StatusMessage":"invalid hook"}`, wantContains: "server returned code 9499: invalid hook"},
+		{name: "code before older code", status: http.StatusOK, body: `{"StatusCode":0,"StatusMessage":"success","code":1,"msg":"some error"}`, wantContains: "server returned code 1: some error"},
+		{name: "no code", status: http.StatusOK, body: `{"login":"required"}`, wantContains: "no code in the reply"},
 		{name: "bad request status", status: http.StatusBadRequest, body: "bad request", wantContains: "unexpected status 400"},
 	}
 

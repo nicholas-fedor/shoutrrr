@@ -21,8 +21,8 @@ type TextContent struct {
 
 // Response represents the API response from WeCom.
 type Response struct {
+	// ErrCode is the result code, 0 on success and nil when the response has none.
+	ErrCode *int `json:"errcode"`
 	// ErrMsg describes the result, "ok" on success.
 	ErrMsg string `json:"errmsg"`
-	// ErrCode is the result code, 0 on success.
-	ErrCode int `json:"errcode"`
 }

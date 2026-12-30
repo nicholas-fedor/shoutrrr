@@ -1,7 +1,5 @@
 package lark
 
-import "encoding/json/jsontext"
-
 // RequestBody represents the payload sent to the Lark API.
 type RequestBody struct {
 	// MsgType is the message type, text or post.
@@ -57,13 +55,15 @@ type TagValue string
 
 // Response represents the API response from Lark.
 type Response struct {
+	// Code is 0 for a successful request, and nil when the response has none.
+	Code *int `json:"code"`
+	// StatusCode is the older form of Code. Lark still sends it beside Code for
+	// a successful request, and a response can have it alone.
+	StatusCode *int `json:"StatusCode"`
 	// Msg is the result message, which describes the error when Code is not 0.
 	Msg string `json:"msg"`
-	// Data is the response payload, kept undecoded because a send only checks
-	// the code and message.
-	Data jsontext.Value `json:"data"`
-	// Code is 0 for a successful request.
-	Code int `json:"code"`
+	// StatusMessage is the result message that goes with StatusCode.
+	StatusMessage string `json:"StatusMessage"`
 }
 
 // Constants for message types supported by Lark.

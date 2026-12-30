@@ -306,6 +306,10 @@ const (
 	// checkCutOffReply verifies that a success reply that cannot be read counts
 	// as sent, except for the services that need the reply.
 	checkCutOffReply = "cut_off_reply"
+	// checkNoOutcomeReply verifies that a success reply that does not say
+	// whether the message was accepted fails the send of a service that needs
+	// the reply.
+	checkNoOutcomeReply = "no_outcome_reply"
 	// checkCutOffErrorReply verifies that a send answered with an error status
 	// and a body that cannot be read fails with an error naming the status.
 	checkCutOffErrorReply = "cut_off_error_reply"
@@ -385,6 +389,7 @@ const (
 	failRedirectUnreported                      // a send answered with a redirect status failed without naming the status
 	failCutOffReplyFailed                       // a send failed because its success reply could not be read
 	failCutOffReplyAccepted                     // a send succeeded without the reply that says whether it was accepted
+	failNoOutcomeAccepted                       // a send succeeded although its reply did not say whether the message was accepted
 	failErrorReplyAccepted                      // a send answered with an error status and an unreadable body succeeded
 	failErrorReplyUnreported                    // a send answered with an error status and an unreadable body failed without naming the status
 	failRefusalAccepted                         // a send answered with an error status and the provider's error reply succeeded
@@ -921,6 +926,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkEmptyListElements, runEmptyListElements},
 		{checkRedirectFails, runRedirectFails},
 		{checkCutOffReply, runCutOffReply},
+		{checkNoOutcomeReply, runNoOutcomeReply},
 		{checkCutOffErrorReply, runCutOffErrorReply},
 		{checkRefusalNamesStatus, runRefusalNamesStatus},
 		{checkRequestBodyReplayable, runRequestBodyReplayable},
@@ -2112,6 +2118,40 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 		return fail(failCutOffReplyAccepted, "a send whose reply could not be read succeeded")
 	case !needed && sendErr != nil:
 		return fail(failCutOffReplyFailed, "a send whose success reply could not be read failed: %v", sendErr)
+	default:
+		return failure{}
+	}
+}
+
+// runNoOutcomeReply verifies that a service in [replyNeeded] fails a send whose
+// requests are answered with the fixture's success status and a JSON object that
+// has none of the provider's fields. Such a reply can come from an intermediate
+// server and does not show that the provider took the message.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failNoOutcomeAccepted, failInit or failPanic failure, or the
+//     zero value.
+func runNoOutcomeReply(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	if !slices.Contains(replyNeeded, fx.scheme) {
+		return failure{}
+	}
+
+	undecided := *fx
+	undecided.body = `{"login":"required"}`
+
+	result, sendErr := sendAnswered(t, &undecided, respond(&undecided, false))
+
+	switch {
+	case result.kind != failNone:
+		return result
+	case sendErr == nil:
+		return fail(failNoOutcomeAccepted, "a send whose reply gave no outcome succeeded")
 	default:
 		return failure{}
 	}

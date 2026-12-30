@@ -71,8 +71,8 @@ var (
 	// Deprecated: A send with a config without a host uses Lark's host, so no
 	// send returns this error. It remains for callers that match it.
 	ErrMissingHost = errors.New("host is required but not specified in the configuration")
-	// ErrSendFailed indicates a failed request, an error status, or an error
-	// code from the Lark API.
+	// ErrSendFailed indicates a failed request, an error status, or a reply
+	// with an error code or without a code.
 	ErrSendFailed = errors.New("failed to send notification to Lark")
 	// ErrInvalidSignature indicates that the request signature could not be
 	// computed.
@@ -292,9 +292,9 @@ func (s *Service) getRequestBody(message string, config *Config) *RequestBody {
 //   - token: the webhook token in the URL of the request.
 //
 // Returns:
-//   - error: [ErrSendFailed] for an error status or a nonzero code, or the
-//     error from decoding the body, which wraps [httpbody.ErrTooLarge] for an
-//     oversized body.
+//   - error: [ErrSendFailed] for an error status, or for a nonzero or missing
+//     code. Otherwise the error from decoding the body, which wraps
+//     [httpbody.ErrTooLarge] for an oversized body.
 func (s *Service) handleResponse(req *http.Request, resp *http.Response, token string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, redact.Status(resp.StatusCode))
@@ -305,12 +305,23 @@ func (s *Service) handleResponse(req *http.Request, resp *http.Response, token s
 		return fmt.Errorf("decoding response: %w", err)
 	}
 
-	if response.Code != 0 {
+	code, msg := response.Code, response.Msg
+	if code == nil {
+		code, msg = response.StatusCode, response.StatusMessage
+	}
+
+	// Lark refuses a message with a success status too, so only the code tells
+	// an accepted message from a refused one.
+	if code == nil {
+		return fmt.Errorf("%w: no code in the reply", ErrSendFailed)
+	}
+
+	if *code != 0 {
 		return fmt.Errorf(
 			"%w: server returned code %d: %s",
 			ErrSendFailed,
-			response.Code,
-			redact.ServerText(response.Msg, req, token),
+			*code,
+			redact.ServerText(msg, req, token),
 		)
 	}
 
