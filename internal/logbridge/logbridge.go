@@ -203,8 +203,8 @@ func (*textHandler) Enabled(context.Context, slog.Level) bool {
 func (h *textHandler) Handle(ctx context.Context, record slog.Record) error {
 	level, message := record.Level.String(), record.Message
 
-	for _, scope := range slices.Backward(h.scopes) {
-		record = scope.apply(record)
+	if len(h.scopes) > 0 {
+		record = applyScopes(h.scopes, record)
 	}
 
 	var attrs []byte
@@ -265,46 +265,6 @@ func (h *textHandler) withScope(added scope) *textHandler {
 	return &textHandler{logger: h.logger, scopes: append(slices.Clip(h.scopes), added)}
 }
 
-// apply returns a record that carries the addition as well. Attributes go in front of the
-// attributes of record. A group takes them in.
-//
-// Parameters:
-//   - record: the record.
-//
-// Returns:
-//   - slog.Record: the new record, which has only attributes.
-//
-//nolint:gocritic // slog passes a Record by value.
-func (s scope) apply(record slog.Record) slog.Record {
-	scoped := slog.Record{} //nolint:exhaustruct // The handler has already read the other fields.
-
-	if s.group != "" {
-		grouped := make([]slog.Attr, 0, record.NumAttrs())
-
-		record.Attrs(func(attr slog.Attr) bool {
-			grouped = append(grouped, attr)
-
-			return true
-		})
-
-		scoped.AddAttrs(slog.GroupAttrs(s.group, grouped...))
-
-		return scoped
-	}
-
-	for _, attr := range s.attrs {
-		scoped.AddAttrs(pruneGroups(attr))
-	}
-
-	record.Attrs(func(attr slog.Attr) bool {
-		scoped.AddAttrs(attr)
-
-		return true
-	})
-
-	return scoped
-}
-
 // format formats the attributes of a record.
 //
 // Parameters:
@@ -328,6 +288,52 @@ func (f *attrFormatter) format(ctx context.Context, record slog.Record) ([]byte,
 	}
 
 	return bytes.TrimSuffix(bytes.TrimPrefix(f.text.Bytes(), []byte(builtinAttrs)), []byte("\n")), nil
+}
+
+// applyScopes returns a record that carries the additions of a handler as well. Attributes
+// go in front of everything added later. A group takes in everything added later. The
+// values of the added attributes are resolved in the order they were added, because
+// resolving one can run code whose result depends on the calls before it.
+//
+// Parameters:
+//   - scopes: the additions, in order.
+//   - record: the record.
+//
+// Returns:
+//   - slog.Record: the new record, which has only attributes.
+//
+//nolint:gocritic // slog passes a Record by value.
+func applyScopes(scopes []scope, record slog.Record) slog.Record {
+	scoped := slog.Record{} //nolint:exhaustruct // The handler has already read the other fields.
+
+	for i, scope := range scopes {
+		if scope.group != "" {
+			inner := applyScopes(scopes[i+1:], record)
+			grouped := make([]slog.Attr, 0, inner.NumAttrs())
+
+			inner.Attrs(func(attr slog.Attr) bool {
+				grouped = append(grouped, attr)
+
+				return true
+			})
+
+			scoped.AddAttrs(slog.GroupAttrs(scope.group, grouped...))
+
+			return scoped
+		}
+
+		for _, attr := range scope.attrs {
+			scoped.AddAttrs(pruneGroups(attr))
+		}
+	}
+
+	record.Attrs(func(attr slog.Attr) bool {
+		scoped.AddAttrs(attr)
+
+		return true
+	})
+
+	return scoped
 }
 
 // pruneGroups resolves an attribute and leaves out the empty attributes of its groups.

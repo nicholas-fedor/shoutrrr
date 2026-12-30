@@ -240,6 +240,31 @@ func TestTextHandlerLoggerValue(t *testing.T) {
 	assert.Equal(t, "INFO first sent=1 tls.verify=true\nINFO second sent=2\n", out.String())
 }
 
+// TestTextHandlerLoggerValueOrder verifies that the values of the logger's attributes are
+// resolved in the order they were added, before the values of the record.
+func TestTextHandlerLoggerValueOrder(t *testing.T) {
+	t.Parallel()
+
+	var (
+		out   bytes.Buffer
+		count int
+	)
+
+	value := countingValue{count: &count}
+	logger := New(log.New(&out, "", 0)).
+		With("a", value).
+		With("b", value, slog.Group("c", "d", value)).
+		WithGroup("tls").
+		With("e", value)
+
+	logger.Info("first", "f", value)
+	logger.Info("second", "f", value)
+
+	assert.Equal(t,
+		"INFO first a=1 b=2 c.d=3 tls.e=4 tls.f=5\nINFO second a=6 b=7 c.d=8 tls.e=9 tls.f=10\n",
+		out.String())
+}
+
 // TestLog verifies that Log gives the record the caller's location as its
 // source, passes the caller's context, and replaces a nil context with the
 // background context. A disabled level logs nothing.
