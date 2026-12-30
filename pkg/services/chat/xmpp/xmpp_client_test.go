@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -65,6 +66,8 @@ type fakeServer struct {
 	refuseText atomic.Pointer[string]
 	// silentJoin makes the server record a join without answering it.
 	silentJoin atomic.Bool
+	// floodJoin makes the server answer a join with a presence that has no end.
+	floodJoin atomic.Bool
 	// bareRefusal makes the server refuse a join with an error presence that
 	// has no child elements.
 	bareRefusal atomic.Bool
@@ -86,6 +89,9 @@ const (
 	// waits for and never gets fails the test instead of hanging it.
 	testTimeout = 5 * time.Second
 )
+
+// endlessText is one token of a text that has no end.
+var endlessText = xml.CharData(strings.Repeat("x", 4096))
 
 // errHelloRecorded ends a TLS handshake once the test server has recorded
 // the client hello.
@@ -192,6 +198,12 @@ func startFakeServer(t *testing.T, cfg *Config) (*fakeServer, Session) {
 //   - error: an encoding error.
 func (s *fakeServer) answerJoin(t xmlstream.TokenReadEncoder, presence *stanza.Presence) error {
 	switch {
+	case s.floodJoin.Load():
+		_, err := xmlstream.Copy(t, presence.Wrap(xmlstream.ReaderFunc(func() (xml.Token, error) {
+			return endlessText, nil
+		})))
+
+		return err
 	case s.bareRefusal.Load():
 		presence.Type = stanza.ErrorPresence
 		_, err := xmlstream.Copy(t, presence.Wrap(nil))
@@ -590,9 +602,14 @@ func TestMelliumSessionSendToRoomJoinErrors(t *testing.T) {
 		srv, session := startFakeServer(t, newPlaintextConfig())
 		require.NoError(t, session.Close())
 
+		client, ok := session.(*melliumSession)
+		require.True(t, ok, "the session must be a *melliumSession")
+
+		// The session notices the closed connection in another goroutine.
+		require.Eventually(t, func() bool { return client.ended.Load() != nil }, testTimeout, 5*time.Millisecond)
+
 		err := session.SendToRoom(testContext(t), testRoom, "bot", "", "Deploy finished")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "sending join presence")
+		require.ErrorIs(t, err, errStreamEnded)
 
 		messages, _ := srv.received()
 		assert.Empty(t, messages)
@@ -643,15 +660,9 @@ func TestRoomJoinsAnswer(t *testing.T) {
 
 		defer done()
 
-		tokens := struct {
-			xml.TokenReader
-			xmlstream.Encoder
-		}{
-			TokenReader: xml.NewDecoder(strings.NewReader(`<presence type="error"/>`)),
-			Encoder:     nil,
-		}
+		tokens := xml.NewDecoder(strings.NewReader(`<presence type="error"/>`))
 		presence := stanza.Presence{From: occupancy, Type: stanza.ErrorPresence}
-		require.NoError(t, joins.handleErrorPresence(presence, tokens))
+		joins.handleErrorPresence(&presence, tokens)
 
 		result := <-answer
 		require.Error(t, result.err)
@@ -726,6 +737,79 @@ func TestMelliumSessionClose(t *testing.T) {
 
 		require.NoError(t, (&melliumSession{}).Close())
 	})
+}
+
+// TestMelliumSessionPresenceWithManyChildren verifies that a presence with many elements
+// takes time in proportion to its size, so the join still gets the room's answer.
+func TestMelliumSessionPresenceWithManyChildren(t *testing.T) {
+	t.Parallel()
+
+	clientConn, serverConn := net.Pipe()
+	srv := newFakeServer(t, serverConn)
+	srv.silentJoin.Store(true)
+
+	cfg := newPlaintextConfig()
+	cfg.Rooms = []string{testRoom}
+
+	session, err := newMelliumSession(t.Context(), cfg, clientConn)
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		_ = session.Close()
+
+		<-srv.done
+	})
+
+	sent := make(chan error, 1)
+
+	go func() { sent <- session.SendToRoom(testContext(t), testRoom, "nick", "", "hello") }()
+
+	srv.waitForPresences(t, 1)
+
+	start := "<presence from='" + testRoom + "/%s' xmlns:m='" + muc.NSUser + "'>"
+	_, err = fmt.Fprintf(serverConn, start+"%s</presence>"+start+"<m:x><m:status code='110'/></m:x></presence>",
+		"other", strings.Repeat("<m:x/>", 50000), "nick")
+	require.NoError(t, err)
+
+	require.NoError(t, <-sent)
+	srv.waitForMessages(t, 1)
+}
+
+// TestMelliumSessionStreamEnded verifies that a message or a join fails once the server has
+// closed the stream, even when the connection stays open.
+func TestMelliumSessionStreamEnded(t *testing.T) {
+	t.Parallel()
+
+	clientConn, serverConn := net.Pipe()
+	srv := newFakeServer(t, serverConn)
+	srv.silentJoin.Store(true)
+
+	session, err := newMelliumSession(t.Context(), newPlaintextConfig(), clientConn)
+	require.NoError(t, err)
+
+	joined := make(chan error, 1)
+
+	go func() { joined <- session.SendToRoom(testContext(t), testRoom, "nick", "", "hello") }()
+
+	srv.waitForPresences(t, 1)
+
+	_, err = serverConn.Write([]byte("</stream:stream>"))
+	require.NoError(t, err)
+
+	require.ErrorIs(t, <-joined, errStreamEnded)
+	require.ErrorIs(t, session.SendToRoom(testContext(t), testRoom, "nick", "", "hello"), errStreamEnded)
+	require.ErrorIs(t, session.SendChat(testContext(t), "bob@localhost", "hello"), errStreamEnded)
+
+	// The server can end the stream because of the message, which only the leave notices.
+	require.ErrorIs(t, session.(*melliumSession).leaveRoom(testContext(t), jid.MustParse(testRoom+"/nick")), errStreamEnded)
+
+	messages, presences := srv.received()
+	assert.Empty(t, messages)
+	assert.Len(t, presences, 1)
+
+	_ = session.Close()
+
+	<-srv.done
 }
 
 // TestMelliumSessionInvalidJIDs verifies that an invalid recipient or room JID

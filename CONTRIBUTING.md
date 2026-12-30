@@ -275,6 +275,10 @@ Every service follows the same rules, so services behave alike for users and for
 - Keep credentials out of errors and log records when the server is not asked over HTTP, such as a mail server.
   Pass the server's text through `redact.ServerText` with a nil request and every credential, in each form the service sent it.
 - Remove shortened copies too when servers of the protocol shorten what they repeat, as some SMTP servers do.
+- Limit what the server can send with `transport.LimitConn` from `internal/transport` when the service opens a connection for one send.
+  Wrap the connection before its TLS handshake, and raise the limit with the number of targets.
+- Stop such a connection when the context of the send ends, because a library can miss that while the server keeps sending.
+  Pass the error through `transport.WithContextErr`, so a caller can tell that the context ended.
 
 ### TLS
 

@@ -43,4 +43,8 @@ var (
 	// ErrJoinInProgress is returned when a session already waits for a join to
 	// the same room.
 	ErrJoinInProgress = errors.New("a join to this room is already in progress")
+
+	// errStreamEnded is returned for a message or a join once the server has ended the
+	// stream or the connection has failed.
+	errStreamEnded = errors.New("the XMPP stream ended")
 )

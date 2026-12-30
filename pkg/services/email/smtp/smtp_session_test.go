@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/failures"
+	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -558,14 +559,14 @@ func TestSessionRunErrors(t *testing.T) {
 			},
 			rawURL:    testServiceURL,
 			wantFail:  failureIDs{FailGetSMTPClient, FailCreateSMTPClient},
-			wantCause: errTooMuchData,
+			wantCause: transport.ErrTooMuchData,
 		},
 		{
 			name:      "endless EHLO reply",
 			server:    withReplies(map[string][]string{"EHLO": {"flood"}}),
 			rawURL:    testServiceURL,
 			wantFail:  failureIDs{FailHandshake},
-			wantCause: errTooMuchData,
+			wantCause: transport.ErrTooMuchData,
 			want:      []string{"EHLO localhost"},
 		},
 		{
@@ -579,7 +580,7 @@ func TestSessionRunErrors(t *testing.T) {
 			},
 			rawURL:    "smtp://localhost:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&skiptlsverify=yes",
 			wantFail:  failureIDs{FailEnableStartTLS},
-			wantCause: errTooMuchData,
+			wantCause: transport.ErrTooMuchData,
 			want:      []string{"EHLO localhost", "STARTTLS", "EHLO localhost"},
 		},
 		{
@@ -593,7 +594,7 @@ func TestSessionRunErrors(t *testing.T) {
 			},
 			rawURL:    "smtp://user:pass@localhost:2525/?fromaddress=sender@example.com&toaddresses=rec@example.com&encryption=ImplicitTLS&skiptlsverify=yes",
 			wantFail:  failureIDs{FailAuthenticating},
-			wantCause: errTooMuchData,
+			wantCause: transport.ErrTooMuchData,
 			want:      []string{"EHLO localhost", "AUTH PLAIN " + b64("\x00user\x00pass")},
 		},
 		{
@@ -601,7 +602,7 @@ func TestSessionRunErrors(t *testing.T) {
 			server:    withReplies(map[string][]string{"RCPT": {"flood"}}),
 			rawURL:    testServiceURL,
 			wantFail:  failureIDs{FailSendRecipient, FailSetRecipient},
-			wantCause: errTooMuchData,
+			wantCause: transport.ErrTooMuchData,
 			want:      []string{"EHLO localhost", testMailFrom, testRcptTo},
 		},
 	}

@@ -67,6 +67,61 @@ var (
 	// referencePattern matches a reference that every XML parser replaces. HTML has more,
 	// and some of them need no semicolon.
 	referencePattern = regexp.MustCompile(`&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);`)
+
+	// stanzaConditions lists the conditions of a stanza error that RFC 6120 defines.
+	stanzaConditions = []stanza.Condition{
+		stanza.BadRequest,
+		stanza.Conflict,
+		stanza.FeatureNotImplemented,
+		stanza.Forbidden,
+		stanza.Gone,
+		stanza.InternalServerError,
+		stanza.ItemNotFound,
+		stanza.JIDMalformed,
+		stanza.NotAcceptable,
+		stanza.NotAllowed,
+		stanza.NotAuthorized,
+		stanza.PolicyViolation,
+		stanza.RecipientUnavailable,
+		stanza.Redirect,
+		stanza.RegistrationRequired,
+		stanza.RemoteServerNotFound,
+		stanza.RemoteServerTimeout,
+		stanza.ResourceConstraint,
+		stanza.ServiceUnavailable,
+		stanza.SubscriptionRequired,
+		stanza.UndefinedCondition,
+		stanza.UnexpectedRequest,
+	}
+
+	// streamConditions lists the conditions of a stream error that RFC 6120 defines.
+	streamConditions = []string{
+		stream.BadFormat.Err,
+		stream.BadNamespacePrefix.Err,
+		stream.Conflict.Err,
+		stream.ConnectionTimeout.Err,
+		stream.HostGone.Err,
+		stream.HostUnknown.Err,
+		stream.ImproperAddressing.Err,
+		stream.InternalServerError.Err,
+		stream.InvalidFrom.Err,
+		stream.InvalidNamespace.Err,
+		stream.InvalidXML.Err,
+		stream.NotAuthorized.Err,
+		stream.NotWellFormed.Err,
+		stream.PolicyViolation.Err,
+		stream.RemoteConnectionFailed.Err,
+		stream.Reset.Err,
+		stream.ResourceConstraint.Err,
+		stream.RestrictedXML.Err,
+		stream.SeeOtherHost.Err,
+		stream.SystemShutdown.Err,
+		stream.UndefinedCondition.Err,
+		stream.UnsupportedEncoding.Err,
+		stream.UnsupportedFeature.Err,
+		stream.UnsupportedStanzaType.Err,
+		stream.UnsupportedVersion.Err,
+	}
 )
 
 // loginError prepares the error of a failed login, which includes opening the stream
@@ -184,7 +239,8 @@ func (c *credentials) secrets(passwords ...string) []string {
 // serverError removes credentials from the server's own text in an error.
 //
 // Only that text is searched. A password can be an ordinary word that the library uses
-// too. The text of a stream error is not part of the message.
+// too. The text of a stream error is not part of the message. Its condition is the name of
+// an element, which the server can choose freely.
 //
 // Parameters:
 //   - err: the library's error, which may be nil.
@@ -192,11 +248,17 @@ func (c *credentials) secrets(passwords ...string) []string {
 //
 // Returns:
 //   - error: a [stanza.Error] without the credentials for a stanza error. An error of a
-//     parser leaves out what it quotes from the server. Any other error is returned
-//     as it is.
+//     parser leaves out what it quotes from the server. The message of a stream error is
+//     undefined-condition when RFC 6120 does not define its condition. Any other error
+//     is returned as it is.
 func (c *credentials) serverError(err error, passwords ...string) error {
 	refusal, ok := stanzaError(err)
 	if !ok {
+		ended, sent := errors.AsType[stream.Error](err)
+		if sent && !slices.Contains(streamConditions, ended.Err) {
+			return redact.WithMessage(err, stream.UndefinedCondition.Err)
+		}
+
 		return parserError(err)
 	}
 
@@ -317,7 +379,7 @@ func parseText(text string) string {
 //
 // Returns:
 //   - stanza.Error: a copy of the stanza error, with undefined-condition when the server
-//     gives no condition.
+//     gives no condition or one that RFC 6120 does not define.
 //   - bool: true when err has a stanza error.
 func stanzaError(err error) (stanza.Error, bool) {
 	refusal, refused := errors.AsType[stanza.Error](err)
@@ -329,7 +391,10 @@ func stanzaError(err error) (stanza.Error, bool) {
 		}
 	}
 
-	refusal.Condition = cmp.Or(refusal.Condition, stanza.UndefinedCondition)
+	// The condition is the name of an element, which the server can choose freely.
+	if !slices.Contains(stanzaConditions, refusal.Condition) {
+		refusal.Condition = stanza.UndefinedCondition
+	}
 
 	return refusal, refused
 }

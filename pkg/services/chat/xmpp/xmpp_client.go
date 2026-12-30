@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	"mellium.im/sasl"
 	"mellium.im/xmlstream"
@@ -17,7 +18,6 @@ import (
 	"mellium.im/xmpp/stanza"
 
 	mxmpp "mellium.im/xmpp"
-	xmux "mellium.im/xmpp/mux"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 )
@@ -51,6 +51,8 @@ type messageBody struct {
 type melliumSession struct {
 	// session is the negotiated mellium client session.
 	session *mxmpp.Session
+	// ended is why the session stopped reading the stream. It is nil until then.
+	ended atomic.Pointer[error]
 	// joins hands each room's answer to a join to the call waiting for it.
 	joins roomJoins
 	// login holds the credentials that errors leave out.
@@ -68,7 +70,8 @@ type roomJoins struct {
 
 // joinAnswer is a room's answer to a join.
 type joinAnswer struct {
-	// err is the room's refusal, or nil when the room accepted the join.
+	// err is the room's refusal or the reason that the stream ended. It is nil when the
+	// room accepted the join.
 	err error
 	// occupant is the occupant JID the room assigned, set when it accepted.
 	occupant jid.JID
@@ -95,6 +98,20 @@ const selfPresenceStatus = "110"
 // client-to-server connection.
 const alpnClient = "xmpp-client"
 
+// Limits on what the server can send in a session. TLS records and certificates count too.
+const (
+	// maxSessionRead is the number of bytes for a session without its targets, 1 MiB. A
+	// certificate message of the TLS handshake can hold up to 256 KiB.
+	maxSessionRead = 1 << 20
+	// maxChatRead is the number of bytes added for each chat recipient, 256 KiB. A server
+	// can return a message that it cannot deliver, and ejabberd accepts messages of that
+	// size from a client by default.
+	maxChatRead = 256 << 10
+	// maxRoomRead is the number of bytes added for each room, 8 MiB. A room sends a
+	// presence for each of its occupants, which usually takes less than 1 KiB.
+	maxRoomRead = 8 << 20
+)
+
 var _ io.Closer = (*melliumSession)(nil)
 
 // clientProtocols lists the ALPN protocols an implicit TLS session offers.
@@ -105,7 +122,8 @@ var clientProtocols = []string{alpnClient}
 //
 // Implicit TLS is applied for xmpps://. STARTTLS is negotiated for xmpp://
 // unless disabletls is set. A Serve goroutine is started so MUC join can
-// receive presence.
+// receive presence. The session ends once the server has sent more than 1 MiB
+// plus 256 KiB for each chat recipient and 8 MiB for each room.
 //
 // Parameters:
 //   - ctx: Parent context for handshake and stream negotiation.
@@ -126,6 +144,8 @@ func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session
 	if err != nil {
 		return nil, fmt.Errorf("parsing auth JID: %w", err)
 	}
+
+	conn = transport.LimitConn(conn, maxSessionRead+int64(len(cfg.To))*maxChatRead+int64(len(cfg.Rooms))*maxRoomRead)
 
 	var stream io.ReadWriter = conn
 
@@ -167,28 +187,11 @@ func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session
 	clientSession := &melliumSession{
 		session: session,
 		login:   login,
+		ended:   atomic.Pointer[error]{},
 		joins:   roomJoins{waiting: map[string]chan joinAnswer{}, mu: sync.Mutex{}},
 	}
-	handler := xmux.New(stanza.NSClient,
-		xmux.PresenceFunc(
-			stanza.AvailablePresence,
-			xml.Name{Space: muc.NSUser, Local: "x"},
-			clientSession.joins.handleSelfPresence,
-		),
-		// An empty payload name also matches an error presence without child
-		// elements, so a malformed refusal still ends the join.
-		xmux.PresenceFunc(
-			stanza.ErrorPresence,
-			xml.Name{Space: "", Local: ""},
-			clientSession.joins.handleErrorPresence,
-		),
-	)
 
-	go func() {
-		if serveErr := session.Serve(handler); serveErr != nil {
-			return
-		}
-	}()
+	go func() { clientSession.end(session.Serve(mxmpp.HandlerFunc(clientSession.joins.handleStanza))) }()
 
 	return clientSession, nil
 }
@@ -265,7 +268,7 @@ func (s *melliumSession) SendChat(ctx context.Context, to, body string) error {
 		Type:    string(stanza.ChatMessage),
 		Body:    body,
 	}
-	if err := s.session.Encode(ctx, msg); err != nil {
+	if err := s.sendMessage(ctx, &msg); err != nil {
 		return fmt.Errorf("sending chat message: %w", err)
 	}
 
@@ -312,7 +315,11 @@ func (s *melliumSession) SendToRoom(ctx context.Context, room, nick, password, b
 		Type:    string(stanza.GroupChatMessage),
 		Body:    body,
 	}
-	if err := s.session.Encode(ctx, msg); err != nil {
+	if err := s.sendMessage(ctx, &msg); err != nil {
+		if errors.Is(err, errStreamEnded) {
+			return fmt.Errorf("sending groupchat message: %w", err)
+		}
+
 		leaveErr := s.leaveRoom(ctx, occupant)
 
 		return errors.Join(fmt.Errorf("sending groupchat message: %w", err), leaveErr)
@@ -323,6 +330,21 @@ func (s *melliumSession) SendToRoom(ctx context.Context, room, nick, password, b
 	}
 
 	return nil
+}
+
+// end records why the session stopped reading the stream, and fails the joins that wait
+// for a room.
+//
+// Parameters:
+//   - err: the error that ended the stream, or nil when the server closed it.
+func (s *melliumSession) end(err error) {
+	ended := errStreamEnded
+	if err != nil {
+		ended = fmt.Errorf("%w: %w", errStreamEnded, s.login.serverError(err))
+	}
+
+	s.ended.Store(&ended)
+	s.joins.fail(ended)
 }
 
 // joinRoom joins a room as occupancy and waits for the room's self-presence.
@@ -338,13 +360,18 @@ func (s *melliumSession) SendToRoom(ctx context.Context, room, nick, password, b
 //     nickname.
 //   - error: [ErrJoinInProgress], the error from writing the join, the
 //     [stanza.Error] of a room that refuses it without the passwords in its
-//     text, or ctx's error.
+//     text, the reason that the stream ended, or ctx's error.
 func (s *melliumSession) joinRoom(ctx context.Context, occupancy jid.JID, password string) (jid.JID, error) {
 	answer, done, err := s.joins.register(occupancy)
 	if err != nil {
 		return jid.JID{}, err
 	}
 	defer done()
+
+	// A stream that ends from here on fails the registered join.
+	if ended := s.ended.Load(); ended != nil {
+		return jid.JID{}, *ended
+	}
 
 	// The muc package's Join writes through a context it cancels as soon as the
 	// join completes, and the write deadline that cancellation can leave on the
@@ -371,8 +398,13 @@ func (s *melliumSession) joinRoom(ctx context.Context, occupancy jid.JID, passwo
 //   - occupancy: the occupant JID, the room with the nickname as its resource.
 //
 // Returns:
-//   - error: the error from writing the presence.
+//   - error: the reason that the stream ended, after which the server may have
+//     refused the message too, or the error from writing the presence.
 func (s *melliumSession) leaveRoom(ctx context.Context, occupancy jid.JID) error {
+	if ended := s.ended.Load(); ended != nil {
+		return *ended
+	}
+
 	// The muc package's Channel.Leave waits for the room's confirmation, but it
 	// misses one that arrives before it starts waiting and then blocks until
 	// ctx ends, so the presence is sent directly.
@@ -384,6 +416,23 @@ func (s *melliumSession) leaveRoom(ctx context.Context, occupancy jid.JID) error
 	}
 
 	return nil
+}
+
+// sendMessage sends a message, unless the stream has ended. The library would still write
+// the message to the connection, where the server no longer reads it.
+//
+// Parameters:
+//   - ctx: cancellation for writing the message.
+//   - msg: the message.
+//
+// Returns:
+//   - error: the reason that the stream ended, or the error from writing the message.
+func (s *melliumSession) sendMessage(ctx context.Context, msg *messageBody) error {
+	if ended := s.ended.Load(); ended != nil {
+		return *ended
+	}
+
+	return s.session.Encode(ctx, msg) //nolint:wrapcheck // The callers name the kind of message.
 }
 
 // answer passes result to the join waiting for the room from belongs to,
@@ -407,30 +456,40 @@ func (j *roomJoins) answer(from jid.JID, result joinAnswer) {
 	}
 }
 
+// fail passes err to every join that waits for its room and has no answer yet.
+//
+// Parameters:
+//   - err: the error.
+func (j *roomJoins) fail(err error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+
+	for _, answer := range j.waiting {
+		select {
+		//nolint:exhaustruct_v5 // A failed join has no occupant JID.
+		case answer <- joinAnswer{err: err}:
+		default:
+		}
+	}
+}
+
 // handleErrorPresence hands the stanza error of an error presence to the join
 // waiting for the presence's room. Presences no join waits for are ignored.
 //
 // Parameters:
 //   - presence: the presence.
-//   - tokens: the presence's tokens.
-//
-// Returns:
-//   - error: always nil, so the session keeps serving.
-//
-//nolint:gocritic // hugeParam: the mux handler signature passes the presence by value.
-func (j *roomJoins) handleErrorPresence(presence stanza.Presence, tokens xmlstream.TokenReadEncoder) error {
+//   - tokens: the presence's tokens, starting with the presence element.
+func (j *roomJoins) handleErrorPresence(presence *stanza.Presence, tokens xml.TokenReader) {
 	stanzaErr, err := readPresenceError(tokens)
 	if err != nil {
 		//nolint:exhaustruct_v5 // A refusal assigns no occupant JID.
 		j.answer(presence.From, joinAnswer{err: fmt.Errorf("reading the room's error: %w", err)})
 
-		return nil
+		return
 	}
 
 	//nolint:exhaustruct_v5 // A refusal assigns no occupant JID.
 	j.answer(presence.From, joinAnswer{err: stanzaErr})
-
-	return nil
 }
 
 // handleSelfPresence completes the join waiting for the presence's room when
@@ -440,24 +499,52 @@ func (j *roomJoins) handleErrorPresence(presence stanza.Presence, tokens xmlstre
 //
 // Parameters:
 //   - presence: the presence.
-//   - tokens: the presence's tokens.
-//
-// Returns:
-//   - error: always nil, so the session keeps serving.
-//
-//nolint:gocritic // hugeParam: the mux handler signature passes the presence by value.
-func (j *roomJoins) handleSelfPresence(presence stanza.Presence, tokens xmlstream.TokenReadEncoder) error {
+//   - tokens: the presence's tokens, starting with the presence element.
+func (j *roomJoins) handleSelfPresence(presence *stanza.Presence, tokens xml.TokenReader) {
 	var user mucUserPresence
 	if err := xml.NewTokenDecoder(tokens).Decode(&user); err != nil {
-		return nil //nolint:nilerr // A presence that does not decode is not a self-presence.
+		return // A presence that does not decode is not a self-presence.
 	}
 
 	for _, status := range user.X.Statuses {
 		if status.Code == selfPresenceStatus {
 			j.answer(presence.From, joinAnswer{err: nil, occupant: presence.From})
 
-			return nil
+			return
 		}
+	}
+}
+
+// handleStanza reads a presence that can answer a join. Any other stanza is ignored.
+//
+// Each presence is read once and is not kept. The library's mux keeps all of its tokens and
+// lets each matching child read it again, so one with many children would take minutes.
+//
+// Parameters:
+//   - tokens: the stanza's tokens after its start.
+//   - start: the start of the stanza.
+//
+// Returns:
+//   - error: an error for an invalid address in a presence, which ends the session.
+func (j *roomJoins) handleStanza(tokens xmlstream.TokenReadEncoder, start *xml.StartElement) error {
+	if start.Name != (xml.Name{Space: stanza.NSClient, Local: "presence"}) {
+		return nil
+	}
+
+	presence, err := stanza.NewPresence(*start)
+	if err != nil {
+		return fmt.Errorf("reading a presence: %w", err)
+	}
+
+	whole := xmlstream.MultiReader(xmlstream.Token(*start), tokens)
+
+	//nolint:exhaustive // No other type of presence answers a join.
+	switch presence.Type {
+	case stanza.AvailablePresence:
+		j.handleSelfPresence(&presence, whole)
+	case stanza.ErrorPresence:
+		j.handleErrorPresence(&presence, whole)
+	default:
 	}
 
 	return nil
