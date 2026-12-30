@@ -20,7 +20,7 @@ require (
 	golang.org/x/term v0.49.0
 	mellium.im/sasl v0.3.2
 	mellium.im/xmlstream v0.15.4
-	mellium.im/xmpp v0.23.0
+	mellium.im/xmpp v0.24.0
 )
 
 require (
