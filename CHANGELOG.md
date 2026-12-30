@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1230.214613 by @renovate[bot] in [#2699](https://github.com/nicholas-fedor/shoutrrr/pull/2699)
+- Update module mellium.im/xmpp to v0.24.0 by @renovate[bot] in [#2698](https://github.com/nicholas-fedor/shoutrrr/pull/2698)
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1230.200029 by @renovate[bot] in [#2697](https://github.com/nicholas-fedor/shoutrrr/pull/2697)
 - Update binwiederhier/ntfy:latest docker digest to 08ef0c0 by @renovate[bot] in [#2690](https://github.com/nicholas-fedor/shoutrrr/pull/2690)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1229.162338 by @renovate[bot] in [#2668](https://github.com/nicholas-fedor/shoutrrr/pull/2668)
 - Update peter-evans/create-pull-request action to v8.1.5 by @renovate[bot] in [#2669](https://github.com/nicholas-fedor/shoutrrr/pull/2669)
