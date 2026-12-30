@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -485,18 +486,10 @@ func TestIntegrationLostMessageError(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		broker := mqtttest.NewBroker(t)
-		broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
-			switch received.(type) {
-			case *packet.Connect:
-				conn.Send(&packet.ConnAck{SessionPresent: broker.Conns()[0] != conn})
-			case *packet.Publish:
-				conn.Send(&packet.Disconnect{
-					ReasonCode: packet.QuotaExceeded, Properties: &packet.Properties{ReasonString: "hunter2 sends too much"},
-				})
-			default:
-				conn.Accept(received)
-			}
-		}
+		broker.Answer = answerMessages(&packet.Disconnect{
+			ReasonCode: packet.QuotaExceeded, Properties: &packet.Properties{ReasonString: "hunter2 sends too much"},
+		})
+
 		service := newService(t, "mqtt://user:hunter2@broker.example.invalid/t?qos=1", broker.Dial, t.Output())
 
 		err := service.Send("message", nil)
@@ -661,6 +654,104 @@ func TestIntegrationPacketSizeLimit(t *testing.T) {
 				conns := broker.Conns()
 				require.Len(t, conns, 1)
 				assert.Equal(t, want, payloads(conns[0]))
+			})
+		})
+	}
+}
+
+// TestIntegrationBrokerPacketLimit verifies that the client accepts packets of up to 1 MiB
+// and ends the connection for a larger one. The error of the send then tells why, and does
+// not say that the message is too large.
+func TestIntegrationBrokerPacketLimit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		limit = 1 << 20
+		// largest is the payload of a PUBLISH packet of 1 MiB with a topic of one letter.
+		// On 3.1.1 it can have one more byte, because the packet has no properties.
+		largest = limit - 8
+	)
+
+	largeLogin := &packet.ConnAck{SessionPresent: true, Properties: &packet.Properties{
+		UserProperties: slices.Repeat([]packet.UserProperty{{Value: strings.Repeat("a", 65535)}}, 16),
+	}}
+
+	// tests lists what the broker does, with the start of the error and its reason for each.
+	tests := []struct {
+		answer     func(conn *mqtttest.Conn, received packet.Packet)
+		name       string
+		wantPrefix string
+		wantReason string
+		version    packet.Version
+	}{
+		{
+			name: "at the limit", version: packet.V5,
+			answer: answerMessages(&packet.Publish{Topic: "t", Payload: make([]byte, largest)}, &packet.PubAck{PacketID: 1}),
+		},
+		{
+			name: "above the limit", version: packet.V5,
+			answer:     answerMessages(&packet.Publish{Topic: "t", Payload: make([]byte, largest+1)}),
+			wantPrefix: `publishing to MQTT topic "test/topic": `,
+			wantReason: "reading PUBLISH: packet too large: 1048577 bytes with a limit of 1048576",
+		},
+		{
+			// The message fails with the connection, before the context of the send ends.
+			name: "above the limit without a session", version: packet.V5,
+			answer: func(conn *mqtttest.Conn, received packet.Packet) {
+				if received.Type() == packet.TypePublish {
+					conn.Send(&packet.Publish{Topic: "t", Payload: make([]byte, largest+1)})
+
+					return
+				}
+
+				answerLogin(&packet.ConnAck{Properties: &packet.Properties{SessionExpiryInterval: new(uint32)}})(conn, received)
+			},
+			wantPrefix: `publishing to MQTT topic "test/topic": `,
+			wantReason: "reading PUBLISH: packet too large: 1048577 bytes with a limit of 1048576",
+		},
+		{
+			name: "at the limit on 3.1.1", version: packet.V311,
+			answer: answerMessages(&packet.Publish{Topic: "t", Payload: make([]byte, largest+1)}, &packet.PubAck{PacketID: 1}),
+		},
+		{
+			name: "above the limit on 3.1.1", version: packet.V311,
+			answer:     answerMessages(&packet.Publish{Topic: "t", Payload: make([]byte, largest+2)}),
+			wantPrefix: `publishing to MQTT topic "test/topic": `,
+			wantReason: "reading PUBLISH: packet too large: 1048577 bytes with a limit of 1048576",
+		},
+		{
+			name: "answer to the first login", version: packet.V5, answer: answerLogin(largeLogin),
+			wantPrefix: "connecting to MQTT broker: ",
+			wantReason: "reading CONNACK: packet too large: 1048649 bytes with a limit of 1048576",
+		},
+		{
+			name: "answer to a later login", version: packet.V5, answer: dropFirst(*largeLogin),
+			wantPrefix: `publishing to MQTT topic "test/topic": `,
+			wantReason: "reading CONNACK: packet too large: 1048649 bytes with a limit of 1048576",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				broker.Version = tt.version
+				broker.Answer = tt.answer
+				service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
+
+				err := service.Send("message", nil)
+				if tt.wantReason == "" {
+					require.NoError(t, err)
+					assert.Len(t, broker.Conns(), 1)
+
+					return
+				}
+
+				require.ErrorContains(t, err, tt.wantReason)
+				require.NotErrorIs(t, err, mqtt.ErrMessageTooLarge)
+				assert.True(t, strings.HasPrefix(err.Error(), tt.wantPrefix), "error %q does not start with %q", err, tt.wantPrefix)
 			})
 		})
 	}
@@ -981,6 +1072,30 @@ func answerMessage(answer packet.Packet) func(conn *mqtttest.Conn, received pack
 		}
 
 		conn.Accept(received)
+	}
+}
+
+// answerMessages returns an Answer function with its own answers to each message. The
+// broker keeps the session, so the client sends the message again after it has lost the
+// connection.
+//
+// Parameters:
+//   - answers: the answers.
+//
+// Returns:
+//   - func(conn *mqtttest.Conn, received packet.Packet): the function.
+func answerMessages(answers ...packet.Packet) func(conn *mqtttest.Conn, received packet.Packet) {
+	var logins atomic.Int32
+
+	return func(conn *mqtttest.Conn, received packet.Packet) {
+		switch received.(type) {
+		case *packet.Connect:
+			conn.Send(&packet.ConnAck{SessionPresent: logins.Add(1) > 1})
+		case *packet.Publish:
+			conn.Send(answers...)
+		default:
+			conn.Accept(received)
+		}
 	}
 }
 
