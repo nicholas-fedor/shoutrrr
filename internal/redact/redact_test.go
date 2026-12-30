@@ -545,6 +545,44 @@ func TestURLErrorGoogleReply(t *testing.T) {
 		"oauth2/google: unable to parse response: invalid escape sequence `"+Placeholder+"` in string")
 }
 
+// TestURLErrorNestedTokenReply verifies that nothing of a reply is shown when it repeats
+// the text of another token error. The error that starts first decides what is shown.
+func TestURLErrorNestedTokenReply(t *testing.T) {
+	t.Parallel()
+
+	const (
+		refusal = "oauth2: cannot fetch token: 400 Bad Request"
+		google  = "oauth2/google: status code 403"
+	)
+
+	// tests lists each message with what is shown of it.
+	tests := map[string]struct {
+		message string
+		want    string
+	}{
+		"Google error in a refusal": {
+			message: refusal + "\nResponse: " + testSecret + " " + google + ": " + testSecret,
+			want:    refusal,
+		},
+		"refusal in a Google error": {
+			message: google + ": " + testSecret + " " + refusal + "\nResponse: " + testSecret,
+			want:    google,
+		},
+		"Google error after a refusal without a reply": {
+			message: refusal + ": " + google + ": " + testSecret,
+			want:    refusal + ": " + google,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.EqualError(t, URLError(errors.New(tt.message)), tt.want)
+		})
+	}
+}
+
 // TestURLErrorTokenRefusalWithoutStatus verifies that the reply is cut from the error
 // of a refused token request whose status text holds no code. Only a custom transport
 // gives such a reply.

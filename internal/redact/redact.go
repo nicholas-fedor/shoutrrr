@@ -625,28 +625,27 @@ func redactTokenRefusal(text string) string {
 
 	// The texts are matched, because a check of the error's type would make every HTTP
 	// service depend on golang.org/x/oauth2.
+	before, reply, _ := strings.Cut(text, refusal+": ")
+
+	if status, _, found := strings.Cut(reply, "\nResponse: "); found {
+		text = before + refusal
+
+		// A custom transport can give a reply whose status text has no code.
+		digits, _, _ := strings.Cut(status, " ")
+		if code, err := strconv.Atoi(digits); err == nil && len(digits) == len("200") {
+			text += ": " + Status(code)
+		}
+	}
+
+	// A reply can repeat the text of either kind of error. The reply to a refused request
+	// is already cut here, so a Google error is found only when it starts before that reply.
 	if strings.Contains(text, "oauth2/google") || strings.Contains(text, "downscope: ") {
 		if match := googlePattern.FindStringSubmatchIndex(text); match != nil {
 			return text[:match[3]]
 		}
 	}
 
-	before, reply, _ := strings.Cut(text, refusal+": ")
-
-	status, _, found := strings.Cut(reply, "\nResponse: ")
-	if !found {
-		return text
-	}
-
-	// A custom transport can give a reply whose status text has no code.
-	digits, _, _ := strings.Cut(status, " ")
-
-	code, err := strconv.Atoi(digits)
-	if err != nil || len(digits) != len("200") {
-		return before + refusal
-	}
-
-	return before + refusal + ": " + Status(code)
+	return text
 }
 
 // redactQuoted replaces everything between the first quote in text and the last.
