@@ -67,8 +67,8 @@ func FuzzRequestURL(f *testing.F) {
 // The URL's password is a fixed secret, and the fuzzer varies the operation, the
 // host, the path and query after it, and the text around the URL, skipping
 // inputs that repeat the secret anywhere else. The seed corpus covers request
-// and parse operations, quoted and unquoted URLs, and the Location header and
-// parse messages that net/http and net/url quote.
+// and parse operations, quoted and unquoted URLs, the Location header and parse
+// messages that net/http and net/url quote, and a refused OAuth2 token request.
 func FuzzURLError(f *testing.F) {
 	for _, seed := range []struct {
 		op, host, rest, prefix, suffix string
@@ -79,6 +79,7 @@ func FuzzURLError(f *testing.F) {
 		{"Get", "example.com:8080", "/a b", `Location header "`, `"`},
 		{"Get", "[::1]", "", "invalid port ", ""},
 		{"Put", "", "/path", "'", "'"},
+		{"Post", "example.com", "/token", "oauth2: cannot fetch token: 502 Bad Gateway\nResponse: ", ""},
 	} {
 		f.Add(seed.op, seed.host, seed.rest, seed.prefix, seed.suffix)
 	}

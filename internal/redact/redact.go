@@ -52,6 +52,10 @@ type replacement struct {
 // Placeholder replaces a URL that cannot be reduced to its scheme and host.
 const Placeholder = "[redacted]"
 
+// quotes holds the characters that error messages put around the text of a server. The
+// JSON decoder puts some text in backticks.
+const quotes = "\"`"
+
 // Limits on the text of a server.
 const (
 	// minQuerySecret is the length from which a part of a request's query is taken
@@ -75,8 +79,18 @@ var (
 	// tokenPattern matches the number in the error of converting a JSON token, such
 	// as "jsontext.Token(1e999).Float error". The number has no quotes around it.
 	tokenPattern = regexp.MustCompile(`jsontext\.Token\([^)]*\)`)
-	// unsafeQuotes lists texts after which net/http and net/url quote a URL or
-	// the text of a server.
+	// numberPattern matches the number that encoding/json shows without quotes when it
+	// does not fit a Go type, such as "json: cannot unmarshal number 1e999 into".
+	numberPattern = regexp.MustCompile(`(json: cannot unmarshal number )\S+( into )`)
+	// googlePattern matches the text before a reply that the Google packages of
+	// golang.org/x/oauth2 put at the end of an error. The group is what can be shown. It
+	// also matches the text before the output of a credential program that they could
+	// not read, which can hold a token.
+	googlePattern = regexp.MustCompile(
+		`(oauth2/google(?:/externalaccount)?: status code \d+|oauth2/google/externalaccount: unable to (?:retrieve AWS|parse) [A-Za-z ]+|downscope: unable to exchange token; \d+)(?:: | - |\. |\nResponse: )`,
+	)
+	// unsafeQuotes lists texts after which net/http, net/url and golang.org/x/oauth2
+	// quote a URL or the text of a server.
 	unsafeQuotes = [...]string{
 		// A URL that could not be parsed, or a part of it.
 		`Location header "`,
@@ -95,6 +109,18 @@ var (
 		"multiple Content-Length headers",
 		"unsupported transfer encoding",
 		"too many transfer encodings",
+		// A reply to a token request that could not be decoded.
+		"oauth2: cannot parse json: ",
+		"oauth2: cannot parse response: ",
+		"oauth2: error decoding JWT token: ",
+		"oauth2: cannot fetch token: invalid ",
+		"oauth2: cannot fetch token: json: ",
+		`oauth2: cannot fetch token: parsing time "`,
+		"oauth2/google: failed to unmarshal ",
+		"oauth2/google: invalid token JSON ",
+		"oauth2/google: unable to parse ",
+		"oauth2/google/externalaccount: failed to unmarshal ",
+		"downscope: unable to unmarshal ",
 	}
 )
 
@@ -132,6 +158,10 @@ func RequestURL(rawURL string) string {
 // from the first quote of such a report to the last quote of the message is
 // replaced with [Placeholder]. Other quoted text is kept, such as an invalid
 // request method.
+//
+// A client that gets its own OAuth2 token can fail with the provider's whole reply to
+// the token request, which can repeat the client's credentials. The error then shows
+// only the HTTP status of that reply. An OAuth2 error code and its description are kept.
 //
 // Parameters:
 //   - err: the error to redact, which may be nil.
@@ -531,7 +561,9 @@ func oneLine(text string) string {
 
 // redactCause redacts the URLs quoted in an error message, such as both copies of
 // the Location header that net/http quotes for a malformed redirect. It also
-// redacts the text that net/http quotes from a reply it cannot parse.
+// redacts the text that net/http quotes from a reply it cannot parse, and the reply
+// that golang.org/x/oauth2 adds to the error of a token request. A number that
+// encoding/json could not convert is redacted too.
 //
 // Parameters:
 //   - cause: the error to redact, which may be nil.
@@ -545,21 +577,25 @@ func redactCause(cause error) error {
 	}
 
 	msg := cause.Error()
-	redacted := msg
+	redacted := redactTokenRefusal(msg)
 
 	// Most causes, such as a timeout or a refused connection, hold neither a
 	// quoted string nor a URL.
-	if strings.Contains(msg, `"`) {
-		// from is where the first of the unsafe quotes can start in msg.
-		from := len(msg)
+	if strings.ContainsAny(redacted, quotes) {
+		// from is where the first of the unsafe quotes can start in the message.
+		from := len(redacted)
 
 		for _, text := range unsafeQuotes {
-			if start := strings.Index(msg, text); start >= 0 {
+			if start := strings.Index(redacted, text); start >= 0 {
 				from = min(from, start)
 			}
 		}
 
-		redacted = msg[:from] + redactQuoted(msg[from:])
+		redacted = redacted[:from] + redactQuoted(redacted[from:])
+	}
+
+	if strings.Contains(redacted, "json: cannot unmarshal number ") {
+		redacted = numberPattern.ReplaceAllString(redacted, "${1}"+Placeholder+"${2}")
 	}
 
 	if strings.Contains(redacted, "://") {
@@ -573,8 +609,47 @@ func redactCause(cause error) error {
 	return &redactedError{err: cause, msg: redacted}
 }
 
+// redactTokenRefusal cuts the reply from the error of a refused OAuth2 token request.
+// Only its status code stays, with Go's own phrase. An error of the library's Google
+// packages keeps all of its text before the reply. That includes the error of a
+// credential program, whose output is cut. Nothing after the reply is kept, because its
+// end cannot be found.
+//
+// Parameters:
+//   - text: the message to redact.
+//
+// Returns:
+//   - string: the message without the reply, or text itself when it holds none.
+func redactTokenRefusal(text string) string {
+	const refusal = "oauth2: cannot fetch token"
+
+	// The texts are matched, because a check of the error's type would make every HTTP
+	// service depend on golang.org/x/oauth2.
+	if strings.Contains(text, "oauth2/google") || strings.Contains(text, "downscope: ") {
+		if match := googlePattern.FindStringSubmatchIndex(text); match != nil {
+			return text[:match[3]]
+		}
+	}
+
+	before, reply, _ := strings.Cut(text, refusal+": ")
+
+	status, _, found := strings.Cut(reply, "\nResponse: ")
+	if !found {
+		return text
+	}
+
+	// A custom transport can give a reply whose status text has no code.
+	digits, _, _ := strings.Cut(status, " ")
+
+	code, err := strconv.Atoi(digits)
+	if err != nil || len(digits) != len("200") {
+		return before + refusal
+	}
+
+	return before + refusal + ": " + Status(code)
+}
+
 // redactQuoted replaces everything between the first quote in text and the last.
-// A backtick counts as a quote, because the JSON decoder puts some text in backticks.
 // The quotes between them are not paired, because a message can nest them or hold
 // one that stands alone. Pairing them could then mistake a quoted credential for
 // the text between two quoted strings and keep it.
@@ -586,8 +661,6 @@ func redactCause(cause error) error {
 //   - string: text with [Placeholder] between those quotes, or text itself when
 //     it holds fewer than two.
 func redactQuoted(text string) string {
-	const quotes = "\"`"
-
 	first, last := strings.IndexAny(text, quotes), strings.LastIndexAny(text, quotes)
 	if first == last {
 		return text

@@ -4,9 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +26,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
+	"golang.org/x/oauth2/google/externalaccount"
+	"golang.org/x/oauth2/jwt"
 )
+
+// subjectToken is a fixed token to exchange for a Google one.
+type subjectToken string
 
 // temporaryError is a cause that classifies itself as temporary.
 type temporaryError struct{}
@@ -372,6 +383,188 @@ func TestURLErrorRedactsAfterQuotedError(t *testing.T) {
 	}
 }
 
+// TestURLErrorOAuth2Client verifies that the error of a client that gets its own
+// OAuth2 token does not repeat the reply to its token request. The client comes from
+// the real library, so a change of the library's texts fails this test.
+func TestURLErrorOAuth2Client(t *testing.T) {
+	t.Parallel()
+
+	const (
+		jsonType = "application/json"
+		formType = "application/x-www-form-urlencoded"
+	)
+
+	// tests lists replies to the token request with the cause that the error must
+	// show. The start of the secret is not hexadecimal, so it makes an escape invalid.
+	tests := []struct {
+		name        string
+		status      string
+		contentType string
+		body        string
+		want        string
+	}{
+		{name: "error page", status: "502 Bad Gateway", contentType: "text/html", body: "<p>\nResponse: " + testSecret + "</p>\n" + testSecret, want: "oauth2: cannot fetch token: 502 Bad Gateway"},
+		{name: "status text", status: "403 " + testSecret, contentType: "text/html", body: "no", want: "oauth2: cannot fetch token: 403 Forbidden"},
+		{name: "JSON without a code", status: "400 Bad Request", contentType: jsonType, body: `{"message":"` + testSecret + `"}`, want: "oauth2: cannot fetch token: 400 Bad Request"},
+		{
+			name:        "JSON with a code",
+			status:      "400 Bad Request",
+			contentType: jsonType,
+			body:        `{"error":"invalid_client","error_description":"unknown client"}`,
+			want:        `oauth2: "invalid_client" "unknown client"`,
+		},
+		{name: "unreadable JSON", status: "200 OK", contentType: jsonType, body: `{"access_token":"a","expires_in":"` + testSecret + `"}`, want: "oauth2: cannot parse json: "},
+		{name: "malformed escape in JSON", status: "200 OK", contentType: jsonType, body: `{"access_token":"\u` + testSecret + `"}`, want: "oauth2: cannot parse json: "},
+		{name: "malformed escape in a form", status: "200 OK", contentType: formType, body: "access_token=%" + testSecret, want: "oauth2: cannot parse response: "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			credentials := clientcredentials.Config{
+				ClientID:       "id",
+				ClientSecret:   testSecret,
+				TokenURL:       tokenServer(t, tt.status, tt.contentType, tt.body),
+				Scopes:         nil,
+				EndpointParams: nil,
+				AuthStyle:      oauth2.AuthStyleInParams,
+			}
+
+			requireTokenError(t, credentials.Client(tokenContext(t)), tt.want)
+		})
+	}
+}
+
+// TestURLErrorJWTClient verifies the same for a client that gets its token with a
+// signed assertion. That package of the library has its own texts for a reply that
+// cannot be decoded.
+func TestURLErrorJWTClient(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Headers: nil, Bytes: x509.MarshalPKCS1PrivateKey(key)})
+
+	// tests lists replies to the token request with the cause that the error must show.
+	tests := []struct {
+		name   string
+		status string
+		body   string
+		want   string
+	}{
+		{name: "error page", status: "502 " + testSecret, body: testSecret, want: "oauth2: cannot fetch token: 502 Bad Gateway"},
+		{name: "malformed escape", status: "200 OK", body: `{"access_token":"\u` + testSecret + `"}`, want: "oauth2: cannot fetch token: invalid escape sequence"},
+		{name: "unreadable time", status: "200 OK", body: `{"expiry":"` + testSecret + `"}`, want: "oauth2: cannot fetch token: parsing time "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := jwt.Config{ //nolint:exhaustruct // The other settings are optional.
+				Email:      "id",
+				PrivateKey: keyPEM,
+				TokenURL:   tokenServer(t, tt.status, "application/json", tt.body),
+			}
+
+			requireTokenError(t, config.Client(tokenContext(t)), tt.want)
+		})
+	}
+}
+
+// TestURLErrorJWTClientNumber verifies that the error does not repeat a number from the
+// reply that does not fit its type. encoding/json shows it without quotes.
+func TestURLErrorJWTClientNumber(t *testing.T) {
+	t.Parallel()
+
+	const number = "98765432109876543210987"
+
+	for _, text := range []string{
+		"oauth2: cannot fetch token: json: cannot unmarshal number %s into Go struct field .expires_in of type int64",
+		"oauth2: error decoding JWT token: json: cannot unmarshal number %s into Go struct field ClaimSet.exp of type int64",
+	} {
+		require.EqualError(t, URLError(fmt.Errorf(text, number)), fmt.Sprintf(text, Placeholder))
+	}
+}
+
+// TestURLErrorGoogleClient verifies that the error of a client that gets its token from
+// Google's token exchange does not repeat the reply to that exchange.
+func TestURLErrorGoogleClient(t *testing.T) {
+	t.Parallel()
+
+	// tests lists replies to the token request with the cause that the error must show.
+	tests := []struct {
+		name   string
+		status string
+		body   string
+		want   string
+	}{
+		{name: "error page", status: "400 Bad Request", body: "<p>\n" + testSecret + "</p>", want: "oauth2/google: status code 400"},
+		{name: "malformed escape", status: "200 OK", body: `{"access_token":"\u` + testSecret + `"}`, want: "oauth2/google: failed to unmarshal response body"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := tokenContext(t)
+
+			source, err := externalaccount.NewTokenSource(ctx, externalaccount.Config{ //nolint:exhaustruct // The other settings are optional.
+				Audience:             "audience",
+				SubjectTokenType:     "urn:ietf:params:oauth:token-type:jwt",
+				SubjectTokenSupplier: subjectToken(testSecret),
+				TokenURL:             tokenServer(t, tt.status, "application/json", tt.body),
+			})
+			require.NoError(t, err)
+
+			requireTokenError(t, oauth2.NewClient(ctx, source), tt.want)
+		})
+	}
+}
+
+// TestURLErrorGoogleReply verifies that the reply is cut from the other errors that the
+// Google packages end with one, and so is the output of a credential program. Most of
+// these servers have fixed addresses, so the test gives the texts of the errors.
+func TestURLErrorGoogleReply(t *testing.T) {
+	t.Parallel()
+
+	for shown, separator := range map[string]string{
+		"oauth2/google/externalaccount: status code 403":                             ": ",
+		"oauth2/google/externalaccount: unable to retrieve AWS session token":        " - ",
+		"oauth2/google/externalaccount: unable to retrieve AWS security credentials": " - ",
+		"oauth2/google/externalaccount: unable to parse response":                    "\nResponse: ",
+		"downscope: unable to exchange token; 403":                                   ". Server responded: ",
+	} {
+		require.EqualError(t, URLError(errors.New(shown+separator+testSecret+"\n"+testSecret)), shown)
+	}
+
+	// A decoding error keeps its reason.
+	require.EqualError(t, URLError(errors.New("oauth2/google: unable to parse response: invalid escape sequence `\\u"+testSecret+"` in string")),
+		"oauth2/google: unable to parse response: invalid escape sequence `"+Placeholder+"` in string")
+}
+
+// TestURLErrorTokenRefusalWithoutStatus verifies that the reply is cut from the error
+// of a refused token request whose status text holds no code. Only a custom transport
+// gives such a reply.
+func TestURLErrorTokenRefusalWithoutStatus(t *testing.T) {
+	t.Parallel()
+
+	refused := &oauth2.RetrieveError{
+		Response:         &http.Response{Status: testSecret}, //nolint:exhaustruct // The error reads only the status.
+		Body:             []byte(testSecret),
+		ErrorCode:        "",
+		ErrorDescription: "",
+		ErrorURI:         "",
+	}
+
+	err := URLError(fmt.Errorf("getting token: %w", refused))
+
+	require.EqualError(t, err, "getting token: oauth2: cannot fetch token")
+	assert.ErrorIs(t, err, refused)
+}
+
 // TestURLErrorMalformedReply verifies that the error net/http gives for a reply
 // it cannot parse does not repeat the server's text. The server is a proxy that
 // answers CONNECT, whose error lacks the prefix net/http puts before the errors
@@ -663,6 +856,84 @@ func TestStatus(t *testing.T) {
 
 	assert.Equal(t, "404 Not Found", Status(http.StatusNotFound))
 	assert.Equal(t, "599", Status(599))
+}
+
+// SubjectToken returns the token.
+//
+// Returns:
+//   - string: the token.
+//   - error: always nil.
+func (s subjectToken) SubjectToken(context.Context, externalaccount.SupplierOptions) (string, error) {
+	return string(s), nil
+}
+
+// tokenServer starts a server that gives every request the same reply.
+//
+// Parameters:
+//   - t: the test, which stops the server at its end.
+//   - status: the status code and the text after it.
+//   - contentType: the type of the body.
+//   - body: the body.
+//
+// Returns:
+//   - string: a URL on the server.
+func tokenServer(t *testing.T, status, contentType, body string) string {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// net/http would write its own text after the status code.
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if !assert.NoError(t, err) {
+			return
+		}
+
+		defer func() { _ = conn.Close() }()
+
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", status, contentType, len(body), body)
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL + "/token"
+}
+
+// tokenContext returns a context that gives an OAuth2 client a transport of its own for
+// its token requests.
+//
+// Parameters:
+//   - t: the test, whose context is the parent.
+//
+// Returns:
+//   - context.Context: the context.
+func tokenContext(t *testing.T) context.Context {
+	t.Helper()
+
+	transport := &http.Transport{} //nolint:exhaustruct // The defaults apply.
+	t.Cleanup(transport.CloseIdleConnections)
+
+	return context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: transport}) //nolint:exhaustruct // The defaults apply.
+}
+
+// requireTokenError sends a request through a client whose token request fails. It
+// requires the redacted error to show the cause and nothing of the reply.
+//
+// Parameters:
+//   - t: the test.
+//   - client: the client.
+//   - want: the start of the cause that the error must show.
+func requireTokenError(t *testing.T, client *http.Client, want string) {
+	t.Helper()
+
+	_, cause := client.Do(newRequest(t, "https://example.com/hook/"+testSecret))
+	require.Error(t, cause)
+
+	err := URLError(cause)
+	require.ErrorContains(t, err, `Post "https://example.com": `+want)
+	assert.NotContains(t, err.Error(), "Response:")
+
+	// An invalid escape holds only the start of the secret.
+	for _, chained := range errorChain(err) {
+		assert.NotContains(t, chained.Error(), testSecret[:2])
+	}
 }
 
 // newRequest returns a request to a URL.
