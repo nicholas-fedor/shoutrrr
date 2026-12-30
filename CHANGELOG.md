@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep text from a server's JSON out of decoding errors by @nicholas-fedor in [#2687](https://github.com/nicholas-fedor/shoutrrr/pull/2687)
 - Fail Lark and WeCom sends whose reply has no result code by @nicholas-fedor in [#2685](https://github.com/nicholas-fedor/shoutrrr/pull/2685)
 - Limit the size of packets from the broker by @nicholas-fedor in [#2683](https://github.com/nicholas-fedor/shoutrrr/pull/2683)
 - Stop a server that never stops sending by @nicholas-fedor in [#2681](https://github.com/nicholas-fedor/shoutrrr/pull/2681)
