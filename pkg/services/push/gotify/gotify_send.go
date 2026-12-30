@@ -45,14 +45,11 @@ func (s *Service) sendRequest(
 		req.Header.Set("X-Gotify-Key", config.Token)
 	}
 
-	// The reply is the created message. It is decoded only to reject a reply
-	// that is not JSON, such as a page from an intermediate server.
-	err = jsonclient.Do(client, req, &struct{}{})
-	if err == nil || errors.Is(err, httpbody.ErrReadFailed) {
-		return nil
+	if err := jsonclient.Do(client, req, &httpbody.UnneededReply{}); err != nil {
+		return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err, req, config.Token))
 	}
 
-	return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err, req, config.Token))
+	return nil
 }
 
 // serverError returns the Gotify error in the body of an error status,

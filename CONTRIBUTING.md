@@ -232,6 +232,7 @@ Every service follows the same rules, so services behave alike for users and for
   This includes a provider whose success replies also carry an outcome, such as Pushover.
   The provider already has the message, so an error would make a caller that retries send it twice.
   `httpbody.DecodeJSON` reports both kinds of body as `httpbody.ErrReadFailed`, also through `jsonclient.Do`.
+  When the service needs nothing from the reply, decode it into an `httpbody.UnneededReply`, which accepts both.
   A service may still fail a success reply that is not JSON.
   An HTML page can come from an intermediate server and does not show that the provider has the message.
 - An outcome that was read before the body broke off or reached the limit may decide the send in either direction.

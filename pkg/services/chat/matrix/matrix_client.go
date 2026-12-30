@@ -198,9 +198,8 @@ func (c *DefaultHTTPClient) Do(req *http.Request) (*http.Response, error) {
 //   - path: the escaped API path, which the request uses as written.
 //   - body: the encoded JSON request body, sent byte for byte, or nil to
 //     send no body.
-//   - response: the value the JSON response is decoded into, or nil when the
-//     caller does not need the reply. The request then succeeds even when a
-//     success reply breaks off or is oversized.
+//   - response: the value the JSON response is decoded into, or an
+//     [httpbody.UnneededReply].
 //   - secrets: the credentials in the body, which are removed from the text of
 //     the homeserver's error.
 //
@@ -452,9 +451,8 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - method: the HTTP method.
 //   - path: the escaped API path, which the request uses as written.
 //   - body: the JSON request body, or nil to send none.
-//   - response: the value the JSON response is decoded into, or nil when the
-//     caller does not need the reply. The request then succeeds even when a
-//     success reply breaks off or is oversized.
+//   - response: the value the JSON response is decoded into, or an
+//     [httpbody.UnneededReply].
 //   - secrets: the credentials in the body, which are removed from the text of
 //     the homeserver's error.
 //
@@ -545,18 +543,7 @@ func (c *client) send(
 		return wait, fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), resError)
 	}
 
-	// A reply the caller does not need is decoded only to reject one that is
-	// not JSON, such as a page from an intermediate server. Whether it may break
-	// off or be oversized is decided here, for this one reply. The code that
-	// sends a message could not tell it from the unreadable reply of a new
-	// login, which leaves the message unsent.
-	target := response
-	if target == nil {
-		target = &struct{}{}
-	}
-
-	err = httpbody.DecodeJSON(res.Body, target)
-	if err != nil && (response != nil || !errors.Is(err, httpbody.ErrReadFailed)) {
+	if err := httpbody.DecodeJSON(res.Body, response); err != nil {
 		return noRetry, fmt.Errorf("decoding %s response: %w", method, err)
 	}
 
@@ -608,10 +595,10 @@ func (c *client) sendMessageToRoom(ctx context.Context, event []byte, roomID str
 	path = append(path, apiSendMessage...)
 	path = appendTransactionID(path)
 
-	// The reply holds the sent event's ID, which the send does not need. An
-	// error for a message the homeserver has would post it twice, because a
-	// caller that retries sends it with a new transaction ID.
-	return c.apiDo(ctx, http.MethodPut, string(path), event, nil)
+	// The reply holds only the sent event's ID. An error for a message the
+	// homeserver has would post it twice, because a caller that retries sends it
+	// with a new transaction ID.
+	return c.apiDo(ctx, http.MethodPut, string(path), event, &httpbody.UnneededReply{})
 }
 
 // sendToExplicitRooms sends a message to explicitly specified rooms, and keeps

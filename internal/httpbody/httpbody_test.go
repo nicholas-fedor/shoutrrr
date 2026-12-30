@@ -444,6 +444,49 @@ func TestDecodeJSONErrors(t *testing.T) {
 	}
 }
 
+// TestDecodeJSONUnneededReply verifies that a JSON object is accepted whether it is whole,
+// breaks off or is larger than [httpbody.MaxSize]. A reply that is not a JSON object fails,
+// also when it breaks off or is oversized.
+func TestDecodeJSONUnneededReply(t *testing.T) {
+	t.Parallel()
+
+	// accepted lists the replies that pass.
+	accepted := map[string]io.Reader{
+		"whole":                      strings.NewReader(`{"name":"a"}`),
+		"read error before any byte": iotest.ErrReader(errRead),
+		"read error inside":          io.MultiReader(strings.NewReader(`{"name":`), iotest.ErrReader(errRead)),
+		"read error after the value": io.MultiReader(strings.NewReader(`{"name":"a"}`), iotest.ErrReader(errRead)),
+		"oversized":                  strings.NewReader(`{"name":"` + strings.Repeat("a", httpbody.MaxSize) + `"}`),
+	}
+
+	for name, reader := range accepted {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NoError(t, httpbody.DecodeJSON(reader, &httpbody.UnneededReply{}))
+		})
+	}
+
+	// rejected lists the replies that fail.
+	rejected := map[string]io.Reader{
+		"empty":                    strings.NewReader(""),
+		"page":                     strings.NewReader("<html>"),
+		"array":                    strings.NewReader("[]"),
+		"JSON that ends early":     strings.NewReader(`{"name":`),
+		"page before a read error": io.MultiReader(strings.NewReader("<html>"), iotest.ErrReader(errRead)),
+		"oversized page":           strings.NewReader("<html>" + strings.Repeat("a", httpbody.MaxSize)),
+		"oversized whitespace":     strings.NewReader(strings.Repeat(" ", httpbody.MaxSize+1)),
+	}
+
+	for name, reader := range rejected {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Error(t, httpbody.DecodeJSON(reader, &httpbody.UnneededReply{}))
+		})
+	}
+}
+
 // TestDecodeErrorReply verifies that only an error reply that decodes whole is
 // returned. A body in another format gives the zero value without an error, also
 // when a part of it did decode. A JSON body that was not read to its end gives the

@@ -2,7 +2,6 @@ package ntfy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -249,10 +248,8 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 		req.SetBasicAuth(config.Username, config.Password)
 	}
 
-	// The reply is the published message. It is decoded only to reject a reply
-	// that is not JSON, such as a page from an intermediate server.
-	err = jsonclient.Do(s.sendClient(ctx, config), req, &struct{}{})
-	if err != nil && !errors.Is(err, httpbody.ErrReadFailed) {
+	err = jsonclient.Do(s.sendClient(ctx, config), req, &httpbody.UnneededReply{})
+	if err != nil {
 		// Every ntfy error has a code or a message. A JSON body without either,
 		// such as a proxy's, is not ntfy's error.
 		response := &apiResponseError{}
