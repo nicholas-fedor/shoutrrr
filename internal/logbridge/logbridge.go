@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"runtime"
 	"slices"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -24,6 +24,24 @@ type attrLogger struct {
 	logger *slog.Logger
 }
 
+// attrFormatter formats the attributes of one record at a time. slog's text handler does
+// the work, so they are quoted and grouped as slog quotes and groups them.
+type attrFormatter struct {
+	// handler is slog's text handler, which writes to text.
+	handler slog.Handler
+	// text holds what the handler wrote for the last record.
+	text bytes.Buffer
+}
+
+// scope is one addition of WithAttrs or WithGroup to a handler.
+type scope struct {
+	// group is the name of the group that holds everything added later. It is empty for
+	// an addition of attributes.
+	group string
+	// attrs holds the added attributes. It is empty for a group.
+	attrs []slog.Attr
+}
+
 // textHandler renders each record as one line of text for a plain
 // [types.StdLogger], in the format of slog's default handler. The line starts
 // with the level and the message, and the attributes follow as key=value
@@ -35,9 +53,22 @@ type textHandler struct {
 	// logger receives the lines.
 	logger types.StdLogger
 	// scopes holds the attributes and groups added with WithAttrs and
-	// WithGroup, in order. Each one applies its addition to a handler.
-	scopes []func(slog.Handler) slog.Handler
+	// WithGroup, in order.
+	scopes []scope
 }
+
+// builtinAttrs is what slog's text handler writes in front of the attributes of a record
+// at the Info level that has neither a time nor a message.
+const builtinAttrs = `level=INFO msg=""`
+
+// formatters holds idle formatters. Each record takes its own, because formatting an
+// attribute can run code that logs another record.
+var formatters = sync.Pool{New: func() any {
+	formatter := &attrFormatter{handler: nil, text: bytes.Buffer{}}
+	formatter.handler = slog.NewTextHandler(&formatter.text, nil)
+
+	return formatter
+}}
 
 // New returns the slog logger that receives a service's leveled records.
 //
@@ -170,36 +201,25 @@ func (*textHandler) Enabled(context.Context, slog.Level) bool {
 //
 //nolint:gocritic // slog.Handler defines Handle with a Record value.
 func (h *textHandler) Handle(ctx context.Context, record slog.Record) error {
-	// slog's text handler formats the attributes, so they are quoted and
-	// grouped as slog quotes and groups them. The line writes the level and
-	// message in front of them, so the formatter leaves those out. A zero time
-	// leaves out the time.
-	var attrs bytes.Buffer
+	level, message := record.Level.String(), record.Message
 
-	var formatter slog.Handler = slog.NewTextHandler(&attrs, &slog.HandlerOptions{
-		AddSource:   false,
-		Level:       slog.LevelDebug,
-		ReplaceAttr: builtinAttrDropper(record.Level, record.Message),
-	})
-
-	for _, scope := range h.scopes {
-		formatter = scope(formatter)
+	for _, scope := range slices.Backward(h.scopes) {
+		record = scope.apply(record)
 	}
 
-	bare := record.Clone()
-	bare.Time = time.Time{}
+	var attrs []byte
 
-	err := formatter.Handle(ctx, bare)
-	if err != nil {
-		return fmt.Errorf("formatting log attributes: %w", err)
+	if record.NumAttrs() > 0 {
+		formatter, _ := formatters.Get().(*attrFormatter) //nolint:errcheck // The pool holds only this type.
+		defer formatters.Put(formatter)
+
+		var err error
+		if attrs, err = formatter.format(ctx, record); err != nil {
+			return err
+		}
 	}
 
-	line := record.Level.String() + " " + record.Message
-	if formatted := strings.TrimSuffix(attrs.String(), "\n"); formatted != "" {
-		line += " " + formatted
-	}
-
-	h.logger.Print(line)
+	h.logger.Print(level + " " + message + string(attrs))
 
 	return nil
 }
@@ -216,7 +236,7 @@ func (h *textHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		return h
 	}
 
-	return h.withScope(func(handler slog.Handler) slog.Handler { return handler.WithAttrs(attrs) })
+	return h.withScope(scope{group: "", attrs: attrs})
 }
 
 // WithGroup returns a handler that qualifies later attributes with name.
@@ -231,56 +251,110 @@ func (h *textHandler) WithGroup(name string) slog.Handler {
 		return h
 	}
 
-	return h.withScope(func(handler slog.Handler) slog.Handler { return handler.WithGroup(name) })
+	return h.withScope(scope{group: name, attrs: nil})
 }
 
-// withScope returns a copy of h with scope added after its other scopes.
+// withScope returns a copy of h with an addition after its other ones.
 //
 // Parameters:
-//   - scope: applies an addition to a handler.
+//   - added: the addition.
 //
 // Returns:
 //   - *textHandler: the copy.
-func (h *textHandler) withScope(scope func(slog.Handler) slog.Handler) *textHandler {
-	return &textHandler{logger: h.logger, scopes: append(slices.Clip(h.scopes), scope)}
+func (h *textHandler) withScope(added scope) *textHandler {
+	return &textHandler{logger: h.logger, scopes: append(slices.Clip(h.scopes), added)}
 }
 
-// builtinAttrDropper returns a function for [slog.HandlerOptions.ReplaceAttr]
-// that leaves the record's level and message out of the formatted attributes.
-// It drops the first top-level "level" attribute that holds level, and the
-// first top-level "msg" attribute that holds msg. An attribute of a service
-// with the same key and value would print the same text, so the result does
-// not depend on which of the two comes first. Other attributes keyed "level"
-// or "msg" are kept.
+// apply returns a record that carries the addition as well. Attributes go in front of the
+// attributes of record. A group takes them in.
 //
 // Parameters:
-//   - level: the record's level.
-//   - msg: the record's message.
+//   - record: the record.
 //
 // Returns:
-//   - func([]string, slog.Attr) slog.Attr: the replacement function, for one
-//     record.
-func builtinAttrDropper(level slog.Level, msg string) func([]string, slog.Attr) slog.Attr {
-	var levelDropped, msgDropped bool
+//   - slog.Record: the new record, which has only attributes.
+//
+//nolint:gocritic // slog passes a Record by value.
+func (s scope) apply(record slog.Record) slog.Record {
+	scoped := slog.Record{} //nolint:exhaustruct // The handler has already read the other fields.
 
-	return func(groups []string, attr slog.Attr) slog.Attr {
-		if len(groups) > 0 {
-			return attr
-		}
+	if s.group != "" {
+		grouped := make([]slog.Attr, 0, record.NumAttrs())
 
-		switch {
-		case !levelDropped && attr.Key == slog.LevelKey && attr.Value.Equal(slog.AnyValue(level)):
-			levelDropped = true
+		record.Attrs(func(attr slog.Attr) bool {
+			grouped = append(grouped, attr)
 
-			return slog.Attr{}
-		case !msgDropped && attr.Key == slog.MessageKey && attr.Value.Equal(slog.StringValue(msg)):
-			msgDropped = true
+			return true
+		})
 
-			return slog.Attr{}
-		default:
-			return attr
+		scoped.AddAttrs(slog.GroupAttrs(s.group, grouped...))
+
+		return scoped
+	}
+
+	for _, attr := range s.attrs {
+		scoped.AddAttrs(pruneGroups(attr))
+	}
+
+	record.Attrs(func(attr slog.Attr) bool {
+		scoped.AddAttrs(attr)
+
+		return true
+	})
+
+	return scoped
+}
+
+// format formats the attributes of a record.
+//
+// Parameters:
+//   - ctx: passed to slog's text handler.
+//   - record: the record.
+//
+// Returns:
+//   - []byte: the attributes, each with a space in front of it. They are valid until the
+//     next call.
+//   - error: an error from formatting the attributes.
+//
+//nolint:gocritic // slog passes a Record by value.
+func (f *attrFormatter) format(ctx context.Context, record slog.Record) ([]byte, error) {
+	// The text in front of the attributes is then the same for every record.
+	record.Time, record.Level, record.Message = time.Time{}, slog.LevelInfo, ""
+
+	f.text.Reset()
+
+	if err := f.handler.Handle(ctx, record); err != nil {
+		return nil, fmt.Errorf("formatting log attributes: %w", err)
+	}
+
+	return bytes.TrimSuffix(bytes.TrimPrefix(f.text.Bytes(), []byte(builtinAttrs)), []byte("\n")), nil
+}
+
+// pruneGroups resolves an attribute and leaves out the empty attributes of its groups.
+// slog's text handler puts the name of a group that has only empty attributes in front of
+// the attributes that follow the group. It skips a group that has none.
+//
+// Parameters:
+//   - attr: the attribute.
+//
+// Returns:
+//   - slog.Attr: the resolved attribute.
+func pruneGroups(attr slog.Attr) slog.Attr {
+	attr.Value = attr.Value.Resolve()
+	if attr.Value.Kind() != slog.KindGroup {
+		return attr
+	}
+
+	members := attr.Value.Group()
+	kept := make([]slog.Attr, 0, len(members))
+
+	for _, member := range members {
+		if member = pruneGroups(member); !member.Equal(slog.Attr{}) {
+			kept = append(kept, member)
 		}
 	}
+
+	return slog.GroupAttrs(attr.Key, kept...)
 }
 
 // callerPC returns the program counter of the source of the record that [Log]

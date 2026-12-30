@@ -18,6 +18,38 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
+// loggingValue is an attribute value that logs a record when it is resolved.
+type loggingValue struct {
+	// logger receives the record.
+	logger *slog.Logger
+}
+
+// countingValue is an attribute value that counts how often it is resolved.
+type countingValue struct {
+	// count is the number of times.
+	count *int
+}
+
+// LogValue logs a record and returns a fixed text.
+//
+// Returns:
+//   - slog.Value: the text.
+func (v loggingValue) LogValue() slog.Value {
+	v.logger.Info("inner", "count", 1)
+
+	return slog.StringValue("resolved")
+}
+
+// LogValue counts the call.
+//
+// Returns:
+//   - slog.Value: the number of calls so far.
+func (v countingValue) LogValue() slog.Value {
+	*v.count++
+
+	return slog.IntValue(*v.count)
+}
+
 // TestNew verifies which slog logger each kind of library logger turns into.
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -104,6 +136,27 @@ func TestTextHandler(t *testing.T) {
 			want: "INFO connected tls.verify=false",
 		},
 		{
+			name: "with nested groups and attributes",
+			log: func(logger *slog.Logger) {
+				logger.With("a", 1).WithGroup("b").With("c", 2).WithGroup("d").Info("sent", "e", 3)
+			},
+			want: "INFO sent a=1 b.c=2 b.d.e=3",
+		},
+		{
+			name: "with a group that has only an empty attribute",
+			log: func(logger *slog.Logger) {
+				logger.With(slog.GroupAttrs("tls", slog.Attr{})).Info("sent", "status", 200)
+			},
+			want: "INFO sent status=200",
+		},
+		{
+			name: "with nested groups that have only empty attributes",
+			log: func(logger *slog.Logger) {
+				logger.With(slog.GroupAttrs("tls", slog.GroupAttrs("peer", slog.Attr{}))).WithGroup("http").Info("sent", "status", 200)
+			},
+			want: "INFO sent http.status=200",
+		},
+		{
 			name: "group attribute",
 			log:  func(logger *slog.Logger) { logger.Info("failed", slog.Group("response", "status", 500)) },
 			want: "INFO failed response.status=500",
@@ -155,38 +208,36 @@ func TestTextHandlerBuiltinKeys(t *testing.T) {
 		out.String())
 }
 
-// TestBuiltinAttrDropper verifies that the drop function removes only the
-// first top-level level and msg attributes that hold the record's own level
-// and message, whichever order the attributes come in.
-func TestBuiltinAttrDropper(t *testing.T) {
+// TestTextHandlerNestedLog verifies that an attribute can log to the same logger while
+// its record is formatted. Both records arrive whole.
+func TestTextHandlerNestedLog(t *testing.T) {
 	t.Parallel()
 
-	drop := builtinAttrDropper(slog.LevelWarn, "sending without TLS")
+	var out bytes.Buffer
 
-	// calls lists attributes in the order they reach the function, with
-	// whether each should be kept.
-	calls := []struct {
-		attr   slog.Attr
-		groups []string
-		keep   bool
-	}{
-		{attr: slog.String("msg", "other"), keep: true},
-		{attr: slog.String("level", "high"), keep: true},
-		{attr: slog.Any("level", slog.LevelWarn), groups: []string{"tls"}, keep: true},
-		{attr: slog.String("msg", "sending without TLS"), keep: false},
-		{attr: slog.Any("level", slog.LevelWarn), keep: false},
-		{attr: slog.String("msg", "sending without TLS"), keep: true},
-		{attr: slog.Any("level", slog.LevelWarn), keep: true},
-	}
+	logger := New(log.New(&out, "", 0)).With("service", "ntfy")
 
-	for i, call := range calls {
-		got := drop(call.groups, call.attr)
-		if call.keep {
-			assert.True(t, got.Equal(call.attr), "call %d: want %v kept, got %v", i, call.attr, got)
-		} else {
-			assert.True(t, got.Equal(slog.Attr{}), "call %d: want %v dropped, got %v", i, call.attr, got)
-		}
-	}
+	logger.Info("outer", "value", loggingValue{logger: logger})
+
+	assert.Equal(t, "INFO inner service=ntfy count=1\nINFO outer service=ntfy value=resolved\n", out.String())
+}
+
+// TestTextHandlerLoggerValue verifies that each record shows the current value of an
+// attribute that was added to the logger.
+func TestTextHandlerLoggerValue(t *testing.T) {
+	t.Parallel()
+
+	var (
+		out  bytes.Buffer
+		sent int
+	)
+
+	logger := New(log.New(&out, "", 0)).With("sent", countingValue{count: &sent}).WithGroup("tls")
+
+	logger.Info("first", "verify", true)
+	logger.Info("second")
+
+	assert.Equal(t, "INFO first sent=1 tls.verify=true\nINFO second sent=2\n", out.String())
 }
 
 // TestLog verifies that Log gives the record the caller's location as its
@@ -279,6 +330,34 @@ func TestTextHandlerConcurrent(t *testing.T) {
 	for _, line := range lines {
 		assert.Equal(t, "WARN insecure service=ntfy tls.verify=false", line)
 	}
+}
+
+// TestTextHandlerConcurrentRecords verifies that records logged to one logger at the same
+// time keep their own level, message and attributes. Run it with -race.
+func TestTextHandlerConcurrentRecords(t *testing.T) {
+	t.Parallel()
+
+	const records = 64
+
+	var (
+		out bytes.Buffer
+		wg  sync.WaitGroup
+	)
+
+	logger := New(log.New(&out, "", 0)).With("service", "ntfy")
+	want := make([]string, records)
+
+	for i := range records {
+		number := strconv.Itoa(i)
+		level := slog.Level(i)
+		want[i] = level.String() + " message " + number + " service=ntfy number=" + number
+
+		wg.Go(func() { logger.Log(t.Context(), level, "message "+number, "number", i) })
+	}
+
+	wg.Wait()
+
+	assert.ElementsMatch(t, want, strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"))
 }
 
 // TestTextHandlerEmptyScopes verifies that adding no attributes, or a group
