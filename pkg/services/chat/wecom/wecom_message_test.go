@@ -55,5 +55,5 @@ func TestResponseJSON(t *testing.T) {
 	var response Response
 	require.NoError(t, json.Unmarshal([]byte(`{"errcode":93000,"errmsg":"invalid webhook url"}`), &response))
 
-	assert.Equal(t, Response{ErrCode: 93000, ErrMsg: "invalid webhook url"}, response)
+	assert.Equal(t, Response{ErrCode: new(93000), ErrMsg: "invalid webhook url"}, response)
 }

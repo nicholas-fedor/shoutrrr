@@ -46,8 +46,8 @@ const (
 var (
 	// ErrLargeMessage indicates a message longer than [maxLength] bytes.
 	ErrLargeMessage = fmt.Errorf("message exceeds the max length of %d bytes", maxLength)
-	// ErrSendFailed indicates a failed request or an error the WeCom API
-	// reported.
+	// ErrSendFailed indicates a failed request, an error the WeCom API
+	// reported, or a reply without an error code.
 	ErrSendFailed = errors.New("failed to send notification to WeCom")
 	// ErrKeyRequired indicates a send whose params leave the webhook key
 	// empty.
@@ -237,9 +237,9 @@ func splitMentions(list string) []string {
 //     are read.
 //
 // Returns:
-//   - error: [ErrSendFailed] for an error status or a nonzero error code, or the
-//     error from decoding the body, which wraps [httpbody.ErrTooLarge] for an
-//     oversized body.
+//   - error: [ErrSendFailed] for an error status, or for a nonzero or missing
+//     error code. Otherwise the error from decoding the body, which wraps
+//     [httpbody.ErrTooLarge] for an oversized body.
 func (s *Service) handleResponse(req *http.Request, resp *http.Response) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, redact.Status(resp.StatusCode))
@@ -250,11 +250,17 @@ func (s *Service) handleResponse(req *http.Request, resp *http.Response) error {
 		return fmt.Errorf("decoding response: %w", err)
 	}
 
-	if response.ErrCode != 0 {
+	// WeCom refuses a message with a success status too, so only the error code
+	// tells an accepted message from a refused one.
+	if response.ErrCode == nil {
+		return fmt.Errorf("%w: no error code in the reply", ErrSendFailed)
+	}
+
+	if *response.ErrCode != 0 {
 		return fmt.Errorf(
 			"%w: server returned error code %d: %s",
 			ErrSendFailed,
-			response.ErrCode,
+			*response.ErrCode,
 			redact.ServerText(response.ErrMsg, req),
 		)
 	}

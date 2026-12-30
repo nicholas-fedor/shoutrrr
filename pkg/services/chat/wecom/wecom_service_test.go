@@ -373,6 +373,14 @@ func TestSendResponseFailures(t *testing.T) {
 			wantMsg: "server returned error code 1: some error",
 		},
 		{
+			name: "no error code",
+			transport: func(*http.Request) (*http.Response, error) {
+				return newResponse(http.StatusOK, `{"login":"required"}`), nil
+			},
+			wantErr: ErrSendFailed,
+			wantMsg: "no error code in the reply",
+		},
+		{
 			name: "unreadable response body",
 			transport: func(*http.Request) (*http.Response, error) {
 				resp := newResponse(http.StatusOK, "")

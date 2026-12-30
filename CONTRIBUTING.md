@@ -225,8 +225,9 @@ Every service follows the same rules, so services behave alike for users and for
   A redirect reaches the service only when the client did not follow it, so the request never reached the provider and the send fails.
 - Fail the send when a reply with a success status says the provider did not take the message.
   Slack's `ok` field, the `code` of Lark and Signalgrid, and the `OK (not found)` text of Healthchecks.io report this.
-  When only the reply's body tells an accepted message from a refused one, a body that cannot be read fails the send too.
-  A service may also fail a body that gives neither outcome, as Healthchecks does with the sign-in page of a proxy.
+  When only the reply's body tells an accepted message from a refused one, a body that cannot be read fails the send too, and so does JSON without an outcome.
+  Decode the outcome into a type that tells a missing field from a success, such as a pointer for a code that is 0 on success.
+  A service may also fail a body in another format, as Healthchecks does with the sign-in page of a proxy.
 - Count the message as sent when the provider reports refusals by status and the body of a success reply cannot be read or is larger than `httpbody.MaxSize`.
   This includes a provider whose success replies also carry an outcome, such as Pushover.
   The provider already has the message, so an error would make a caller that retries send it twice.
@@ -458,7 +459,9 @@ Every service follows the same rules, so services behave alike for users and for
   A service passes when the send succeeds.
   A service on the check's list of those that need the reply passes only when the send fails.
   `TestIntegrationResponseBodyLimit` checks the same with a reply over `httpbody.MaxSize`, and has its own list.
-- The `cut_off_error_reply` contract check does the same with a 400, a 429 and a 500.
+- The `no_outcome_reply` contract check answers every request of a service on that list with a success status and a JSON object without the provider's fields.
+  A service passes only when the send fails.
+- The `cut_off_error_reply` contract check answers every request of an HTTP service with a 400, a 429 and a 500, each with a body that cannot be read.
   A service passes only when each send fails with an error that names the status.
   A service that retries must name it once its attempts run out.
 - The `refusal_names_status` contract check answers every request of an HTTP service with a 422 and the fixture's `refusal`.
