@@ -27,6 +27,9 @@ import (
 // temporaryError is a cause that classifies itself as temporary.
 type temporaryError struct{}
 
+// numberValue is a type that decodes a number with [jsontext.Token.Int].
+type numberValue struct{}
+
 // quotingValue is a type whose decoding fails with an error that quotes the value.
 type quotingValue struct{}
 
@@ -35,6 +38,26 @@ const testSecret = "SECRETredactTOKEN"
 
 // errQuotedValue is the cause of a [quotingValue] decoding error.
 var errQuotedValue = errors.New("not a value")
+
+// UnmarshalJSONFrom fails when the next token does not fit an integer.
+//
+// Parameters:
+//   - dec: the decoder positioned at the value.
+//
+// Returns:
+//   - error: the token's own error, which shows the number without quotes.
+func (*numberValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	token, err := dec.ReadToken()
+	if err != nil {
+		return fmt.Errorf("reading number: %w", err)
+	}
+
+	if _, err := token.Int(); err != nil {
+		return fmt.Errorf("converting number: %w", err)
+	}
+
+	return nil
+}
 
 // UnmarshalJSONFrom fails with an error that quotes the next token.
 //
@@ -519,6 +542,7 @@ func TestJSONError(t *testing.T) {
 		Names  map[string]int `json:"names"`
 		Value  *quotingValue  `json:"value"`
 		Number int            `json:"number"`
+		Token  *numberValue   `json:"token"`
 	}
 
 	// tests lists JSON with the text its error must hold and the error it must
@@ -535,6 +559,8 @@ func TestJSONError(t *testing.T) {
 		{name: "cut off after a name", body: `{"` + secret + `":`, want: "unexpected EOF", wantIs: io.ErrUnexpectedEOF, wantSyntactic: true},
 		{name: "wrong type under a name", body: `{"names":{"` + secret + `":"a"}}`, want: "JSON string into Go int after offset"},
 		{name: "number out of range", body: `{"number":` + secret + `}`, want: "JSON number into Go int after offset 10: value out of range", wantIs: strconv.ErrRange},
+		{name: "number out of range in a decoder", body: `{"token":` + secret + `}`, want: "converting number: jsontext.Token([redacted]).Int error: value out of range", wantIs: strconv.ErrRange},
+		{name: "number of the wrong form in a decoder", body: `{"token":-` + secret + `.5e+1}`, want: "converting number: jsontext.Token([redacted]).Int error: ", wantIs: strconv.ErrSyntax},
 		{name: "quoted by a decoder", body: `{"value":"` + secret + `"}`, want: `parsing value "[redacted]"`, wantIs: errQuotedValue},
 		{name: "fault in a custom value", body: `{"value":"\q` + secret + `"}`, want: "invalid escape sequence", wantIs: errQuotedValue, wantSyntactic: true},
 	}

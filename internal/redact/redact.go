@@ -72,6 +72,9 @@ var (
 	urlPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'\\]+`)
 	// escapePattern matches a percent escape.
 	escapePattern = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+	// tokenPattern matches the number in the error of converting a JSON token, such
+	// as "jsontext.Token(1e999).Float error". The number has no quotes around it.
+	tokenPattern = regexp.MustCompile(`jsontext\.Token\([^)]*\)`)
 	// unsafeQuotes lists texts after which net/http and net/url quote a URL or
 	// the text of a server.
 	unsafeQuotes = [...]string{
@@ -154,6 +157,9 @@ func URLError(err error) error {
 // fit. A server can put a credential of the request in either. The kind of fault, its
 // byte offset and the Go type stay, and so do the JSON error types for errors.As.
 //
+// A type that decodes itself must quote what it shows of the JSON in its errors. Other
+// text of its errors is kept.
+//
 // Parameters:
 //   - err: the decoding error, which may be nil.
 //
@@ -193,14 +199,15 @@ func JSONError(err error) error {
 // net/http quotes a malformed trailer in that error. It also quotes the data an
 // HTTP/2 server sends when it closes the connection. Either can repeat a
 // credential from the request. Everything between the first double quote or backtick
-// and the last is replaced with [Placeholder]. The original error stays matchable with
-// errors.Is and keeps its Timeout and Temporary classification.
+// and the last is replaced with [Placeholder]. So is a number that the JSON package
+// could not convert, which it shows without quotes. The original error stays matchable
+// with errors.Is and keeps its Timeout and Temporary classification.
 //
 // Parameters:
 //   - err: the read error, which may be nil.
 //
 // Returns:
-//   - error: the redacted error, or err when it quotes nothing.
+//   - error: the redacted error, or err when there is nothing to redact.
 func ReadError(err error) error {
 	if err == nil {
 		return nil
@@ -208,7 +215,7 @@ func ReadError(err error) error {
 
 	msg := err.Error()
 
-	redacted := redactQuoted(msg)
+	redacted := tokenPattern.ReplaceAllLiteralString(redactQuoted(msg), "jsontext.Token("+Placeholder+")")
 	if redacted == msg {
 		return err
 	}
