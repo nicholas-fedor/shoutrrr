@@ -61,6 +61,11 @@ const keepAliveInterval = 20 * time.Second
 // sessionExpiry is how long the broker is asked to keep a session without a connection.
 const sessionExpiry = 60 * time.Second
 
+// maxPacketSize is the largest packet the client accepts, in bytes. A service that only
+// publishes gets answers of a few bytes, or of a few texts of up to 64 KiB on MQTT 5. The
+// protocol allows 256 MiB.
+const maxPacketSize = 1 << 20
+
 // disconnectTimeout is the longest wait for a graceful disconnection.
 const disconnectTimeout = 5 * time.Second
 
@@ -389,8 +394,9 @@ func (s *Service) clientConfigLocked(ctx context.Context, config *Config) mqttcl
 		Username:  config.Username,
 		KeepAlive: keepAliveInterval,
 		// Without a clean session, the broker goes on with the one it has.
-		AdoptSession: !config.CleanSession,
-		Retry:        retryDelay,
+		AdoptSession:      !config.CleanSession,
+		MaximumPacketSize: maxPacketSize,
+		Retry:             retryDelay,
 		OnConnect: func(connected mqttclient.Connection) {
 			logger.LogAttrs(background, slog.LevelDebug, "connected", slog.String(logging.KeyServer, server),
 				slog.String(logging.KeyClientID, connected.ClientID),

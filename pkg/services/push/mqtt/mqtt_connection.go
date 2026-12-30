@@ -166,7 +166,10 @@ func (c *connection) publish(ctx context.Context, config *Config, message string
 			ReasonCode:   byte(refusal.Code),
 			ReasonString: redact.ServerText(refusal.Reason, nil, c.credential),
 		}
-	case errors.Is(err, mqttclient.ErrTooLarge):
+	// The error can also be about a packet of the broker that was too large for the client.
+	// It then comes with the loss of the connection or with the end of the send's context.
+	case errors.Is(err, mqttclient.ErrTooLarge) &&
+		!errors.Is(err, mqttclient.ErrConnectionLost) && !errors.Is(err, context.Cause(ctx)):
 		err = fmt.Errorf("%w: %w", ErrMessageTooLarge, err)
 	default:
 		err = brokerError(err, c.credential)

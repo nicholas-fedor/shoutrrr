@@ -279,6 +279,8 @@ Every service follows the same rules, so services behave alike for users and for
   Wrap the connection before its TLS handshake, and raise the limit with the number of targets.
 - Stop such a connection when the context of the send ends, because a library can miss that while the server keeps sending.
   Pass the error through `transport.WithContextErr`, so a caller can tell that the context ended.
+- Set the client library's own limit for one packet when the connection stays open between sends.
+  A limit for the whole connection would end a healthy one.
 
 ### TLS
 

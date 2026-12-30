@@ -325,6 +325,7 @@ func TestClientConfig(t *testing.T) {
 				skipVerify:    settings.TLS != nil && settings.TLS.InsecureSkipVerify,
 			})
 			assert.Equal(t, 20*time.Second, settings.KeepAlive)
+			assert.Equal(t, uint32(1<<20), settings.MaximumPacketSize)
 
 			if settings.TLS != nil {
 				assert.Equal(t, uint16(tls.VersionTLS12), settings.TLS.MinVersion)
