@@ -3985,6 +3985,12 @@ func runNoSecretLeaksEchoed(t *testing.T, fx *fixture) failure {
 			return `{"request":` + quoteJSON(strings.Join(parts[:], " ")) + `}`
 		},
 		func(parts [requestPartCount]string) string { return strings.Join(parts[:], " ") },
+		// A decoder names the repeated member in its error.
+		func(parts [requestPartCount]string) string {
+			name := quoteJSON(strings.Join(parts[:], " "))
+
+			return `{` + name + `:1,` + name + `:1}`
+		},
 	}
 
 	var refusals []func(parts [requestPartCount]string) string

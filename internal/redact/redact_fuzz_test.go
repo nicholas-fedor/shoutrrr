@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 )
 
 // errFuzzCause is the sentinel that the causes built by FuzzURLError wrap.
@@ -167,6 +169,47 @@ func FuzzServerText(f *testing.F) {
 			assert.LessOrEqual(t, utf8.RuneCountInString(got), 500)
 			assert.False(t, strings.ContainsAny(got, "\r\n\t"), "the text is not one line: %q", got)
 			assert.NotContains(t, ServerText(prefix+sent+suffix, nil, secret), testSecret, "without a request, the credential was sent as %q", sent)
+		}
+	})
+}
+
+// FuzzJSONError verifies that the error of decoding JSON never shows a credential
+// that is anywhere in the JSON, and that the error keeps its JSON type. The seeds
+// put the credential into a repeated name, a name before a fault, a value of the
+// wrong type and an escape sequence.
+func FuzzJSONError(f *testing.F) {
+	f.Add(`{"`, `":1,"a":1,"a":1}`)
+	f.Add(`{"a":1,"a`, `":x}`)
+	f.Add(`{"names":{"`, `":"a"}}`)
+	f.Add(`{"value":"`, `"}`)
+	f.Add(`{"names":"\ud800\u`, `"}`)
+	f.Add(``, ``)
+
+	f.Fuzz(func(t *testing.T, before, after string) {
+		var out struct {
+			Names map[string]int `json:"names"`
+			Value *quotingValue  `json:"value"`
+		}
+
+		body := before + testSecret + after
+
+		for _, sent := range []string{body, body + body, `{"` + testSecret + `":` + body + `}`} {
+			cause := json.Unmarshal([]byte(sent), &out, jsonopts.Default)
+			if cause == nil {
+				continue
+			}
+
+			err := JSONError(cause)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), testSecret)
+
+			_, wantSyntactic := errors.AsType[*jsontext.SyntacticError](cause)
+			_, wantSemantic := errors.AsType[*json.SemanticError](cause)
+			_, syntactic := errors.AsType[*jsontext.SyntacticError](err)
+			_, semantic := errors.AsType[*json.SemanticError](err)
+
+			assert.Equal(t, wantSyntactic, syntactic)
+			assert.Equal(t, wantSemantic, semantic)
 		}
 	})
 }

@@ -1,9 +1,9 @@
 package join
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,7 +11,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -222,7 +221,7 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 
 	var response apiResponse
 
-	decodeErr := json.Unmarshal(body, &response, jsonopts.Default)
+	decodeErr := httpbody.DecodeJSON(bytes.NewReader(body), &response)
 
 	// Join accepts a push with a 200 status and success in the reply. A JSON
 	// reply that does not decode cannot show that Join accepted the push. A

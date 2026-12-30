@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,8 +27,30 @@ import (
 // temporaryError is a cause that classifies itself as temporary.
 type temporaryError struct{}
 
+// quotingValue is a type whose decoding fails with an error that quotes the value.
+type quotingValue struct{}
+
 // testSecret is a credential embedded in test URLs that must never survive redaction.
 const testSecret = "SECRETredactTOKEN"
+
+// errQuotedValue is the cause of a [quotingValue] decoding error.
+var errQuotedValue = errors.New("not a value")
+
+// UnmarshalJSONFrom fails with an error that quotes the next token.
+//
+// Parameters:
+//   - dec: the decoder positioned at the value.
+//
+// Returns:
+//   - error: the error with the token's text, or the decoder's own error.
+func (*quotingValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	token, err := dec.ReadToken()
+	if err != nil {
+		return fmt.Errorf("%w: reading value: %w", errQuotedValue, err)
+	}
+
+	return fmt.Errorf("parsing value %q: %w", token.String(), errQuotedValue)
+}
 
 // TestRequestURL verifies that only the scheme and host of a request URL are
 // kept, and that the result parses back to the same scheme and host, with any
@@ -478,6 +503,131 @@ func TestReadErrorPassesThroughOtherErrors(t *testing.T) {
 
 	assert.Same(t, io.ErrUnexpectedEOF, ReadError(io.ErrUnexpectedEOF))
 	assert.NoError(t, ReadError(nil))
+}
+
+// TestJSONError verifies that a decoding error keeps its kind, its position and
+// its Go type but shows no name or value of the JSON. The error found with
+// errors.As holds none of them either.
+func TestJSONError(t *testing.T) {
+	t.Parallel()
+
+	// secret is a credential that is also a JSON number.
+	const secret = "123456789012345678901234"
+
+	// reply is a reply with a field of each kind that can fail.
+	type reply struct {
+		Names  map[string]int `json:"names"`
+		Value  *quotingValue  `json:"value"`
+		Number int            `json:"number"`
+	}
+
+	// tests lists JSON with the text its error must hold and the error it must
+	// match. A syntactic error is a fault in the JSON itself.
+	tests := []struct {
+		name          string
+		body          string
+		want          string
+		wantIs        error
+		wantSyntactic bool
+	}{
+		{name: "repeated name", body: `{"` + secret + `":1,"` + secret + `":1}`, want: `duplicate object member name "[redacted]"`, wantIs: jsontext.ErrDuplicateName, wantSyntactic: true},
+		{name: "fault after a name", body: `{"` + secret + `":x}`, want: "invalid character 'x' at start of value after offset 28", wantSyntactic: true},
+		{name: "cut off after a name", body: `{"` + secret + `":`, want: "unexpected EOF", wantIs: io.ErrUnexpectedEOF, wantSyntactic: true},
+		{name: "wrong type under a name", body: `{"names":{"` + secret + `":"a"}}`, want: "JSON string into Go int after offset"},
+		{name: "number out of range", body: `{"number":` + secret + `}`, want: "JSON number into Go int after offset 10: value out of range", wantIs: strconv.ErrRange},
+		{name: "quoted by a decoder", body: `{"value":"` + secret + `"}`, want: `parsing value "[redacted]"`, wantIs: errQuotedValue},
+		{name: "fault in a custom value", body: `{"value":"\q` + secret + `"}`, want: "invalid escape sequence", wantIs: errQuotedValue, wantSyntactic: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out reply
+
+			cause := json.Unmarshal([]byte(tt.body), &out)
+			require.Error(t, cause)
+
+			before := cause.Error()
+			err := JSONError(cause)
+
+			require.ErrorContains(t, err, tt.want)
+			assert.Equal(t, before, cause.Error(), "the original error changed")
+
+			if tt.wantIs != nil {
+				require.ErrorIs(t, err, tt.wantIs)
+			}
+
+			for _, chained := range errorChain(err) {
+				assert.NotContains(t, chained.Error(), secret)
+			}
+
+			syntactic, ok := errors.AsType[*jsontext.SyntacticError](err)
+			assert.Equal(t, tt.wantSyntactic, ok)
+
+			if ok {
+				assert.NotContains(t, string(syntactic.JSONPointer), secret)
+			}
+
+			if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
+				assert.Empty(t, semantic.JSONPointer)
+				assert.Empty(t, semantic.JSONValue)
+			}
+		})
+	}
+}
+
+// TestJSONErrorEscapeSequence verifies that the error of a malformed escape sequence
+// does not show the sequence. The decoder puts it in backticks, or in double quotes
+// when it holds a backtick or white space. It is too short to hold a long credential,
+// so the credential here has four characters.
+func TestJSONErrorEscapeSequence(t *testing.T) {
+	t.Parallel()
+
+	// secret is a credential that fits into an escape sequence.
+	const secret = "k7Qx"
+
+	// tests lists JSON strings with the text their error must hold.
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "escape sequence", body: `"\u` + secret + `"`, want: "invalid escape sequence `[redacted]` in string"},
+		{name: "surrogate pair", body: `"\ud800\u` + secret + `"`, want: "invalid surrogate pair `[redacted]` in string"},
+		{name: "white space", body: `"\ud800` + secret + ` \n"`, want: `invalid surrogate pair "[redacted]" in string`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out string
+
+			cause := json.Unmarshal([]byte(tt.body), &out)
+			require.ErrorContains(t, cause, secret)
+
+			shown, ok := errors.AsType[*jsontext.SyntacticError](cause)
+			require.True(t, ok)
+
+			err := JSONError(cause)
+			require.ErrorContains(t, err, tt.want)
+			require.ErrorIs(t, err, shown.Err)
+
+			for _, chained := range errorChain(err) {
+				assert.NotContains(t, chained.Error(), secret)
+			}
+		})
+	}
+}
+
+// TestJSONErrorPassesThroughOtherErrors verifies that nil and an error that is
+// not about JSON are returned unchanged.
+func TestJSONErrorPassesThroughOtherErrors(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, JSONError(nil))
+	assert.Same(t, io.ErrUnexpectedEOF, JSONError(io.ErrUnexpectedEOF))
 }
 
 // TestStatus verifies the text of a status code with a standard phrase and of one

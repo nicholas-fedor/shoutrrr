@@ -265,6 +265,8 @@ Every service follows the same rules, so services behave alike for users and for
 - Decode a JSON reply with `httpbody.DecodeJSON` on the limited body, which decodes it without copying it into memory first.
   Read the body with `httpbody.Read` instead when the service checks the raw bytes, such as whether a reply is JSON at all.
   Read it the same way when the service decodes an error reply even from the first `httpbody.MaxSize` bytes of an oversized body.
+  Decode those bytes with `httpbody.DecodeJSON` on a `bytes.Reader`, which keeps names and values of the reply out of its error.
+  They can repeat a credential.
 - Restore the default client when `SetHTTPClient` receives nil.
   The holder uses a nil value of another client type as given, and turns a runtime panic from it into `types.ErrNilHTTPClient`.
 - Export no client fields, client interfaces, or client constructors.

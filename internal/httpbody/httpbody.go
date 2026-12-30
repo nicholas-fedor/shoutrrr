@@ -136,8 +136,9 @@ func Limit(body io.ReadCloser, length int64) io.ReadCloser {
 //
 // Returns:
 //   - error: an error wrapping [ErrReadFailed] for a body that was not read to
-//     its end, or the decoding error. The first also wraps [ErrTooLarge] when
-//     the body holds more than [MaxSize] bytes, or else the body's read error.
+//     its end, or the decoding error as [redact.JSONError] returns it. The
+//     first also wraps [ErrTooLarge] when the body holds more than [MaxSize]
+//     bytes, or else the body's read error.
 //     A body of only whitespace up to the limit gives [ErrTooLarge] alone.
 //     What out received before the end of the read stays in it.
 func DecodeJSON(body io.Reader, out any) error {
@@ -159,7 +160,7 @@ func DecodeJSON(body io.Reader, out any) error {
 		}
 	}
 
-	return err //nolint:wrapcheck // Callers wrap decoding errors with their own context.
+	return redact.JSONError(err)
 }
 
 // DecodeErrorReply decodes the provider's error reply from the body of a

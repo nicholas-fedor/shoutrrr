@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/url"
@@ -28,6 +29,16 @@ type redactedError struct {
 	err error
 	// msg is the cause's redacted message.
 	msg string
+}
+
+// wrappedJSONError stands for an error that wraps a JSON error. It shows only the
+// JSON error without its names and values.
+type wrappedJSONError struct {
+	// redactedError matches the original error with errors.Is.
+	*redactedError
+
+	// clean is the JSON error without names and values, for errors.As.
+	clean error
 }
 
 // replacement is one spelling of a credential.
@@ -137,14 +148,53 @@ func URLError(err error) error {
 	return &url.Error{Op: urlErr.Op, URL: RequestURL(urlErr.URL), Err: redactCause(urlErr.Err)}
 }
 
+// JSONError removes what a server sent from the error of decoding its JSON.
+//
+// The decoder names the members around a fault and can show the value that did not
+// fit. A server can put a credential of the request in either. The kind of fault, its
+// byte offset and the Go type stay, and so do the JSON error types for errors.As.
+//
+// Parameters:
+//   - err: the decoding error, which may be nil.
+//
+// Returns:
+//   - error: a copy of the JSON error without names and values. An error that wraps
+//     a JSON error gets the message of that copy and still matches with errors.Is.
+//     Any other error is returned as [ReadError] gives it.
+func JSONError(err error) error {
+	if semantic, ok := errors.AsType[*json.SemanticError](err); ok {
+		clean := *semantic
+		clean.JSONPointer = ""
+		clean.JSONValue = nil
+		clean.Err = JSONError(semantic.Err)
+
+		return keepWrapped(err, semantic, &clean)
+	}
+
+	if syntactic, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		clean := *syntactic
+		clean.JSONPointer = ""
+		clean.Err = ReadError(syntactic.Err)
+
+		// The message of this error always ends with the repeated name.
+		if errors.Is(clean.Err, jsontext.ErrDuplicateName) {
+			clean.JSONPointer = "/" + Placeholder
+		}
+
+		return keepWrapped(err, syntactic, &clean)
+	}
+
+	return ReadError(err)
+}
+
 // ReadError redacts the text a server sent from the error of reading its
 // response body.
 //
 // net/http quotes a malformed trailer in that error. It also quotes the data an
 // HTTP/2 server sends when it closes the connection. Either can repeat a
-// credential from the request. Everything between the first quote and the last is
-// replaced with [Placeholder]. The original error stays matchable with errors.Is
-// and keeps its Timeout and Temporary classification.
+// credential from the request. Everything between the first double quote or backtick
+// and the last is replaced with [Placeholder]. The original error stays matchable with
+// errors.Is and keeps its Timeout and Temporary classification.
 //
 // Parameters:
 //   - err: the read error, which may be nil.
@@ -329,6 +379,25 @@ func WithMessage(err error, msg string) error {
 	return &redactedError{err: err, msg: msg}
 }
 
+// keepWrapped keeps the errors that wrap a JSON error matchable, such as the
+// sentinel of a type that decodes itself.
+//
+// Parameters:
+//   - err: the error that is or wraps the JSON error.
+//   - found: the JSON error in err.
+//   - clean: the copy of found without names and values.
+//
+// Returns:
+//   - error: clean when err is the JSON error itself, otherwise an error with
+//     clean's message that matches what err matches.
+func keepWrapped(err, found, clean error) error {
+	if err == found { //nolint:err113,errorlint // Only the JSON error itself has nothing around it.
+		return clean
+	}
+
+	return &wrappedJSONError{redactedError: &redactedError{err: err, msg: clean.Error()}, clean: clean}
+}
+
 // newReplacer makes a replacer for the spellings of credentials in a text on one line.
 // The longest spelling matches first, because a shorter one can be the start of it.
 //
@@ -498,6 +567,7 @@ func redactCause(cause error) error {
 }
 
 // redactQuoted replaces everything between the first quote in text and the last.
+// A backtick counts as a quote, because the JSON decoder puts some text in backticks.
 // The quotes between them are not paired, because a message can nest them or hold
 // one that stands alone. Pairing them could then mistake a quoted credential for
 // the text between two quoted strings and keep it.
@@ -509,7 +579,9 @@ func redactCause(cause error) error {
 //   - string: text with [Placeholder] between those quotes, or text itself when
 //     it holds fewer than two.
 func redactQuoted(text string) string {
-	first, last := strings.IndexByte(text, '"'), strings.LastIndexByte(text, '"')
+	const quotes = "\"`"
+
+	first, last := strings.IndexAny(text, quotes), strings.LastIndexAny(text, quotes)
 	if first == last {
 		return text
 	}
@@ -557,4 +629,12 @@ func (e *redactedError) Timeout() bool {
 	var timeout interface{ Timeout() bool }
 
 	return errors.As(e.err, &timeout) && timeout.Timeout()
+}
+
+// Unwrap returns the JSON error without names and values.
+//
+// Returns:
+//   - error: the JSON error.
+func (e *wrappedJSONError) Unwrap() error {
+	return e.clean
 }
