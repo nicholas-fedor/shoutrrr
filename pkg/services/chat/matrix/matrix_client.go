@@ -522,14 +522,12 @@ func (c *client) send(
 		}
 
 		resError := &apiResError{}
-		if err := json.Unmarshal(resBody, resError, jsonopts.Default); err != nil {
-			// The decoder quotes member names of the body, which can repeat a
-			// credential of the request.
+		if err := httpbody.DecodeJSON(bytes.NewReader(resBody), resError); err != nil {
 			return retryWait(res, &apiResError{}), fmt.Errorf(
 				"%w: %v (unmarshal error: %w)",
 				ErrUnexpectedStatus,
 				redact.Status(res.StatusCode),
-				redact.ReadError(err),
+				err,
 			)
 		}
 
