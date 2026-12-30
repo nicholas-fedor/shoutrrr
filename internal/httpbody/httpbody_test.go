@@ -557,6 +557,43 @@ func TestDecodeErrorReply(t *testing.T) {
 	}
 }
 
+// TestRefusalError verifies that the error names the status, then the reason or the error of
+// reading the reply. It wraps the service's error and the read error.
+func TestRefusalError(t *testing.T) {
+	t.Parallel()
+
+	errRefused := errors.New("refused")
+
+	// tests lists what is known about a refusal with the text of its error.
+	tests := map[string]struct {
+		readErr error
+		reason  string
+		want    string
+		status  int
+	}{
+		"status alone":           {status: http.StatusBadGateway, reason: "", readErr: nil, want: "refused: 502 Bad Gateway"},
+		"status without a name":  {status: 599, reason: "", readErr: nil, want: "refused: 599"},
+		"reason":                 {status: http.StatusForbidden, reason: "invalid token", readErr: nil, want: "refused: 403 Forbidden: invalid token"},
+		"reason with formatting": {status: http.StatusForbidden, reason: "100%d", readErr: nil, want: "refused: 403 Forbidden: 100%d"},
+		"read error":             {status: http.StatusForbidden, reason: "", readErr: errRead, want: "refused: 403 Forbidden: " + errRead.Error()},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := httpbody.RefusalError(errRefused, tc.status, tc.reason, tc.readErr)
+
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, errRefused)
+
+			if tc.readErr != nil {
+				require.ErrorIs(t, err, tc.readErr)
+			}
+		})
+	}
+}
+
 // TestDecodeJSONOversizedWhitespace verifies that a body with only whitespace up
 // to the limit is too large but is not reported as a failed read, because it
 // does not show that the reply is JSON.

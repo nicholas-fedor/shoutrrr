@@ -858,12 +858,7 @@ func statusError(req *http.Request, res *http.Response, body errorBody) error {
 		sentinel = ErrRateLimited
 	}
 
-	reason := body.reason(req)
-	if reason == "" {
-		return fmt.Errorf("%w: %s", sentinel, redact.Status(res.StatusCode))
-	}
-
-	return fmt.Errorf("%w: %s: %s", sentinel, redact.Status(res.StatusCode), reason)
+	return httpbody.RefusalError(sentinel, res.StatusCode, body.reason(req), nil)
 }
 
 // walkFieldErrors reads one value of a Discord errors object and appends the

@@ -480,7 +480,7 @@ func TestSendContextErrors(t *testing.T) {
 		err := service.SendContext(t.Context(), "Message", nil)
 
 		require.ErrorIs(t, err, ErrSendFailed)
-		assert.True(t, strings.HasSuffix(err.Error(), `response status "502 Bad Gateway"`), err.Error())
+		assert.True(t, strings.HasSuffix(err.Error(), ": 502 Bad Gateway"), err.Error())
 	})
 
 	t.Run("success status with a rejected request", func(t *testing.T) {

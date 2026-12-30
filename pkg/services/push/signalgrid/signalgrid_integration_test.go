@@ -200,8 +200,8 @@ func TestIntegrationSendErrorStatus(t *testing.T) {
 		want       string
 		statusCode int
 	}{
-		{name: "bad request", statusCode: http.StatusBadRequest, body: `{"text":"invalid","code":"400"}`, want: `400 Bad Request: "invalid"`},
-		{name: "forbidden", statusCode: http.StatusForbidden, body: `{"text":"forbidden","code":"403"}`, want: `403 Forbidden: "forbidden"`},
+		{name: "bad request", statusCode: http.StatusBadRequest, body: `{"text":"invalid","code":"400"}`, want: "400 Bad Request: invalid"},
+		{name: "forbidden", statusCode: http.StatusForbidden, body: `{"text":"forbidden","code":"403"}`, want: "403 Forbidden: forbidden"},
 		{name: "not found", statusCode: http.StatusNotFound, body: "missing", want: "404 Not Found"},
 	}
 

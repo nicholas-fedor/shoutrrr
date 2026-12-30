@@ -197,15 +197,8 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
 		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
-		if err != nil {
-			return fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), err)
-		}
 
-		if message := redact.ServerText(reply.Message, req); message != "" {
-			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode), message)
-		}
-
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
+		return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(reply.Message, req), err)
 	}
 
 	return nil

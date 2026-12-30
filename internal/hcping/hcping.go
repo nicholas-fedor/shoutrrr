@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -243,17 +244,18 @@ func CheckStatus(res *http.Response, key string) error {
 		return nil
 	}
 
+	var reason string
+
 	// The status decides the outcome here. A reply that cannot be read changes
 	// only what the error can quote. A reply without text to quote stays unread,
 	// because a server that stalls inside it would hold up the error.
 	if textTypeOf(res.Header) != "" {
-		reply, err := ReadReply(res.Body)
-		if reason := Reason(res.Header, reply, key); err == nil && reason != "" {
-			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode), reason)
+		if reply, err := ReadReply(res.Body); err == nil {
+			reason = Reason(res.Header, reply, key)
 		}
 	}
 
-	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
+	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, reason, nil)
 }
 
 // LevelState returns the state that a message's level gives a ping whose

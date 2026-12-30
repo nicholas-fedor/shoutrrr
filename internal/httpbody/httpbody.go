@@ -206,6 +206,30 @@ func DecodeErrorReply[T any](body io.Reader) (T, error) {
 	}
 }
 
+// RefusalError returns the error for a response that refuses a request. It names the
+// status, then why the provider refused the request, such as "unexpected status: 403
+// Forbidden: invalid token".
+//
+// Parameters:
+//   - refusal: the service's own error for a refused request. It can name the recipient too.
+//   - status: the status code of the response.
+//   - reason: why the provider refused the request, without credentials. Empty when the
+//     reply does not say.
+//   - readErr: the error of reading the reply, which takes the place of the reason, or nil.
+//
+// Returns:
+//   - error: an error wrapping refusal, and readErr when there is one.
+func RefusalError(refusal error, status int, reason string, readErr error) error {
+	switch {
+	case readErr != nil:
+		return fmt.Errorf("%w: %s: %w", refusal, redact.Status(status), readErr)
+	case reason != "":
+		return fmt.Errorf("%w: %s: %s", refusal, redact.Status(status), reason)
+	default:
+		return fmt.Errorf("%w: %s", refusal, redact.Status(status))
+	}
+}
+
 // Close reads what is left of the limited body when its length is known and
 // within the limit, then closes the response body. A body read to its end is
 // closed at once.

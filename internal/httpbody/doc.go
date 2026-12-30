@@ -6,5 +6,6 @@
 // the limit and reports an oversized body as [ErrTooLarge]. [DecodeJSON]
 // decodes a JSON reply without buffering it first. It reports one that breaks off
 // or is oversized as [ErrReadFailed]. [DecodeErrorReply] decodes the error reply of
-// a provider and leaves out a body in any other format.
+// a provider and leaves out a body in any other format. [RefusalError] returns the
+// error of a refused request.
 package httpbody

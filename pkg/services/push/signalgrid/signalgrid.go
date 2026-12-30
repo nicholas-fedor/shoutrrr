@@ -232,15 +232,8 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
 		reply, err := httpbody.DecodeErrorReply[apiResponse](res.Body)
-		if err != nil {
-			return fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), err)
-		}
 
-		if text := redact.ServerText(reply.Text, req, config.ClientKey, config.Channel); text != "" {
-			return fmt.Errorf("%w: %s: %q", ErrUnexpectedStatus, redact.Status(res.StatusCode), text)
-		}
-
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
+		return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(reply.Text, req, config.ClientKey, config.Channel), err)
 	}
 
 	// Signalgrid refuses a notification with a success status too, so only the

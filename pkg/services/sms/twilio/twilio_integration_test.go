@@ -304,14 +304,14 @@ func TestIntegrationSendErrors(t *testing.T) {
 			rawURL:   testServiceURL,
 			replies:  []apiReply{{statusCode: http.StatusInternalServerError}},
 			wantErr:  twilio.ErrSendFailed,
-			wantText: []string{`"500 Internal Server Error"`},
+			wantText: []string{": 500 Internal Server Error"},
 		},
 		{
 			name:     "error body that is not JSON",
 			rawURL:   testServiceURL,
 			replies:  []apiReply{{statusCode: http.StatusBadRequest, body: "not valid json"}},
 			wantErr:  twilio.ErrSendFailed,
-			wantText: []string{`"400 Bad Request"`},
+			wantText: []string{": 400 Bad Request"},
 		},
 		{
 			name:     "network error",

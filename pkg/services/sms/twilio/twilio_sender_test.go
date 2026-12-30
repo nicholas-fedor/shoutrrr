@@ -169,13 +169,13 @@ func TestParseAPIError(t *testing.T) {
 			name:   "Twilio error",
 			status: http.StatusBadRequest,
 			body:   strings.NewReader(invalidToBody),
-			want:   []string{`"400 Bad Request": The 'To' number +15559876543 is not a valid phone number.`, "code 21211"},
+			want:   []string{": 400 Bad Request: The 'To' number +15559876543 is not a valid phone number. (code 21211)"},
 		},
 		{
 			name:   "Twilio error with the auth token",
 			status: http.StatusUnauthorized,
 			body:   strings.NewReader(`{"message":"unknown SECRETtoken","code":20003}`),
-			want:   []string{`"401 Unauthorized": unknown [redacted] (code 20003)`},
+			want:   []string{": 401 Unauthorized: unknown [redacted] (code 20003)"},
 		},
 		{
 			name:   "Twilio error with the Authorization header",
@@ -183,10 +183,10 @@ func TestParseAPIError(t *testing.T) {
 			body:   strings.NewReader(`{"message":"unknown ` + basicAuthorization(testAccountSID, "SECRETtoken") + `","code":20003}`),
 			want:   []string{"unknown Basic [redacted] (code 20003)"},
 		},
-		{name: "JSON without a message", status: http.StatusBadRequest, body: strings.NewReader(`{"code":0}`), want: []string{`"400 Bad Request"`}},
-		{name: "not JSON", status: http.StatusInternalServerError, body: strings.NewReader("Internal Server Error"), want: []string{`"500 Internal Server Error"`}},
-		{name: "empty body", status: http.StatusBadRequest, body: strings.NewReader(""), want: []string{`"400 Bad Request"`}},
-		{name: "unreadable body", status: http.StatusBadGateway, body: failingReader{}, want: []string{`"502 Bad Gateway"`, "read failure"}},
+		{name: "JSON without a message", status: http.StatusBadRequest, body: strings.NewReader(`{"code":0}`), want: []string{": 400 Bad Request"}},
+		{name: "not JSON", status: http.StatusInternalServerError, body: strings.NewReader("Internal Server Error"), want: []string{": 500 Internal Server Error"}},
+		{name: "empty body", status: http.StatusBadRequest, body: strings.NewReader(""), want: []string{": 400 Bad Request"}},
+		{name: "unreadable body", status: http.StatusBadGateway, body: failingReader{}, want: []string{": 502 Bad Gateway: ", "read failure"}},
 	}
 
 	for _, tt := range tests {

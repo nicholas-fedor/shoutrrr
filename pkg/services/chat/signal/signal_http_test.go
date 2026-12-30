@@ -344,7 +344,7 @@ func TestSendBodyReadError(t *testing.T) {
 			if tt.wantErr {
 				require.ErrorIs(t, err, ErrSendFailed)
 				require.ErrorIs(t, err, errRead)
-				require.ErrorContains(t, err, "server returned status 400 Bad Request")
+				require.ErrorContains(t, err, "400 Bad Request")
 				assert.Empty(t, logs.String())
 
 				return
@@ -412,60 +412,60 @@ func TestRefusalError(t *testing.T) {
 			name:       "API error",
 			statusCode: http.StatusBadRequest,
 			body:       `{"error":"Couldn't process request - invalid request"}`,
-			want:       "failed to send Signal message: server returned status 400 Bad Request: Couldn't process request - invalid request",
+			want:       "failed to send Signal message: 400 Bad Request: Couldn't process request - invalid request",
 		},
 		{
 			name:       "rate limit with challenge tokens",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"rate limited","challenge_tokens":["abc","def"],"account":"+15550000000"}`,
-			want:       "failed to send Signal message: server returned status 429 Too Many Requests: rate limited (account +15550000000; challenge tokens: abc,def)",
+			want:       "failed to send Signal message: 429 Too Many Requests: rate limited (account +15550000000; challenge tokens: abc,def)",
 		},
 		{
 			name:       "account only",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"rate limited","account":"+15550000000"}`,
-			want:       "failed to send Signal message: server returned status 429 Too Many Requests: rate limited (account +15550000000)",
+			want:       "failed to send Signal message: 429 Too Many Requests: rate limited (account +15550000000)",
 		},
 		{
 			name:       "challenge tokens only",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"rate limited","challenge_tokens":["abc"]}`,
-			want:       "failed to send Signal message: server returned status 429 Too Many Requests: rate limited (challenge tokens: abc)",
+			want:       "failed to send Signal message: 429 Too Many Requests: rate limited (challenge tokens: abc)",
 		},
 		{
 			name:       "many challenge tokens",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"rate limited","challenge_tokens":["` + strings.Join(tokens, `","`) + `"]}`,
-			want:       "failed to send Signal message: server returned status 429 Too Many Requests: rate limited (challenge tokens: " + strings.Join(tokens, ",") + ")",
+			want:       "failed to send Signal message: 429 Too Many Requests: rate limited (challenge tokens: " + strings.Join(tokens, ",") + ")",
 		},
 		{
 			name:       "results without a challenge token",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"rate limited","challenge_tokens":["","abc",""]}`,
-			want:       "failed to send Signal message: server returned status 429 Too Many Requests: rate limited (challenge tokens: abc)",
+			want:       "failed to send Signal message: 429 Too Many Requests: rate limited (challenge tokens: abc)",
 		},
 		{
 			name:       "bearer token in every field",
 			statusCode: http.StatusTooManyRequests,
 			body:       `{"error":"unknown SECRETtoken","account":"SECRETtoken","challenge_tokens":["SECRETtoken","abc"]}`,
-			want:       "failed to send Signal message: server returned status 429 Too Many Requests: unknown [redacted] (account [redacted]; challenge tokens: [redacted],abc)",
+			want:       "failed to send Signal message: 429 Too Many Requests: unknown [redacted] (account [redacted]; challenge tokens: [redacted],abc)",
 		},
 		{
 			name:       "plain body",
 			statusCode: http.StatusBadGateway,
 			body:       "upstream unavailable for Bearer SECRETtoken",
-			want:       "failed to send Signal message: server returned status 502 Bad Gateway",
+			want:       "failed to send Signal message: 502 Bad Gateway",
 		},
 		{
 			name:       "JSON without an error",
 			statusCode: http.StatusInternalServerError,
 			body:       `{"message":"oops"}`,
-			want:       "failed to send Signal message: server returned status 500 Internal Server Error",
+			want:       "failed to send Signal message: 500 Internal Server Error",
 		},
 		{
 			name:       "empty body",
 			statusCode: http.StatusInternalServerError,
-			want:       "failed to send Signal message: server returned status 500 Internal Server Error",
+			want:       "failed to send Signal message: 500 Internal Server Error",
 		},
 	}
 

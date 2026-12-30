@@ -303,10 +303,10 @@ func TestSendContextErrors(t *testing.T) {
 		statusCode int
 	}{
 		{name: "server error", status: "500 Internal Server Error", statusCode: http.StatusInternalServerError, body: "<html>clientkey</html>"},
-		{name: "unauthorized", status: "401 Unauthorized", statusCode: http.StatusUnauthorized, body: `{"text":"denied","code":"401"}`, want: `: "denied"`},
+		{name: "unauthorized", status: "401 Unauthorized", statusCode: http.StatusUnauthorized, body: `{"text":"denied","code":"401"}`, want: ": denied"},
 		{
 			name: "text with the credentials", status: "401 Unauthorized", statusCode: http.StatusUnauthorized,
-			body: `{"text":"no clientkey on channeltoken","code":"401"}`, want: `: "no [redacted] on [redacted]"`,
+			body: `{"text":"no clientkey on channeltoken","code":"401"}`, want: ": no [redacted] on [redacted]",
 		},
 		{name: "redirect", status: "302 Found", statusCode: http.StatusFound, body: ""},
 	}

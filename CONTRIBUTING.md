@@ -240,7 +240,8 @@ Every service follows the same rules, so services behave alike for users and for
   A false `ok` or a named error from Telegram fails the send, as does a failure `code` from Bark.
 - Name the HTTP status in the error of every refused request, also when the reply gives a reason or its body cannot be read.
   The provider's words or the read error alone would not tell the user whether to retry or to fix the credentials.
-  Wrap the error of `httpbody.DecodeErrorReply` as well, so a caller can tell that the send's deadline ended during the read.
+  Write the error with `httpbody.RefusalError`, which puts the status first and then the reason or the read error.
+  Pass it the error of `httpbody.DecodeErrorReply` as well, so a caller can tell that the send's deadline ended during the read.
   A wait that the reply's headers ask for applies even when the body cannot be read.
 - Pass the error of building or sending a request through `redact.URLError` from `internal/redact`.
   Pass the error of an OAuth2 token request through `oauthredact.TokenError` from `internal/redact/oauthredact` instead, with the token URL, the client ID and every secret the request carried.

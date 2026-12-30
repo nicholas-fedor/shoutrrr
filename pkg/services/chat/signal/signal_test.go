@@ -550,19 +550,19 @@ func TestSendErrors(t *testing.T) {
 			name:      "bad request",
 			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"error":"Couldn't process request - please provide a valid number"}`},
 			wantErr:   ErrSendFailed,
-			wantError: "failed to send Signal message: server returned status 400 Bad Request: Couldn't process request - please provide a valid number",
+			wantError: "failed to send Signal message: 400 Bad Request: Couldn't process request - please provide a valid number",
 		},
 		{
 			name:      "server error without a body",
 			response:  cannedResponse{statusCode: http.StatusInternalServerError},
 			wantErr:   ErrSendFailed,
-			wantError: "failed to send Signal message: server returned status 500 Internal Server Error",
+			wantError: "failed to send Signal message: 500 Internal Server Error",
 		},
 		{
 			name:      "redirect",
 			response:  cannedResponse{statusCode: http.StatusFound},
 			wantErr:   ErrSendFailed,
-			wantError: "failed to send Signal message: server returned status 302 Found",
+			wantError: "failed to send Signal message: 302 Found",
 		},
 		{
 			name:      "transport error",
@@ -624,7 +624,7 @@ func TestSendContinuesAfterFailedRequest(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrSendFailed)
 	require.ErrorIs(t, err, errTransport)
-	require.EqualError(t, err, "failed to send Signal message: server returned status 400 Bad Request: Failed to send message\n"+
+	require.EqualError(t, err, "failed to send Signal message: 400 Bad Request: Failed to send message\n"+
 		`sending HTTP request: Post "https://localhost:8080": transport failure`)
 	assert.Len(t, *captured, 3)
 }
