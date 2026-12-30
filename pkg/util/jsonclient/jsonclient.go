@@ -564,13 +564,12 @@ func parseResponse(res *http.Response, response any) error {
 	}
 
 	body, err := httpbody.Read(res.Body)
-	if err != nil {
-		err = fmt.Errorf("%w: %v: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), err)
-	} else {
-		err = fmt.Errorf("%w: %v", ErrUnexpectedStatus, redact.Status(res.StatusCode))
-	}
 
-	return Error{StatusCode: res.StatusCode, Body: string(body), err: err}
+	return Error{
+		StatusCode: res.StatusCode,
+		Body:       string(body),
+		err:        httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, "", err),
+	}
 }
 
 // encodeRequest encodes a request as JSON.

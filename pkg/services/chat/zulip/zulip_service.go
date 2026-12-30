@@ -420,20 +420,14 @@ func (s *Service) doSend(ctx context.Context, httpClient types.HTTPClient, confi
 
 	if res.StatusCode != http.StatusOK {
 		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
-		if err != nil {
-			return fmt.Errorf("failed to send zulip message: %w: %s: %w", ErrResponseStatusFailure, redact.Status(res.StatusCode), err)
-		}
 
 		reason := redact.ServerText(reply.Msg, req)
-		if reason == "" {
-			return fmt.Errorf("failed to send zulip message: %w: %s", ErrResponseStatusFailure, redact.Status(res.StatusCode))
-		}
-
-		if code := redact.ServerText(reply.Code, req); code != "" {
+		if code := redact.ServerText(reply.Code, req); reason != "" && code != "" {
 			reason += " (" + code + ")"
 		}
 
-		return fmt.Errorf("failed to send zulip message: %w: %s: %s", ErrResponseStatusFailure, redact.Status(res.StatusCode), reason)
+		return fmt.Errorf("failed to send zulip message: %w",
+			httpbody.RefusalError(ErrResponseStatusFailure, res.StatusCode, reason, err))
 	}
 
 	return nil

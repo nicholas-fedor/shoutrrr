@@ -273,15 +273,8 @@ func (s *Service) sendAlert(ctx context.Context, serviceURL, apiKey string, payl
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode > httpSuccessMax {
 		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
-		if err != nil {
-			return fmt.Errorf("%w: %s: %w", ErrUnexpectedStatus, redact.Status(resp.StatusCode), err)
-		}
 
-		if reason := redact.ServerText(reply.reason(), req); reason != "" {
-			return fmt.Errorf("%w: %s - %s", ErrUnexpectedStatus, redact.Status(resp.StatusCode), reason)
-		}
-
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(resp.StatusCode))
+		return httpbody.RefusalError(ErrUnexpectedStatus, resp.StatusCode, redact.ServerText(reply.reason(), req), err)
 	}
 
 	return nil

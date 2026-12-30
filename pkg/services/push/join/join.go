@@ -216,7 +216,7 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 			return fmt.Errorf("reading response body: %w", readErr)
 		}
 
-		return fmt.Errorf("%w: %q, response status %q: %w", ErrSendFailed, devices, redact.Status(res.StatusCode), readErr)
+		return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, devices), res.StatusCode, "", readErr)
 	}
 
 	var response apiResponse
@@ -242,15 +242,10 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 		}
 	}
 
-	if message := redact.ServerText(response.ErrorMessage, req); decodeErr == nil && message != "" {
-		return fmt.Errorf(
-			"%w: %q, response status %q: %s",
-			ErrSendFailed,
-			devices,
-			redact.Status(res.StatusCode),
-			message,
-		)
+	var reason string
+	if decodeErr == nil {
+		reason = redact.ServerText(response.ErrorMessage, req)
 	}
 
-	return fmt.Errorf("%w: %q, response status %q", ErrSendFailed, devices, redact.Status(res.StatusCode))
+	return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, devices), res.StatusCode, reason, nil)
 }

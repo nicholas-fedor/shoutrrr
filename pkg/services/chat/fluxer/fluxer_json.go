@@ -3,7 +3,6 @@ package fluxer
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -175,19 +174,20 @@ func (b *errorBody) reason() string {
 //     reply that is not Fluxer's error JSON, or that cannot be read, gives the
 //     status alone.
 func statusError(req *http.Request, res *http.Response) error {
-	var body errorBody
+	var (
+		body   errorBody
+		reason string
+	)
 
 	// The status decides the outcome. A reply that cannot be decoded changes
 	// only what the error can quote.
 	if httpbody.DecodeJSON(res.Body, &body) == nil {
 		// A webhook token has the form of a code, so a reply can repeat it as one.
 		_, token, _ := strings.CutLast(req.URL.Path, "/")
-		if reason := redact.ServerText(body.reason(), req, token); reason != "" {
-			return fmt.Errorf("%w: %s: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode), reason)
-		}
+		reason = redact.ServerText(body.reason(), req, token)
 	}
 
-	return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(res.StatusCode))
+	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, reason, nil)
 }
 
 // isName reports whether text is safe to quote as an error code or a field

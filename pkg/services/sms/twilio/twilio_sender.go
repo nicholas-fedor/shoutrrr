@@ -202,13 +202,11 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 //     that breaks off or is oversized.
 func parseAPIError(req *http.Request, res *http.Response) error {
 	apiErr, err := httpbody.DecodeErrorReply[apiErrorResponse](res.Body)
-	if err != nil {
-		return fmt.Errorf("%w: response status %q: %w", ErrSendFailed, redact.Status(res.StatusCode), err)
+
+	reason := redact.ServerText(apiErr.Message, req)
+	if reason != "" {
+		reason += fmt.Sprintf(" (code %d)", apiErr.Code)
 	}
 
-	if message := redact.ServerText(apiErr.Message, req); message != "" {
-		return fmt.Errorf("%w: response status %q: %s (code %d)", ErrSendFailed, redact.Status(res.StatusCode), message, apiErr.Code)
-	}
-
-	return fmt.Errorf("%w: response status %q", ErrSendFailed, redact.Status(res.StatusCode))
+	return httpbody.RefusalError(ErrSendFailed, res.StatusCode, reason, err)
 }

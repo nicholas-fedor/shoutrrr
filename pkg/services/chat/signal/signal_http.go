@@ -209,13 +209,10 @@ func (s *Service) setAuthentication(req *http.Request, config *Config) {
 //     The read error follows when the reply breaks off.
 func refusalError(req *http.Request, res *http.Response) error {
 	reply, err := httpbody.DecodeErrorReply[sendErrorResponse](res.Body)
-	if err != nil {
-		return fmt.Errorf("%w: server returned status %s: %w", ErrSendFailed, redact.Status(res.StatusCode), err)
-	}
 
 	message := redact.ServerText(reply.Error, req)
 	if message == "" {
-		return fmt.Errorf("%w: server returned status %s", ErrSendFailed, redact.Status(res.StatusCode))
+		return httpbody.RefusalError(ErrSendFailed, res.StatusCode, "", err)
 	}
 
 	var details []string
@@ -242,5 +239,5 @@ func refusalError(req *http.Request, res *http.Response) error {
 		message += " (" + strings.Join(details, "; ") + ")"
 	}
 
-	return fmt.Errorf("%w: server returned status %s: %s", ErrSendFailed, redact.Status(res.StatusCode), message)
+	return httpbody.RefusalError(ErrSendFailed, res.StatusCode, message, nil)
 }

@@ -296,16 +296,10 @@ func (s *Service) sendToDevice(ctx context.Context, device, message string, conf
 		return nil
 	}
 
-	reason := redact.ServerText(strings.Join(response.Errors, ", "), req, config.Token, config.User)
-	if decoded && reason != "" {
-		return fmt.Errorf(
-			"%w: %q, response status %q: %s",
-			ErrSendFailed,
-			device,
-			redact.Status(res.StatusCode),
-			reason,
-		)
+	var reason string
+	if decoded {
+		reason = redact.ServerText(strings.Join(response.Errors, ", "), req, config.Token, config.User)
 	}
 
-	return fmt.Errorf("%w: %q, response status %q", ErrSendFailed, device, redact.Status(res.StatusCode))
+	return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, device), res.StatusCode, reason, nil)
 }

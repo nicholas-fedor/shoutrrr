@@ -332,15 +332,8 @@ func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *Event
 	// Check if the response status indicates success (2xx)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
-		if err != nil {
-			return fmt.Errorf("%w: %s: %w", errPagerDutyNotificationFailed, redact.Status(resp.StatusCode), err)
-		}
 
-		if reason := redact.ServerText(reply.reason(), req, payload.RoutingKey); reason != "" {
-			return fmt.Errorf("%w: %s: %s", errPagerDutyNotificationFailed, redact.Status(resp.StatusCode), reason)
-		}
-
-		return fmt.Errorf("%w: %s", errPagerDutyNotificationFailed, redact.Status(resp.StatusCode))
+		return httpbody.RefusalError(errPagerDutyNotificationFailed, resp.StatusCode, redact.ServerText(reply.reason(), req, payload.RoutingKey), err)
 	}
 
 	return nil
