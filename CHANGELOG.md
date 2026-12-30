@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update binwiederhier/ntfy:latest docker digest to 08ef0c0 by @renovate[bot] in [#2690](https://github.com/nicholas-fedor/shoutrrr/pull/2690)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1229.162338 by @renovate[bot] in [#2668](https://github.com/nicholas-fedor/shoutrrr/pull/2668)
 - Update peter-evans/create-pull-request action to v8.1.5 by @renovate[bot] in [#2669](https://github.com/nicholas-fedor/shoutrrr/pull/2669)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1229.53243 by @renovate[bot] in [#2666](https://github.com/nicholas-fedor/shoutrrr/pull/2666)
