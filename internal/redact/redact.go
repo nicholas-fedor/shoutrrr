@@ -577,7 +577,7 @@ func redactCause(cause error) error {
 	}
 
 	msg := cause.Error()
-	redacted := redactTokenRefusal(msg)
+	redacted, tokenError := redactTokenRefusal(msg)
 
 	// Most causes, such as a timeout or a refused connection, hold neither a
 	// quoted string nor a URL.
@@ -591,7 +591,18 @@ func redactCause(cause error) error {
 			}
 		}
 
-		redacted = redacted[:from] + redactQuoted(redacted[from:])
+		unsafe := redacted[from:]
+
+		// The quoted text of a server can repeat a token error, so the cut can remove
+		// the closing quote. The text after the last quote is safe only when it is
+		// nothing but the token error.
+		if first := strings.IndexAny(unsafe, quotes); first >= 0 && tokenError != "" {
+			if tail := unsafe[strings.LastIndexAny(unsafe, quotes)+1:]; tail != ": "+tokenError {
+				unsafe += unsafe[first : first+1]
+			}
+		}
+
+		redacted = redacted[:from] + redactQuoted(unsafe)
 	}
 
 	if strings.Contains(redacted, "json: cannot unmarshal number ") {
@@ -619,8 +630,10 @@ func redactCause(cause error) error {
 //   - text: the message to redact.
 //
 // Returns:
-//   - string: the message without the reply, or text itself when it holds none.
-func redactTokenRefusal(text string) string {
+//   - shown: the message without the reply, or text itself when it holds none.
+//   - tokenError: the error that the reply belonged to, which ends the shown message. It
+//     is empty when the message holds no reply.
+func redactTokenRefusal(text string) (shown, tokenError string) { //nolint:nonamedreturns // Same-type returns need names.
 	const refusal = "oauth2: cannot fetch token"
 
 	// The texts are matched, because a check of the error's type would make every HTTP
@@ -628,24 +641,26 @@ func redactTokenRefusal(text string) string {
 	before, reply, _ := strings.Cut(text, refusal+": ")
 
 	if status, _, found := strings.Cut(reply, "\nResponse: "); found {
-		text = before + refusal
+		tokenError = refusal
 
 		// A custom transport can give a reply whose status text has no code.
 		digits, _, _ := strings.Cut(status, " ")
 		if code, err := strconv.Atoi(digits); err == nil && len(digits) == len("200") {
-			text += ": " + Status(code)
+			tokenError += ": " + Status(code)
 		}
+
+		text = before + tokenError
 	}
 
 	// A reply can repeat the text of either kind of error. The reply to a refused request
 	// is already cut here, so a Google error is found only when it starts before that reply.
 	if strings.Contains(text, "oauth2/google") || strings.Contains(text, "downscope: ") {
 		if match := googlePattern.FindStringSubmatchIndex(text); match != nil {
-			return text[:match[3]]
+			return text[:match[3]], text[match[2]:match[3]]
 		}
 	}
 
-	return text
+	return text, tokenError
 }
 
 // redactQuoted replaces everything between the first quote in text and the last.

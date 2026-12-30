@@ -583,6 +583,62 @@ func TestURLErrorNestedTokenReply(t *testing.T) {
 	}
 }
 
+// TestURLErrorCutQuote verifies that the quoted text of a server stays hidden when it
+// repeats the text of a token error. The cut then removes its closing quote. A quote that
+// is closed before the token error leaves that error readable.
+func TestURLErrorCutQuote(t *testing.T) {
+	t.Parallel()
+
+	const google = "oauth2/google: status code 403"
+
+	// tests lists each message with what is shown of it.
+	tests := map[string]struct {
+		message string
+		want    string
+	}{
+		"open quote": {
+			message: "malformed HTTP response " + strconv.Quote(testSecret+" "+google+": "+testSecret),
+			want:    `malformed HTTP response "` + Placeholder + `"`,
+		},
+		"open quote with escaped quotes": {
+			message: "malformed HTTP response " + strconv.Quote(`\"`+testSecret+`" `+testSecret+`" `+google+": "+testSecret),
+			want:    `malformed HTTP response "` + Placeholder + `"`,
+		},
+		"open backtick": {
+			message: "oauth2: cannot parse json: invalid text `\"" + testSecret + "\" " + testSecret + " " + google + ": " + testSecret + "`",
+			want:    "oauth2: cannot parse json: invalid text `" + Placeholder + "`",
+		},
+		"open quote after a lone one": {
+			message: `oauth2: cannot parse json: invalid character '"': malformed HTTP response "` + testSecret + " " + google + ": " + testSecret + `"`,
+			want:    `oauth2: cannot parse json: invalid character '"` + Placeholder + `"`,
+		},
+		"open quote before a refusal": {
+			message: "oauth2: cannot parse json: invalid text `" + testSecret + " oauth2: cannot fetch token: 400\nResponse: " + testSecret + "`",
+			want:    "oauth2: cannot parse json: invalid text `" + Placeholder + "`",
+		},
+		"open quote after a closed one": {
+			message: `Location header "` + testSecret + `": invalid port "` + testSecret + " " + google + ": " + testSecret + `"`,
+			want:    `Location header "` + Placeholder + `"`,
+		},
+		"closed quote before a refusal": {
+			message: `invalid port "` + testSecret + `": oauth2: cannot fetch token: 400` + "\nResponse: " + testSecret,
+			want:    `invalid port "` + Placeholder + `": oauth2: cannot fetch token: 400 Bad Request`,
+		},
+		"closed quote": {
+			message: "malformed HTTP response " + strconv.Quote(testSecret+`"\`) + ": " + google + `: "` + testSecret + `"`,
+			want:    `malformed HTTP response "` + Placeholder + `": ` + google,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.EqualError(t, URLError(errors.New(tt.message)), tt.want)
+		})
+	}
+}
+
 // TestURLErrorTokenRefusalWithoutStatus verifies that the reply is cut from the error
 // of a refused token request whose status text holds no code. Only a custom transport
 // gives such a reply.
