@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Limit the size of packets from the broker by @nicholas-fedor in [#2683](https://github.com/nicholas-fedor/shoutrrr/pull/2683)
 - Stop a server that never stops sending by @nicholas-fedor in [#2681](https://github.com/nicholas-fedor/shoutrrr/pull/2681)
 - Limit how much a mail server can send by @nicholas-fedor in [#2679](https://github.com/nicholas-fedor/shoutrrr/pull/2679)
 - Stop warning about the connection after a failed login by @nicholas-fedor in [#2677](https://github.com/nicholas-fedor/shoutrrr/pull/2677)
