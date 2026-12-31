@@ -3,8 +3,12 @@ package mqtt
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/nicholas-fedor/mqtt-client/websocket"
+
+	coder "github.com/coder/websocket"
 	mqttclient "github.com/nicholas-fedor/mqtt-client"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
@@ -105,4 +109,40 @@ func brokerError(err error, credential string) error {
 	cleaned.ServerReference = redact.ServerText(refusal.ServerReference, nil, credential)
 
 	return redact.WithMessage(err, strings.ReplaceAll(err.Error(), refusal.Error(), cleaned.Error()))
+}
+
+// closeError removes the credential of the login from the server's reason for ending a
+// WebSocket connection, which can repeat it. It also puts that reason on one line and cuts
+// it to 500 characters.
+//
+// Parameters:
+//   - err: the error of the connection, which may be nil.
+//   - credential: the password of the login, or the username of one without a password.
+//
+// Returns:
+//   - error: err when it holds no such reason, or one that needs no change. Otherwise an
+//     error with the cleaned message, which matches the same errors with errors.Is.
+func closeError(err error, credential string) error {
+	var reason string
+
+	if closing, ok := errors.AsType[*websocket.CloseError](err); ok {
+		reason = closing.Reason
+	} else if orderly, ok := errors.AsType[coder.CloseError](err); ok {
+		// A server that goes away in the middle of a message gives only this error.
+		reason = orderly.Reason
+	} else {
+		return err
+	}
+
+	cleaned := redact.ServerText(reason, nil, credential)
+
+	// An error with another message counts as an error of the network. After a failed write,
+	// the client reports that failure in place of such an error, so the reason would be lost.
+	if cleaned == reason {
+		return err
+	}
+
+	// The message has the reason in quotes. Only the reason is searched, because the
+	// credential can be a word that the library uses too, such as status.
+	return redact.WithMessage(err, strings.ReplaceAll(err.Error(), strconv.Quote(reason), strconv.Quote(cleaned)))
 }

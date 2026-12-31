@@ -189,8 +189,9 @@ func (s *Service) Send(message string, params *types.Params) error {
 // Params apply to this send only. A send that opens the connection uses its own client
 // ID, session and TLS settings for it. A send that reuses the connection applies only
 // its QoS and retain flag. A send at QoS 1 or 2 replaces a connection that a send at QoS 0
-// has opened with a clean session. When the broker cannot be reached or refuses the login,
-// the next send opens the connection instead.
+// has opened with a clean session. A send at QoS 2 replaces one that goes on with
+// the session of an earlier client. When the broker cannot be reached or refuses the
+// login, the next send opens the connection instead.
 //
 // ctx bounds the wait for the connection and the publish. A context without a
 // deadline is bounded by the budget that [Service.ServiceTimeout] reports. The
@@ -389,12 +390,11 @@ func (s *Service) clientConfigLocked(ctx context.Context, config *Config) mqttcl
 
 	//nolint:exhaustruct_v5 // The library's defaults suit the other fields.
 	settings := mqttclient.Config{
-		Address:   server,
-		ClientID:  s.connectionClientIDLocked(config),
-		Username:  config.Username,
-		KeepAlive: keepAliveInterval,
-		// Without a clean session, the broker goes on with the one it has.
-		AdoptSession:      !config.CleanSession,
+		Address:           server,
+		ClientID:          s.connectionClientIDLocked(config),
+		Username:          config.Username,
+		KeepAlive:         keepAliveInterval,
+		AdoptSession:      config.adoptsSession(),
 		MaximumPacketSize: maxPacketSize,
 		Retry:             retryDelay,
 		OnConnect: func(connected mqttclient.Connection) {
@@ -561,20 +561,24 @@ func (s *Service) newConnectionLocked(ctx context.Context, config *Config) (*con
 		return nil, fmt.Errorf("creating the MQTT client: %w", err)
 	}
 
-	return &connection{
+	conn := &connection{
 		client:      client,
 		idleTimer:   nil,
 		logger:      s.Slog(),
 		lastUsed:    time.Time{},
 		credential:  config.credential(),
 		opened:      atomic.Bool{},
+		adopted:     atomic.Bool{},
 		sends:       sync.WaitGroup{},
 		activeSends: 0,
 		hasSession:  config.needsSession(),
 		// Nobody can go on with a session whose client ID was random. A 3.1.1 broker
 		// would keep it for good.
 		keepSession: !config.CleanSession && config.ClientID != "",
-	}, nil
+	}
+	conn.adopted.Store(config.adoptsSession())
+
+	return conn, nil
 }
 
 // releaseConnection ends a send started with [Service.acquireConnection]. The last send
