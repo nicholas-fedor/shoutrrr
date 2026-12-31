@@ -11,6 +11,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -157,7 +158,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return ErrMessageMissing
 	}
 
-	return s.sendAlert(ctx, config.alertURL(), config.APIKey, &payload)
+	return s.sendAlert(ctx, &config, &payload)
 }
 
 // SetHTTPClient sets a custom HTTP client for the service.
@@ -243,25 +244,24 @@ func newAlertPayload(message string, payloadFields *Config) AlertPayload {
 	return result
 }
 
-// sendAlert sends an alert to OpsGenie using the specified URL and API key.
+// sendAlert sends an alert to OpsGenie.
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
-//   - serviceURL: the alert API URL.
-//   - apiKey: the OpsGenie API key.
+//   - config: the config of the send, with the alert API URL and the API key.
 //   - payload: the alert payload.
 //
 // Returns:
 //   - error: the encoding or request error, or [ErrUnexpectedStatus] for a
 //     non-success status, with the message and the invalid fields of OpsGenie's
 //     error reply.
-func (s *Service) sendAlert(ctx context.Context, serviceURL, apiKey string, payload *AlertPayload) error {
-	req, err := jsonclient.NewRequest(ctx, http.MethodPost, serviceURL, payload)
+func (s *Service) sendAlert(ctx context.Context, config *Config, payload *AlertPayload) error {
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, config.alertURL(), payload)
 	if err != nil {
 		return err
 	}
 
-	req.Header.Set("Authorization", "GenieKey "+apiKey)
+	req.Header.Set("Authorization", "GenieKey "+config.APIKey)
 
 	resp, err := s.client.Client().Do(req)
 	if err != nil {
@@ -274,7 +274,7 @@ func (s *Service) sendAlert(ctx context.Context, serviceURL, apiKey string, payl
 	if resp.StatusCode < http.StatusOK || resp.StatusCode > httpSuccessMax {
 		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
 
-		return httpbody.RefusalError(ErrUnexpectedStatus, resp.StatusCode, redact.ServerText(reply.reason(), req), err)
+		return httpbody.RefusalError(ErrUnexpectedStatus, resp.StatusCode, redact.ServerText(reply.reason(), req, configredact.Secrets(config)...), err)
 	}
 
 	return nil

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
 )
@@ -45,7 +46,7 @@ func (s *Service) sendRequest(
 	}
 
 	if err := jsonclient.Do(client, req, &httpbody.UnneededReply{}); err != nil {
-		return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err, req, config.Token))
+		return fmt.Errorf("%w: %w", ErrSendFailed, serverError(err, req, config))
 	}
 
 	return nil
@@ -57,18 +58,19 @@ func (s *Service) sendRequest(
 // Parameters:
 //   - err: the request error.
 //   - req: the request, whose credentials are removed from the server's texts.
-//   - token: the application token, which the request can hold in a header.
+//   - config: the config of the send, whose credentials are removed too.
 //
 // Returns:
 //   - error: err wrapped with the Gotify error, or err when its body holds none.
-func serverError(err error, req *http.Request, token string) error {
+func serverError(err error, req *http.Request, config *Config) error {
 	errorRes := &responseError{}
 	if !jsonclient.ErrorResponse(err, errorRes) || errorRes.Name == "" {
 		return err
 	}
 
-	errorRes.Name = redact.ServerText(errorRes.Name, req, token)
-	errorRes.Description = redact.ServerText(errorRes.Description, req, token)
+	secrets := configredact.Secrets(config)
+	errorRes.Name = redact.ServerText(errorRes.Name, req, secrets...)
+	errorRes.Description = redact.ServerText(errorRes.Description, req, secrets...)
 
 	return fmt.Errorf("%w: %w", err, errorRes)
 }

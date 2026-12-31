@@ -11,6 +11,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -198,7 +199,7 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
 		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
 
-		return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(reply.Message, req), err)
+		return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(reply.Message, req, configredact.Secrets(config)...), err)
 	}
 
 	return nil

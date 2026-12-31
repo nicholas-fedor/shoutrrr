@@ -10,6 +10,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -134,7 +135,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		func(ctx context.Context, target string) error {
 			push.SetTarget(target)
 
-			if err := doSend(ctx, client, config.Token, push); err != nil {
+			if err := doSend(ctx, client, &config, push); err != nil {
 				return fmt.Errorf("sending to target %q: %w", target, err)
 			}
 
@@ -180,19 +181,19 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
 //   - client: the HTTP client of the send.
-//   - token: the access token, which authenticates the request whichever HTTP
-//     client sends it.
+//   - config: the config of the send. Its access token authenticates the request
+//     whichever HTTP client sends it.
 //   - push: the push, with its target set.
 //
 // Returns:
 //   - error: the API error or the request error.
-func doSend(ctx context.Context, client types.HTTPClient, token string, push *PushRequest) error {
+func doSend(ctx context.Context, client types.HTTPClient, config *Config, push *PushRequest) error {
 	req, err := jsonclient.NewRequest(ctx, http.MethodPost, pushesEndpoint, push)
 	if err != nil {
 		return fmt.Errorf("failed to push: %w", err)
 	}
 
-	req.Header.Set("Access-Token", token)
+	req.Header.Set("Access-Token", config.Token)
 
 	err = jsonclient.Do(client, req, &httpbody.UnneededReply{})
 	if err != nil {
@@ -200,7 +201,7 @@ func doSend(ctx context.Context, client types.HTTPClient, token string, push *Pu
 		// as a proxy's, is not the API's error.
 		errorResponse := &ResponseError{}
 		if jsonclient.ErrorResponse(err, errorResponse) && errorResponse.ErrorData.Message != "" {
-			errorResponse.ErrorData.Message = redact.ServerText(errorResponse.ErrorData.Message, req, token)
+			errorResponse.ErrorData.Message = redact.ServerText(errorResponse.ErrorData.Message, req, configredact.Secrets(config)...)
 
 			return fmt.Errorf("API error: %w: %w", err, errorResponse)
 		}

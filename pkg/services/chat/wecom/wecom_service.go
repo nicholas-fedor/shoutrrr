@@ -12,6 +12,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -185,7 +186,7 @@ func (s *Service) doSend(ctx context.Context, config Config, message string) err
 	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
 	defer func() { _ = resp.Body.Close() }()
 
-	return s.handleResponse(req, resp)
+	return s.handleResponse(req, resp, &config)
 }
 
 // getRequestBody constructs the request body for the WeCom API, with each
@@ -235,12 +236,13 @@ func splitMentions(list string) []string {
 //     Its context is passed to the log records.
 //   - resp: the API response. At most [httpbody.MaxSize]+1 bytes of its body
 //     are read.
+//   - config: the config of the send, whose credentials are removed too.
 //
 // Returns:
 //   - error: [ErrSendFailed] for an error status, or for a nonzero or missing
 //     error code. Otherwise the error from decoding the body, which wraps
 //     [httpbody.ErrTooLarge] for an oversized body.
-func (s *Service) handleResponse(req *http.Request, resp *http.Response) error {
+func (s *Service) handleResponse(req *http.Request, resp *http.Response, config *Config) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, redact.Status(resp.StatusCode))
 	}
@@ -261,7 +263,7 @@ func (s *Service) handleResponse(req *http.Request, resp *http.Response) error {
 			"%w: server returned error code %d: %s",
 			ErrSendFailed,
 			*response.ErrCode,
-			redact.ServerText(response.ErrMsg, req),
+			redact.ServerText(response.ErrMsg, req, configredact.Secrets(config)...),
 		)
 	}
 

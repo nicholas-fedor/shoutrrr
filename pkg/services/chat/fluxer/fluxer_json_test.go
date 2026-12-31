@@ -156,7 +156,7 @@ func TestStatusError(t *testing.T) {
 			t.Parallel()
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPostURL, http.NoBody)
-			err := statusError(req, &http.Response{StatusCode: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))})
+			err := statusError(req, &http.Response{StatusCode: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))}, &Config{})
 
 			require.ErrorIs(t, err, ErrUnexpectedStatus)
 			assert.EqualError(t, err, tt.want)
@@ -173,7 +173,7 @@ func TestStatusErrorUnreadableReply(t *testing.T) {
 	body := io.MultiReader(strings.NewReader(`{"code":"UNKNOWN_WEBHOOK"`), iotest.ErrReader(errTransport))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, testPostURL, http.NoBody)
-	err := statusError(req, &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(body)})
+	err := statusError(req, &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(body)}, &Config{})
 
 	require.ErrorIs(t, err, ErrUnexpectedStatus)
 	require.ErrorIs(t, err, errTransport)

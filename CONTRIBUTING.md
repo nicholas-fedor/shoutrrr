@@ -250,9 +250,10 @@ Every service follows the same rules, so services behave alike for users and for
   The text after the code is the server's own and can repeat a credential of the request.
 - Show only the provider's own error message from a reply, such as the `message` in its error JSON.
   Decode it from the JSON that the provider documents with `httpbody.DecodeErrorReply`, or with `jsonclient.ErrorResponse` after a `jsonclient` request.
-  Pass it through `redact.ServerText` with the request.
-  Pass every credential that is not in the request's URL query, user information or `Authorization` header as well, such as a token in the path or in the body.
-  Pass a credential in the query too when it can be shorter than 6 characters, because `redact.ServerText` keeps a value that short.
+  Pass it through `redact.ServerText` with the request and `configredact.Secrets` of the send's config, from `internal/redact/configredact`.
+  That removes the value of every config field with a `sensitive:"true"` tag, so a new credential needs only the tag.
+  Pass a credential from anywhere else as well, such as one the service makes for the send, unless it is in the request's URL query, user information or `Authorization` header.
+  Pass such a credential in the query too when it can be shorter than 6 characters, because `redact.ServerText` keeps a value that short.
   The same applies to text that a reply adds to a log record.
 - Some providers document plain text instead of JSON, such as `invalid_payload` and the other error codes of Slack's webhooks.
   Read such a reply with `httpbody.Read` and show it only when it has the documented form.

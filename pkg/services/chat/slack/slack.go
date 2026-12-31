@@ -14,6 +14,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -181,7 +182,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 	}
 
 	if !response.Ok {
-		if reason := redact.ServerText(response.Error, req); reason != "" {
+		if reason := redact.ServerText(response.Error, req, configredact.Secrets(config)...); reason != "" {
 			return fmt.Errorf("%w: %s", ErrAPIResponseFailure, reason)
 		}
 
@@ -192,7 +193,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, payload *MessageP
 	// a logger that records it.
 	if response.Warning != "" && s.Slog().Enabled(ctx, slog.LevelWarn) {
 		s.LogAttrs(ctx, slog.LevelWarn, "API returned a warning",
-			slog.String(logging.KeyWarning, redact.ServerText(response.Warning, req)))
+			slog.String(logging.KeyWarning, redact.ServerText(response.Warning, req, configredact.Secrets(config)...)))
 	}
 
 	return nil

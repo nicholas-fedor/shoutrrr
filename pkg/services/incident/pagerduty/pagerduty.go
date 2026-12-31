@@ -14,6 +14,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -168,13 +169,7 @@ func (s *Service) SendContext(
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
 	defer cancel()
 
-	endpointURL := (&url.URL{
-		Scheme: "https",
-		Host:   serviceurl.JoinHostPortNumber(config.Host, int(config.Port)),
-		Path:   eventEndpointPath,
-	}).String()
-
-	return s.sendAlert(ctx, endpointURL, &payload)
+	return s.sendAlert(ctx, &config, &payload)
 }
 
 // SendWithContext delivers a notification message with the provided context.
@@ -293,18 +288,18 @@ func newEventPayload(message string, payloadFields *Config) (EventPayload, error
 	return result, nil
 }
 
-// sendAlert sends an alert payload to the specified PagerDuty endpoint URL.
+// sendAlert sends an alert payload to the PagerDuty Events API.
 //
 // Parameters:
 //   - ctx: cancellation for the request.
-//   - endpoint: the PagerDuty events URL.
+//   - config: the config of the send, with the host of the events URL.
 //   - payload: the event to send.
 //
 // Returns:
 //   - error: an error for an encoded event over 512 KB, before any request. An
 //     error for a status outside 2xx, with the status and what PagerDuty's
 //     error reply says is wrong. Otherwise the encoding or request error.
-func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *EventPayload) error {
+func (s *Service) sendAlert(ctx context.Context, config *Config, payload *EventPayload) error {
 	// Marshal the payload into JSON format
 	jsonBody, err := json.Marshal(payload, jsonopts.Default)
 	if err != nil {
@@ -314,6 +309,12 @@ func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *Event
 	if len(jsonBody) > maxEventSize {
 		return fmt.Errorf("%w: %d bytes", errEventTooLarge, len(jsonBody))
 	}
+
+	endpoint := (&url.URL{
+		Scheme: "https",
+		Host:   serviceurl.JoinHostPortNumber(config.Host, int(config.Port)),
+		Path:   eventEndpointPath,
+	}).String()
 
 	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, endpoint, jsonBody)
 	if err != nil {
@@ -333,7 +334,7 @@ func (s *Service) sendAlert(ctx context.Context, endpoint string, payload *Event
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
 
-		return httpbody.RefusalError(errPagerDutyNotificationFailed, resp.StatusCode, redact.ServerText(reply.reason(), req, payload.RoutingKey), err)
+		return httpbody.RefusalError(errPagerDutyNotificationFailed, resp.StatusCode, redact.ServerText(reply.reason(), req, configredact.Secrets(config)...), err)
 	}
 
 	return nil

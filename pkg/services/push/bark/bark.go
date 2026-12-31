@@ -13,6 +13,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -327,7 +328,7 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 			status = int(response.Code)
 		}
 
-		response.Message = redact.ServerText(response.Message, httpReq, config.DeviceKey)
+		response.Message = redact.ServerText(response.Message, httpReq, configredact.Secrets(config)...)
 		if response.Message != "" {
 			return fmt.Errorf("%s: %w", redact.Status(status), &response)
 		}

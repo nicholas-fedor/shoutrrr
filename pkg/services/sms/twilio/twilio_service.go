@@ -136,7 +136,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		config.ToNumbers,
 		recipientBudget,
 		func(ctx context.Context, toNumber string) error {
-			if err := s.sendToRecipient(ctx, &request, toNumber); err != nil {
+			if err := s.sendToRecipient(ctx, &config, &request, toNumber); err != nil {
 				return fmt.Errorf("sending to %s: %w", toNumber, err)
 			}
 

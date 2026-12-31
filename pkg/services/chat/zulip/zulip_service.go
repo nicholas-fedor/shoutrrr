@@ -15,6 +15,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -421,8 +422,10 @@ func (s *Service) doSend(ctx context.Context, httpClient types.HTTPClient, confi
 	if res.StatusCode != http.StatusOK {
 		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
 
-		reason := redact.ServerText(reply.Msg, req)
-		if code := redact.ServerText(reply.Code, req); reason != "" && code != "" {
+		secrets := configredact.Secrets(config)
+
+		reason := redact.ServerText(reply.Msg, req, secrets...)
+		if code := redact.ServerText(reply.Code, req, secrets...); reason != "" && code != "" {
 			reason += " (" + code + ")"
 		}
 

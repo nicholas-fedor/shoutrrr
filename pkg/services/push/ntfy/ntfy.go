@@ -13,6 +13,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -254,8 +255,9 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 		// such as a proxy's, is not ntfy's error.
 		response := &apiResponseError{}
 		if jsonclient.ErrorResponse(err, response) && (response.Code != 0 || response.Message != "") {
-			response.Message = redact.ServerText(response.Message, req)
-			response.Link = redact.ServerText(response.Link, req)
+			secrets := configredact.Secrets(config)
+			response.Message = redact.ServerText(response.Message, req, secrets...)
+			response.Link = redact.ServerText(response.Link, req, secrets...)
 
 			return fmt.Errorf("%w: %w", err, response)
 		}

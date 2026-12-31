@@ -476,7 +476,7 @@ func TestRefusalError(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://signal.example.com/v2/send", http.NoBody)
 			req.Header.Set("Authorization", "Bearer SECRETtoken")
 
-			err := refusalError(req, &http.Response{StatusCode: tt.statusCode, Body: io.NopCloser(strings.NewReader(tt.body))})
+			err := refusalError(req, &http.Response{StatusCode: tt.statusCode, Body: io.NopCloser(strings.NewReader(tt.body))}, &Config{Token: "SECRETtoken"})
 
 			require.ErrorIs(t, err, ErrSendFailed)
 			assert.EqualError(t, err, tt.want)

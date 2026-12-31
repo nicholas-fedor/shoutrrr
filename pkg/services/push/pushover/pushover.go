@@ -13,6 +13,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -302,7 +303,7 @@ func (s *Service) sendToDevice(ctx context.Context, device, message string, conf
 		response, readErr = httpbody.DecodeErrorReply[apiResponse](res.Body)
 	}
 
-	reason := redact.ServerText(strings.Join(response.Errors, ", "), req, config.Token, config.User)
+	reason := redact.ServerText(strings.Join(response.Errors, ", "), req, configredact.Secrets(config)...)
 
 	return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, device), res.StatusCode, reason, readErr)
 }

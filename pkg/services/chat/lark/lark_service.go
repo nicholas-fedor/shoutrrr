@@ -17,6 +17,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -193,7 +194,7 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 //   - error: a payload error, [ErrLargeMessage] for a request body over
 //     [maxBodySize] bytes, or the send error.
 func (s *Service) doSend(ctx context.Context, config *Config, message string) error {
-	payload, err := s.preparePayload(message, config)
+	payload, sign, err := s.preparePayload(message, config)
 	if err != nil {
 		return err
 	}
@@ -204,7 +205,7 @@ func (s *Service) doSend(ctx context.Context, config *Config, message string) er
 		return ErrLargeMessage
 	}
 
-	return s.sendRequest(ctx, config, payload)
+	return s.sendRequest(ctx, config, payload, sign)
 }
 
 // genSign generates a signature for the request using the secret and timestamp.
@@ -289,13 +290,15 @@ func (s *Service) getRequestBody(message string, config *Config) *RequestBody {
 //     Its context is passed to the log records.
 //   - resp: the API response. At most [httpbody.MaxSize]+1 bytes of its body
 //     are read.
-//   - token: the webhook token in the URL of the request.
+//   - config: the config of the send, whose credentials are removed too.
+//   - sign: the signature in the request's body, which is removed too. A weak
+//     secret can be guessed from it.
 //
 // Returns:
 //   - error: [ErrSendFailed] for an error status, or for a nonzero or missing
 //     code. Otherwise the error from decoding the body, which wraps
 //     [httpbody.ErrTooLarge] for an oversized body.
-func (s *Service) handleResponse(req *http.Request, resp *http.Response, token string) error {
+func (s *Service) handleResponse(req *http.Request, resp *http.Response, config *Config, sign string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: unexpected status %s", ErrSendFailed, redact.Status(resp.StatusCode))
 	}
@@ -321,7 +324,7 @@ func (s *Service) handleResponse(req *http.Request, resp *http.Response, token s
 			"%w: server returned code %d: %s",
 			ErrSendFailed,
 			*code,
-			redact.ServerText(msg, req, token),
+			redact.ServerText(msg, req, append(configredact.Secrets(config), sign)...),
 		)
 	}
 
@@ -339,16 +342,17 @@ func (s *Service) handleResponse(req *http.Request, resp *http.Response, token s
 //
 // Returns:
 //   - []byte: the JSON payload.
+//   - string: the signature in the payload, or empty without a secret.
 //   - error: the encoding error.
-func (s *Service) preparePayload(message string, config *Config) ([]byte, error) {
+func (s *Service) preparePayload(message string, config *Config) ([]byte, string, error) {
 	body := s.getRequestBody(message, config)
 
 	data, err := json.Marshal(body, jsonopts.Default)
 	if err != nil {
-		return nil, fmt.Errorf("marshaling payload to JSON: %w", err)
+		return nil, "", fmt.Errorf("marshaling payload to JSON: %w", err)
 	}
 
-	return data, nil
+	return data, body.Sign, nil
 }
 
 // sendRequest performs the HTTP POST request to the Lark API and handles the response.
@@ -357,10 +361,11 @@ func (s *Service) preparePayload(message string, config *Config) ([]byte, error)
 //   - ctx: cancellation and deadline for the request.
 //   - config: the configuration for this send, with the host and the webhook token.
 //   - payload: the JSON payload.
+//   - sign: the signature in the payload, or empty.
 //
 // Returns:
 //   - error: the request error, or the error the Lark API reported.
-func (s *Service) sendRequest(ctx context.Context, config *Config, payload []byte) error {
+func (s *Service) sendRequest(ctx context.Context, config *Config, payload []byte, sign string) error {
 	postURL := "https://" + config.Host + hookPath + url.PathEscape(config.Path)
 
 	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, postURL, payload)
@@ -376,5 +381,5 @@ func (s *Service) sendRequest(ctx context.Context, config *Config, payload []byt
 	resp.Body = httpbody.Limit(resp.Body, resp.ContentLength)
 	defer func() { _ = resp.Body.Close() }()
 
-	return s.handleResponse(req, resp, config.Path)
+	return s.handleResponse(req, resp, config, sign)
 }
