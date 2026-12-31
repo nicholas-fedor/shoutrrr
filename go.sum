@@ -17,8 +17,8 @@ github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsRe
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/maxatome/go-testdeep v1.14.0 h1:rRlLv1+kI8eOI3OaBXZwb3O7xY3exRzdW5QyX48g9wI=
 github.com/maxatome/go-testdeep v1.14.0/go.mod h1:lPZc/HAcJMP92l7yI6TRz1aZN5URwUBUAfUNvrclaNM=
-github.com/nicholas-fedor/mqtt-client v0.2.0 h1:+STSookgnYBve6T4aNI3oFPSWnTaSpwTVEbYIo7N6Wg=
-github.com/nicholas-fedor/mqtt-client v0.2.0/go.mod h1:ZJmrqhYbO/8i9dZNIvw58RgquMXgcg2LLHr/N5Hi2Lo=
+github.com/nicholas-fedor/mqtt-client v0.3.0 h1:CKjpFKHIJ0+mll0Oqjj3LYUQyWH2FfdBl5phnPbtsiQ=
+github.com/nicholas-fedor/mqtt-client v0.3.0/go.mod h1:ZJmrqhYbO/8i9dZNIvw58RgquMXgcg2LLHr/N5Hi2Lo=
 github.com/nicholas-fedor/mqtt-client/websocket v0.1.1 h1:uu6g1koHIXqMqtMXF+f659gM/D2vHty8R5MmPDNsfW8=
 github.com/nicholas-fedor/mqtt-client/websocket v0.1.1/go.mod h1:7UuFaVHz4I1XlYE9hVRw8MYiQCSYaeFHdmb9eOWbbcw=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
