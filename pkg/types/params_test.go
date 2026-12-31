@@ -255,6 +255,21 @@ func TestParamsMessage(t *testing.T) {
 	})
 }
 
+// TestParamsTimestamp verifies that [Params.SetTimestamp] stores a time in any
+// zone under [TimestampKey] as whole Unix seconds. The zero time removes the
+// param.
+func TestParamsTimestamp(t *testing.T) {
+	t.Parallel()
+
+	p := Params{}
+	p.SetTimestamp(time.Date(2023, time.November, 15, 0, 13, 20, 999, time.FixedZone("", 2*60*60)))
+
+	assert.Equal(t, Params{"timestamp": "1700000000"}, p)
+
+	p.SetTimestamp(time.Time{})
+	assert.Empty(t, p)
+}
+
 // TestParamsMultipleKeys verifies that the title, message, and level
 // setters write their own keys without overwriting each other.
 func TestParamsMultipleKeys(t *testing.T) {

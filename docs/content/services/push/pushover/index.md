@@ -52,7 +52,8 @@ pushover://shoutrrr:API_TOKEN@USER_KEY/?priority=2&retry=1m&expire=30m
 
 Pushover shows and orders messages by the time its servers received them, so messages sent close together can appear out of order.
 The `timestamp` param sets the time to show instead, as a Unix time in seconds, such as the time the event happened.
-It is usually set for each send, as in `params["timestamp"] = strconv.FormatInt(time.Now().Unix(), 10)`, but the URL can also set it.
+It is usually set for each send, as in `params.SetTimestamp(time.Now())`, but the URL can also set it.
+Every other service accepts the param too, so one set of params can go to several services.
 
 The timestamp must not be negative, and `0` leaves the time to Pushover.
 End-to-end encryption does not cover it, so it is always sent as is.

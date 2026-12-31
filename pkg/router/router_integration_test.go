@@ -2059,8 +2059,8 @@ func runSendUsesContext(t *testing.T, fx *fixture) failure {
 	return result
 }
 
-// runReservedParams verifies that the reserved title, message and level params
-// never fail a send as unknown config keys.
+// runReservedParams verifies that the reserved params never fail a send as
+// unknown config keys.
 func runReservedParams(t *testing.T, fx *fixture) failure {
 	t.Helper()
 
@@ -2080,6 +2080,7 @@ func runReservedParams(t *testing.T, fx *fixture) failure {
 		params.SetTitle("contract title")
 		params.SetMessage("contract message")
 		params.SetLevel(types.Warning)
+		params.SetTimestamp(time.Unix(1700000000, 0))
 
 		if result = env.send(service, &params); result.kind != failNone {
 			return

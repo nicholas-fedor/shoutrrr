@@ -73,7 +73,7 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 // Parameters:
 //   - message: the message to send.
 //   - params: per-send parameters. Google Chat has no options a send can set.
-//     Any param other than the reserved title, message, and level fails.
+//     Any param other than the reserved ones, such as [types.TitleKey], fails.
 //
 // Returns:
 //   - error: [types.ErrServiceNotInitialized] before Initialize, or the error
@@ -91,7 +91,7 @@ func (s *Service) Send(message string, params *types.Params) error {
 //   - ctx: cancellation and deadline for the request.
 //   - message: the message to send.
 //   - params: per-send parameters. Google Chat has no options a send can set.
-//     Any param other than the reserved title, message, and level fails.
+//     Any param other than the reserved ones, such as [types.TitleKey], fails.
 //
 // Returns:
 //   - error: [types.ErrServiceNotInitialized] before Initialize, or the error

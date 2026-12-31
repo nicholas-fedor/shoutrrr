@@ -1,9 +1,15 @@
 package types
 
+import (
+	"strconv"
+	"time"
+)
+
 // Params is the string map used to provide additional variables to the service templates.
 type Params map[string]string
 
-// Keys of the common params.
+// Keys of the reserved params. Every service accepts them in a send, and one
+// without a use for them ignores them.
 const (
 	// TitleKey is the common key for the title prop.
 	TitleKey = "title"
@@ -11,6 +17,9 @@ const (
 	MessageKey = "message"
 	// LevelKey is the common key for the message level prop.
 	LevelKey = "level"
+	// TimestampKey is the common key for the time of the message, a Unix time
+	// in seconds.
+	TimestampKey = "timestamp"
 )
 
 // Level returns the MessageLevel stored under the "level" param.
@@ -41,6 +50,21 @@ func (p Params) SetLevel(level MessageLevel) {
 //   - message: the message text to set.
 func (p Params) SetMessage(message string) {
 	p[MessageKey] = message
+}
+
+// SetTimestamp sets the "timestamp" param to a time as a Unix time in seconds.
+//
+// Parameters:
+//   - timestamp: the time of the message. A fraction of a second is dropped.
+//     The zero time means none and removes the param.
+func (p Params) SetTimestamp(timestamp time.Time) {
+	if timestamp.IsZero() {
+		delete(p, TimestampKey)
+
+		return
+	}
+
+	p[TimestampKey] = strconv.FormatInt(timestamp.Unix(), 10)
 }
 
 // SetTitle sets the "title" param to the specified value.

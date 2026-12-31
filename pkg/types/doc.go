@@ -62,7 +62,7 @@
 //
 //   - Params: A string map for providing additional variables to service
 //     templates, with helper methods for setting and retrieving common
-//     parameters like title, message, and level.
+//     parameters like title, message, level, and timestamp.
 //   - ConfigQueryResolver: Interface for getting, setting, and listing service
 //     config query fields.
 //

@@ -701,8 +701,8 @@ func TestSendTimestamp(t *testing.T) {
 		"not set":            {rawURL: rawURL, wantTimestamp: ""},
 		"zero":               {rawURL: rawURL + "?timestamp=0", wantTimestamp: ""},
 		"in the URL":         {rawURL: rawURL + "?timestamp=1331249662", wantTimestamp: "1331249662"},
-		"param":              {rawURL: rawURL, params: &types.Params{"timestamp": "1700000000"}, wantTimestamp: "1700000000"},
-		"param over the URL": {rawURL: rawURL + "?timestamp=1331249662", params: &types.Params{"timestamp": "1700000000"}, wantTimestamp: "1700000000"},
+		"param":              {rawURL: rawURL, params: &types.Params{types.TimestampKey: "1700000000"}, wantTimestamp: "1700000000"},
+		"param over the URL": {rawURL: rawURL + "?timestamp=1331249662", params: &types.Params{types.TimestampKey: "1700000000"}, wantTimestamp: "1700000000"},
 		"with encryption":    {rawURL: rawURL + "?timestamp=1331249662&encryptionkey=" + testEncryptionKey, wantTimestamp: "1331249662", wantEncrypted: "1"},
 	}
 
@@ -740,6 +740,6 @@ func TestTimestampValidation(t *testing.T) {
 	// The mock has no expectations, so a request fails the test.
 	service.SetHTTPClient(mocks.NewMockHTTPClient(t))
 
-	require.ErrorIs(t, service.Send("Message", &types.Params{"timestamp": "-5"}), ErrInvalidTimestamp)
-	require.ErrorIs(t, service.Send("Message", &types.Params{"timestamp": "soon"}), strconv.ErrSyntax)
+	require.ErrorIs(t, service.Send("Message", &types.Params{types.TimestampKey: "-5"}), ErrInvalidTimestamp)
+	require.ErrorIs(t, service.Send("Message", &types.Params{types.TimestampKey: "soon"}), strconv.ErrSyntax)
 }
