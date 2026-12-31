@@ -3,20 +3,14 @@ package mqtt
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"runtime"
-	"strconv"
-	"strings"
 
 	"github.com/nicholas-fedor/mqtt-client/websocket"
 
-	coder "github.com/coder/websocket"
-
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
-	"github.com/nicholas-fedor/shoutrrr/internal/redact"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/internal/transport"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -100,43 +94,6 @@ func webSocketTransport(tlsConfig *tls.Config, dial types.DialContextFunc) *http
 	roundTripper.DisableKeepAlives = true
 
 	return roundTripper
-}
-
-// closeError removes the credential of the login from the server's reason for ending a
-// WebSocket connection, which can repeat it. It also puts that reason on one line and cuts
-// it to 500 characters.
-//
-// Parameters:
-//   - err: the error of the connection, which may be nil.
-//   - credential: the password of the login, or the username of one without a password.
-//
-// Returns:
-//   - error: err when it holds no such reason. Otherwise an error with the cleaned
-//     message, which matches the same errors with errors.Is.
-func closeError(err error, credential string) error {
-	if err == nil {
-		return nil
-	}
-
-	text := err.Error()
-	cleaned := text
-
-	if closing, ok := errors.AsType[coder.CloseError](err); ok {
-		original := closing.Error()
-		closing.Reason = redact.ServerText(closing.Reason, nil, credential)
-		cleaned = strings.ReplaceAll(text, original, closing.Error())
-	} else if runtime.GOOS == "js" && credential != "" {
-		// The error of a browser has no type, and its text has the reason in quotes.
-		quoted := strconv.Quote(credential)
-		cleaned = redact.ServerText(text, nil, credential, quoted[1:len(quoted)-1])
-	}
-
-	// The client compares some errors by identity, such as the end of the data.
-	if cleaned == text {
-		return err
-	}
-
-	return redact.WithMessage(err, cleaned)
 }
 
 // Read reads from the connection.

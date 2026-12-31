@@ -298,6 +298,11 @@ func TestClientConfig(t *testing.T) {
 			rawURL: "mqtt://broker.example.com/t?clientid=app&cleansession=no",
 			want:   want{address: "broker.example.com:1883", clientID: "app", sessionExpiry: time.Minute, adoptSession: true},
 		},
+		{
+			name:   "kept session at QoS 2",
+			rawURL: "mqtt://broker.example.com/t?clientid=app&cleansession=no&qos=2",
+			want:   want{address: "broker.example.com:1883", clientID: "app", sessionExpiry: time.Minute},
+		},
 	}
 
 	for _, tt := range tests {

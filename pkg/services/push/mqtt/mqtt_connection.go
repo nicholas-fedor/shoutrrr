@@ -45,6 +45,9 @@ type connection struct {
 	// opened reports that the client has connected at least once. From then on it connects
 	// again on its own.
 	opened atomic.Bool
+	// adopted reports that the session can be one that the broker has from an earlier
+	// client. It ends when the broker answers a login that it has none.
+	adopted atomic.Bool
 	// hasSession reports that the client can finish a message at QoS 1 or 2 after it has
 	// lost the connection.
 	hasSession bool
@@ -80,17 +83,22 @@ func defaultDial() types.DialContextFunc {
 // retryDelay returns the wait before the client tries to connect again. A random part
 // keeps many clients from coming back at the same time.
 //
+// The client stops after a failure that another attempt does not repair, such as a refused
+// login. A send that waits for the connection then fails with that reason, and the next
+// send opens a new connection.
+//
 // Parameters:
 //   - failures: the number of failures in a row, from 1.
+//   - err: the last failure.
 //
 // Returns:
 //   - time.Duration: the wait, which is between half a second and 5 seconds.
-//   - bool: always true, because the end of a send or a close ends the attempts.
-func retryDelay(failures int, _ error) (time.Duration, bool) {
+//   - bool: false when the client has to stop.
+func retryDelay(failures int, err error) (time.Duration, bool) {
 	longest := min(firstRetryDelay<<min(failures-1, maxRetryDoublings), maxRetryDelay)
 
 	// #nosec G404 -- The random part is no secret.
-	return longest - rand.N(longest/2), true //nolint:mnd // It is up to half of the time.
+	return longest - rand.N(longest/2), mqttclient.IsTemporary(err) //nolint:mnd // It is up to half of the time.
 }
 
 // close waits for the sends in progress and then disconnects from the broker, which
@@ -147,6 +155,12 @@ func (c *connection) publish(ctx context.Context, config *Config, message string
 
 	c.opened.Store(true)
 
+	if c.adopted.Load() {
+		if connected, ok := c.client.Connection(); ok && !connected.SessionPresent {
+			c.adopted.Store(false)
+		}
+	}
+
 	//nolint:exhaustruct_v5 // The other fields are optional properties of MQTT 5.
 	result, err := c.client.Publish(ctx, mqttclient.Message{
 		Topic:   config.Topic,
@@ -166,10 +180,7 @@ func (c *connection) publish(ctx context.Context, config *Config, message string
 			ReasonCode:   byte(refusal.Code),
 			ReasonString: redact.ServerText(refusal.Reason, nil, c.credential),
 		}
-	// The error can also be about a packet of the broker that was too large for the client.
-	// It then comes with the loss of the connection or with the end of the send's context.
-	case errors.Is(err, mqttclient.ErrTooLarge) &&
-		!errors.Is(err, mqttclient.ErrConnectionLost) && !errors.Is(err, context.Cause(ctx)):
+	case errors.Is(err, mqttclient.ErrRequestTooLarge):
 		err = fmt.Errorf("%w: %w", ErrMessageTooLarge, err)
 	default:
 		err = brokerError(err, c.credential)
@@ -179,8 +190,10 @@ func (c *connection) publish(ctx context.Context, config *Config, message string
 }
 
 // serves reports whether a send can use the connection. A client stops for good when
-// another one takes over its client ID. A message at QoS 1 or 2 needs a session, which
-// lets it survive the loss of the connection.
+// another one takes over its client ID, or when it cannot connect again after a loss, such
+// as after a refused login. A message at QoS 1 or 2 needs a session, which lets it survive
+// the loss of the connection. A message at QoS 2 needs one that no earlier client
+// has used.
 //
 // Parameters:
 //   - config: the configuration of the send.
@@ -188,5 +201,12 @@ func (c *connection) publish(ctx context.Context, config *Config, message string
 // Returns:
 //   - bool: false when the send needs another connection.
 func (c *connection) serves(config *Config) bool {
-	return c.client.Err() == nil && (c.hasSession || config.QoS == QoSAtMostOnce)
+	switch {
+	case c.client.Err() != nil:
+		return false
+	case config.QoS == QoSExactlyOnce:
+		return c.hasSession && !c.adopted.Load()
+	default:
+		return c.hasSession || config.QoS == QoSAtMostOnce
+	}
 }

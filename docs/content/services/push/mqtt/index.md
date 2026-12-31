@@ -137,6 +137,9 @@ It waits at most 5 seconds between two attempts.
 It then sends a message at QoS 1 or 2 again if the broker has not confirmed it.
 Such a message can still arrive after its send has run out of time and failed.
 
+An error that makes a first send fail at once also ends these attempts.
+A send that waits for the connection then fails with that error.
+
 A broker can repeat the password in its reasons.
 Shoutrrr removes it from errors and logs.
 Without a password, it removes the username, because some brokers expect an access token there.
@@ -179,16 +182,22 @@ The broker keeps it as follows.
 
 The QoS is that of the send that opens the connection.
 A send at QoS 1 or 2 replaces a connection that a send at QoS 0 has opened with `cleansession=yes`, so that it gets a session.
+A send at QoS 2 also replaces a connection that continues an earlier session.
+The new connection waits until the sends in progress on the old one are done.
 
 Shoutrrr asks for the 60 seconds.
 The broker may choose a different interval.
 MQTT 3.1.1 has no such interval.
 A broker with that version keeps the session until a client with the same ID discards it.
 
+With `cleansession=no`, Shoutrrr continues the session that the broker has at QoS 0 or 1.
+At QoS 2 it always starts a new one.
+The broker could otherwise take a message for an earlier one that it has not finished, and drop it.
+
 ### Send Params
 
 Params apply to a single send and do not change the service configuration. The `qos` and `retained` params affect every send that uses them. The connection params (`clientid`, `cleansession`, `disabletls`, `skiptlsverify`, and `websocketpath`) apply when that send opens the connection, and are ignored while an existing connection is reused.
-A send with `qos=1` or `qos=2` opens a new connection when a send at QoS 0 has opened the existing one with `cleansession=yes`.
+A send with `qos=1` or `qos=2` can still open a new connection, as described under [Client ID](#client-id).
 When the URL names no port, `disabletls` and `websocketpath` also select the default port that belongs to them.
 
 ```go {filename="Example Send Params"}

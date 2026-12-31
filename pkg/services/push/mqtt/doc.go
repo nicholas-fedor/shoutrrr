@@ -126,6 +126,9 @@
 // A send at QoS 1 or 2 replaces a connection that a send at QoS 0 has opened with
 // a clean session, because a message on that one would not survive the loss of the
 // connection.
+// A send at QoS 2 always uses a session that is new to the broker, even with
+// cleansession=no. The broker could otherwise take the message for an unfinished one of an
+// earlier program and drop it.
 // A connection that no send has used for 60 seconds is closed, and the next Send
 // reconnects. Call Close to disconnect when the service is no longer needed.
 // SendContext bounds the wait for the connection and the publish by its
@@ -136,6 +139,8 @@
 // verified. It tries again until its time runs out when the broker cannot be reached.
 // After a lost connection the service reconnects by itself. It then sends a message at
 // QoS 1 or 2 again that the broker has not confirmed.
+// The same failures end these attempts. A send that waits for the connection fails with
+// that reason, and the next one opens a new connection.
 //
 // An MQTT 5 broker may announce the largest packet it accepts when the connection
 // opens. A message that would make a larger packet fails with

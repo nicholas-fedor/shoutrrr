@@ -2,6 +2,8 @@ package mqtt_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -678,6 +680,212 @@ func TestLostConnectionLowersLimit(t *testing.T) {
 
 		require.ErrorIs(t, service.Send("message", nil), mqtt.ErrMessageTooLarge)
 		assert.Empty(t, broker.Conns()[1].Received[*packet.Publish]())
+	})
+}
+
+// TestRefusedReconnect verifies that sends fail at once when the client cannot connect
+// again after it has lost its connection, because the broker refuses the login or its
+// certificate cannot be verified. The first send waits for that attempt. A send succeeds
+// again as soon as the broker accepts the client.
+func TestRefusedReconnect(t *testing.T) {
+	t.Parallel()
+
+	const (
+		refused    = "broker refused the connection: Bad User Name or Password (0x86)"
+		unverified = "tls: failed to verify certificate: x509: certificate signed by unknown authority"
+	)
+
+	certificate := &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}
+
+	// tests lists the QoS with the end of the error. A new connection meets the error of
+	// the dial, or a refused login without one.
+	tests := []struct {
+		dialErr error
+		name    string
+		qos     string
+		wantErr string
+	}{
+		{name: "login at QoS 0", qos: "0", wantErr: refused},
+		{name: "login at QoS 1", qos: "1", wantErr: refused},
+		{name: "certificate at QoS 0", qos: "0", dialErr: certificate, wantErr: unverified},
+		{name: "certificate at QoS 1", qos: "1", dialErr: certificate, wantErr: unverified},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var refusing atomic.Bool
+
+				broker, refuser := mqtttest.NewBroker(t), mqtttest.NewBroker(t)
+				refuser.Answer = answerLogin(&packet.ConnAck{ReasonCode: packet.BadUserNameOrPassword})
+				service := newService(t, brokerURL+"?qos="+tt.qos, func(ctx context.Context, network, address string) (net.Conn, error) {
+					switch {
+					case !refusing.Load():
+						return broker.Dial(ctx, network, address)
+					case tt.dialErr != nil:
+						return nil, tt.dialErr
+					default:
+						return refuser.Dial(ctx, network, address)
+					}
+				}, t.Output())
+
+				require.NoError(t, service.Send("before", nil))
+				refusing.Store(true)
+				broker.Conns()[0].Close()
+				synctest.Wait()
+
+				start := time.Now()
+
+				require.ErrorContains(t, service.Send("waiting", nil), tt.wantErr)
+				assert.LessOrEqual(t, time.Since(start), time.Second)
+
+				start = time.Now()
+
+				require.ErrorContains(t, service.Send("during", nil), tt.wantErr)
+				assert.Zero(t, time.Since(start))
+
+				refusing.Store(false)
+
+				require.NoError(t, service.Send("after", nil))
+				synctest.Wait()
+
+				conns := broker.Conns()
+				require.Len(t, conns, 2)
+				assert.Equal(t, []string{"after"}, payloads(conns[1]))
+			})
+		})
+	}
+}
+
+// TestPassingRefusal verifies that the client connects again after a refusal that can
+// pass. A busy broker can accept the next login. A broker that ends a connection because
+// the client is not authorized has not refused a login, so the client can log in again.
+func TestPassingRefusal(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what ends the first connection, with the answer to each login.
+	tests := []struct {
+		end    func(conn *mqtttest.Conn)
+		name   string
+		logins []packet.ConnAck
+	}{
+		{
+			name: "busy", end: (*mqtttest.Conn).Close,
+			logins: []packet.ConnAck{{}, {ReasonCode: packet.ServerBusy}, {SessionPresent: true}},
+		},
+		{
+			name:   "not authorized",
+			end:    func(conn *mqtttest.Conn) { conn.Send(&packet.Disconnect{ReasonCode: packet.NotAuthorized}) },
+			logins: []packet.ConnAck{{}, {SessionPresent: true}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				broker := mqtttest.NewBroker(t)
+				broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+					conns := broker.Conns()
+
+					switch {
+					case received.Type() == packet.TypeConnect:
+						conn.Send(&tt.logins[len(conns)-1])
+					case received.Type() == packet.TypePublish && conn == conns[0]:
+						tt.end(conn)
+					default:
+						conn.Accept(received)
+					}
+				}
+				service := newService(t, brokerURL+"?qos=1", broker.Dial, t.Output())
+
+				require.NoError(t, service.Send("message", nil))
+				assert.Len(t, broker.Conns(), len(tt.logins))
+			})
+		})
+	}
+}
+
+// TestExactlyOnceStartsSession verifies that a message at QoS 2 never goes into a session
+// that an earlier program has left with an unfinished one, even with cleansession=no. Both
+// can have the same number. The broker would then drop the new message and confirm it all
+// the same.
+func TestExactlyOnceStartsSession(t *testing.T) {
+	t.Parallel()
+
+	// The message that opens the later program's connection has each QoS in turn. Below
+	// QoS 2 it goes on with the old session.
+	for _, qos := range []string{"0", "1", "2"} {
+		t.Run("after QoS "+qos, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				// unfinished reports that the broker has a session with a part of a message.
+				// dropped reports that a message at QoS 2 has met that session.
+				var unfinished, dropped atomic.Bool
+
+				broker := mqtttest.NewBroker(t)
+				broker.Answer = func(conn *mqtttest.Conn, received packet.Packet) {
+					switch received := received.(type) {
+					case *packet.Connect:
+						if received.CleanStart {
+							unfinished.Store(false)
+						}
+
+						conn.Send(&packet.ConnAck{SessionPresent: unfinished.Load()})
+					case *packet.Publish:
+						if conn == broker.Conns()[0] {
+							unfinished.Store(true)
+
+							return
+						}
+
+						if received.QoS == packet.ExactlyOnce && unfinished.Load() {
+							dropped.Store(true)
+						}
+
+						conn.Accept(received)
+					default:
+						conn.Accept(received)
+					}
+				}
+
+				const query = "?clientid=app&cleansession=no&qos="
+
+				earlier := newService(t, brokerURL+query+"2", broker.Dial, t.Output())
+				require.ErrorIs(t, earlier.Send("unfinished", nil), context.DeadlineExceeded)
+				require.NoError(t, earlier.Close())
+				require.True(t, unfinished.Load())
+
+				later := newService(t, brokerURL+query+qos, broker.Dial, t.Output())
+				require.NoError(t, later.Send("opening", nil))
+				assert.Equal(t, qos != "2", unfinished.Load())
+				require.NoError(t, later.Send("message", &types.Params{"qos": "2"}))
+
+				assert.False(t, dropped.Load())
+			})
+		})
+	}
+}
+
+// TestExactlyOnceKeepsConnection verifies that a send at QoS 2 uses the connection of a
+// send at QoS 1 when the broker had no session to go on with.
+func TestExactlyOnceKeepsConnection(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		broker := mqtttest.NewBroker(t)
+		service := newService(t, brokerURL+"?clientid=app&cleansession=no&qos=1", broker.Dial, t.Output())
+
+		require.NoError(t, service.Send("first", nil))
+		require.NoError(t, service.Send("second", &types.Params{"qos": "2"}))
+
+		conns := broker.Conns()
+		require.Len(t, conns, 1)
+		assert.Equal(t, []string{"first", "second"}, payloads(conns[0]))
 	})
 }
 

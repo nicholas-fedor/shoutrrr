@@ -77,6 +77,9 @@ type Config struct {
 	// and leaves it behind. The service asks an MQTT 5 broker to keep it for
 	// 60 seconds after a disconnect. The broker may choose another interval. An
 	// MQTT 3.1.1 broker keeps it until a client with the same ID discards it.
+	//
+	// A connection for a send at QoS 2 still begins with a new session. The
+	// broker could otherwise drop a message as a repeat of an earlier one.
 	// Default: true
 	CleanSession bool `default:"yes" desc:"Start with a clean session" key:"cleansession"`
 
@@ -265,6 +268,19 @@ func (c *Config) ValidateCredentials() error {
 	}
 
 	return nil
+}
+
+// adoptsSession reports whether a connection for the config goes on with a session that
+// the broker still has from an earlier client.
+//
+// A new client numbers its messages from 1 again. At QoS 2, the broker would take one for
+// an unfinished message with the same number. It would then drop the new message and
+// confirm it all the same.
+//
+// Returns:
+//   - bool: true below QoS 2 when the config keeps the session.
+func (c *Config) adoptsSession() bool {
+	return !c.CleanSession && c.QoS != QoSExactlyOnce
 }
 
 // brokerPort returns the port to connect to.
