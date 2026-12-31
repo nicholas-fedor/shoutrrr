@@ -619,10 +619,9 @@ func TestPropKeyResolverZeroValueParams(t *testing.T) {
 	}
 }
 
-// TestPropKeyResolverReservedParams verifies that the reserved title,
-// message, and level params are skipped when the config does not declare
-// them, applied when it does, and that other unknown params are still
-// reported.
+// TestPropKeyResolverReservedParams verifies that the reserved params
+// are skipped when the config does not declare them, and applied when it does.
+// Other unknown params are still reported.
 func TestPropKeyResolverReservedParams(t *testing.T) {
 	t.Parallel()
 
@@ -630,7 +629,7 @@ func TestPropKeyResolverReservedParams(t *testing.T) {
 	resolver := NewPropKeyResolver(config)
 
 	require.NoError(t, resolver.UpdateConfigFromParams(nil, &types.Params{
-		types.TitleKey: "title", types.MessageKey: "message", "Level": "warning", "str": "val",
+		types.TitleKey: "title", types.MessageKey: "message", "Level": "warning", types.TimestampKey: "1700000000", "str": "val",
 	}))
 	assert.Equal(t, "val", config.Str)
 

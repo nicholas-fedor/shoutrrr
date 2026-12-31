@@ -373,11 +373,11 @@ func (pkr *PropKeyResolver) SetDefaultProps(config types.ServiceConfig) error {
 
 // UpdateConfigFromParams updates a config from send params.
 //
-// The reserved params set by [types.Params] helpers (title, message and level) are
-// applied when the config declares them and skipped otherwise, so every service
-// accepts them. The params named in payloadKeys fill the service's payload and
-// are skipped too. They match exactly, as the payload reads them. Any other
-// param without a matching key is an error.
+// The reserved params, such as [types.TitleKey], are applied when the config
+// declares them and skipped otherwise, so every service accepts them. The params
+// named in payloadKeys fill the service's payload and are skipped too. They
+// match exactly, as the payload reads them. Any other param without a matching
+// key is an error.
 //
 // Params that give one key in two spellings, such as disabletls and DisableTLS,
 // are rejected with [ErrConflictingKeys] before any is applied. Params are

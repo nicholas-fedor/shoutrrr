@@ -361,7 +361,7 @@ const (
 	failDefaultTransport                        // Send used http.DefaultTransport
 	failNotInjected                             // Send skipped the injected client or dialer
 	failUnexpectedIO                            // a service without network access performed I/O
-	failRejectedParams                          // reserved params were rejected as unknown keys
+	failRejectedParams                          // a send with the reserved params failed
 	failInjectedAfterNil                        // the injected client was still used after SetHTTPClient(nil)
 	failNoFallbackRequest                       // no request went through the default client after SetHTTPClient(nil)
 	failSecretLeak                              // a secret appeared in errors or logs
@@ -2059,8 +2059,18 @@ func runSendUsesContext(t *testing.T, fx *fixture) failure {
 	return result
 }
 
-// runReservedParams verifies that the reserved title, message and level params
-// never fail a send as unknown config keys.
+// runReservedParams verifies that the reserved params never fail a send, whether
+// as unknown config keys or for their values. An HTTP service or one without
+// network access must succeed. A TCP service must reach the blocked dial, which
+// shows that it accepted the params.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failRejectedParams, failInit or failPanic failure, or the zero
+//     value.
 func runReservedParams(t *testing.T, fx *fixture) failure {
 	t.Helper()
 
@@ -2080,14 +2090,19 @@ func runReservedParams(t *testing.T, fx *fixture) failure {
 		params.SetTitle("contract title")
 		params.SetMessage("contract message")
 		params.SetLevel(types.Warning)
+		params.SetTimestamp(time.Unix(1700000000, 0))
 
 		if result = env.send(service, &params); result.kind != failNone {
 			return
 		}
 
-		if errors.Is(env.sendErr, format.ErrInvalidConfigKey) ||
-			(env.sendErr != nil && strings.Contains(env.sendErr.Error(), format.ErrInvalidConfigKey.Error())) {
-			result = fail(failRejectedParams, "rejected reserved params: %v", env.sendErr)
+		accepted := env.sendErr == nil
+		if fx.kind == netTCP {
+			accepted = errors.Is(env.sendErr, errDial)
+		}
+
+		if !accepted {
+			result = fail(failRejectedParams, "a send with the reserved params failed: %v", env.sendErr)
 		}
 	})
 

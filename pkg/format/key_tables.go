@@ -326,7 +326,7 @@ func (t *keyTables) isUndeclaredReserved(key string) bool {
 	}
 
 	switch key {
-	case types.TitleKey, types.MessageKey, types.LevelKey:
+	case types.TitleKey, types.MessageKey, types.LevelKey, types.TimestampKey:
 		return true
 	default:
 		return false
