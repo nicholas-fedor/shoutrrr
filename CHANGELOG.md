@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Accept the timestamp param in every service by @nicholas-fedor in [#2722](https://github.com/nicholas-fedor/shoutrrr/pull/2722)
 - Fail at once when a reconnect is refused by @nicholas-fedor in [#2719](https://github.com/nicholas-fedor/shoutrrr/pull/2719)
 - Remove every sensitive config value from provider errors by @nicholas-fedor in [#2711](https://github.com/nicholas-fedor/shoutrrr/pull/2711)
 - Keep the read error when an error reply breaks off by @nicholas-fedor in [#2707](https://github.com/nicholas-fedor/shoutrrr/pull/2707)
