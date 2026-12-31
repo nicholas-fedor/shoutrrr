@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1231.11956 by @renovate[bot] in [#2704](https://github.com/nicholas-fedor/shoutrrr/pull/2704)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1230.225516 by @renovate[bot] in [#2702](https://github.com/nicholas-fedor/shoutrrr/pull/2702)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1230.214613 by @renovate[bot] in [#2699](https://github.com/nicholas-fedor/shoutrrr/pull/2699)
 - Update module mellium.im/xmpp to v0.24.0 by @renovate[bot] in [#2698](https://github.com/nicholas-fedor/shoutrrr/pull/2698)
