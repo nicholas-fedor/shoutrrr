@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the read error when an error reply breaks off by @nicholas-fedor in [#2707](https://github.com/nicholas-fedor/shoutrrr/pull/2707)
 - Keep the token provider's reply out of send errors by @nicholas-fedor in [#2689](https://github.com/nicholas-fedor/shoutrrr/pull/2689)
 - Keep text from a server's JSON out of decoding errors by @nicholas-fedor in [#2687](https://github.com/nicholas-fedor/shoutrrr/pull/2687)
 - Fail Lark and WeCom sends whose reply has no result code by @nicholas-fedor in [#2685](https://github.com/nicholas-fedor/shoutrrr/pull/2685)
