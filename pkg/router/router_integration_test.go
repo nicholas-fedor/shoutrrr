@@ -66,6 +66,9 @@ type fixture struct {
 	// the provider documents. Each text that the service shows from it is
 	// [refusalText]. It is empty for a service that shows none or only error codes.
 	refusal string
+	// randomized is true when two sends of the same message differ throughout their
+	// requests, as an encrypted message does. The checks that compare two sends skip it.
+	randomized bool
 }
 
 // env holds the injected client, dialer and logger for one contract case.
@@ -431,6 +434,9 @@ const refusalText = "REFUSAL"
 // no_secret_leaks_echoed_reply check repeats, each in a reply of its own.
 const requestPartCount = 5
 
+// comparingChecks lists the checks that compare the requests of two sends.
+var comparingChecks = []string{checkSendLikeReadBack, checkEmptyListElements, checkExplicitDefaults, checkConfigOnlyService}
+
 // pathSegmentSuffixes follow a field's plain value in the values the
 // path_segments check sends. Each would leave its segment of a request path
 // that a service built from the value without escaping and checking it.
@@ -651,6 +657,13 @@ var fixtures = []*fixture{
 		refusal: `{"code":40301,"http":403,"error":"REFUSAL","link":"REFUSAL"}`,
 	},
 	{
+		// An access token takes the place of the password.
+		scheme:  "ntfy",
+		url:     "ntfy://ntfy.example.invalid/topic?token=SECRETntfyTOKEN",
+		secrets: []string{"SECRETntfyTOKEN"},
+		refusal: `{"code":40301,"http":403,"error":"REFUSAL","link":"REFUSAL"}`,
+	},
+	{
 		scheme:  "opsgenie",
 		url:     "opsgenie://opsgenie.example.invalid/SECRETopsgenieKEY?responders=user:dummy",
 		secrets: []string{"SECRETopsgenieKEY"},
@@ -677,6 +690,19 @@ var fixtures = []*fixture{
 		refusal: `{"status":0,"errors":["REFUSAL"]}`,
 	},
 	{
+		// End-to-end encryption uses a key that no request holds.
+		scheme: "pushover",
+		url: "pushover://:SECRETpushoverTOKEN@SECRETpushoverUSER/?devices=device" +
+			"&encryptionkey=5ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7",
+		secrets: []string{
+			"SECRETpushoverTOKEN", "SECRETpushoverUSER", "5ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7e75ec7",
+		},
+		body:    `{"status":1}`,
+		refusal: `{"status":0,"errors":["REFUSAL"]}`,
+		// Each message is encrypted with a random value.
+		randomized: true,
+	},
+	{
 		scheme:  "rocketchat",
 		url:     "rocketchat://rocketchat.example.invalid/SECRETrocketTOKENA/SECRETrocketTOKENB",
 		secrets: []string{"SECRETrocketTOKENA", "SECRETrocketTOKENB"},
@@ -686,6 +712,14 @@ var fixtures = []*fixture{
 		scheme:  "signal",
 		url:     "signal://signal.example.invalid:8080/+15551234567/+15559876543?token=SECRETsignalTOKEN",
 		secrets: []string{"SECRETsignalTOKEN"},
+		body:    `{"timestamp":1}`,
+		refusal: `{"error":"REFUSAL","account":"REFUSAL","challenge_tokens":["REFUSAL"]}`,
+	},
+	{
+		// A username and a password take the place of the token.
+		scheme:  "signal",
+		url:     "signal://contract:SECRETsignalPASSWORD@signal.example.invalid:8080/+15551234567/+15559876543",
+		secrets: []string{"SECRETsignalPASSWORD"},
 		body:    `{"timestamp":1}`,
 		refusal: `{"error":"REFUSAL","account":"REFUSAL","challenge_tokens":["REFUSAL"]}`,
 	},
@@ -781,15 +815,15 @@ var fixtures = []*fixture{
 	},
 	{
 		scheme:  "xmpp",
-		url:     "xmpp://contract:SECRETxmppPASSWORD@xmpp.example.invalid/?to=bob@example.invalid",
+		url:     "xmpp://contract:SECRETxmppPASSWORD@xmpp.example.invalid/?to=bob@example.invalid&roompassword=SECRETxmppROOM",
 		kind:    netTCP,
-		secrets: []string{"SECRETxmppPASSWORD"},
+		secrets: []string{"SECRETxmppPASSWORD", "SECRETxmppROOM"},
 	},
 	{
 		scheme:  "xmpps",
-		url:     "xmpps://contract:SECRETxmppsPASSWORD@xmpp.example.invalid/?to=bob@example.invalid",
+		url:     "xmpps://contract:SECRETxmppsPASSWORD@xmpp.example.invalid/?to=bob@example.invalid&roompassword=SECRETxmppsROOM",
 		kind:    netTCP,
-		secrets: []string{"SECRETxmppsPASSWORD"},
+		secrets: []string{"SECRETxmppsPASSWORD", "SECRETxmppsROOM"},
 	},
 	{
 		scheme:  "zulip",
@@ -939,6 +973,10 @@ func TestIntegrationContract(t *testing.T) {
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
 			for _, fx := range fixtures {
+				if fx.randomized && slices.Contains(comparingChecks, check.name) {
+					continue
+				}
+
 				t.Run(fx.scheme, func(t *testing.T) {
 					result := check.run(t, fx)
 					assertContract(t, check.name, fx.scheme, result)
@@ -1415,7 +1453,8 @@ func TestIntegrationMaskedConfig(t *testing.T) {
 			require.NoError(t, err)
 			closeService(t, service)
 
-			node := format.GetConfigFormat(format.GetServiceConfig(service))
+			config := format.GetServiceConfig(service)
+			node := format.GetConfigFormat(config)
 			masked := format.ConsoleTreeRenderer{WithValues: true, MaskSensitive: true}.RenderTree(node, "")
 			plain := format.ConsoleTreeRenderer{WithValues: true, MaskSensitive: false}.RenderTree(node, "")
 
@@ -1429,16 +1468,34 @@ func TestIntegrationMaskedConfig(t *testing.T) {
 				}
 			}
 
-			for _, item := range node.Items {
-				value, ok := item.(*format.ValueNode)
-				if !ok || !value.Sensitive || value.Value == "" {
-					continue
-				}
-
-				listed := func(secret string) bool { return strings.Contains(value.Value, secret) }
-				assert.True(t, slices.ContainsFunc(fx.secrets, listed), "the fixture lists no secret for %s", value.Name)
+			for _, field := range sensitiveFields(t, config) {
+				listed := func(secret string) bool { return strings.Contains(field.Value, secret) }
+				assert.True(t, field.Value == "" || slices.ContainsFunc(fx.secrets, listed), "the fixture lists no secret for %s", field.Name)
 			}
 		})
+	}
+}
+
+// TestIntegrationSensitiveFieldsCovered verifies that a fixture of each scheme sets
+// each config field with a `sensitive:"true"` tag. The leak checks see only the
+// credentials that a fixture holds.
+func TestIntegrationSensitiveFieldsCovered(t *testing.T) {
+	t.Parallel()
+
+	covered := map[string]bool{}
+
+	for _, fx := range fixtures {
+		config, result := fixtureConfig(t, fx.url)
+		require.Equal(t, failNone, result.kind, result.detail)
+
+		for _, field := range sensitiveFields(t, config) {
+			name := fx.scheme + " " + field.Name
+			covered[name] = covered[name] || field.Value != ""
+		}
+	}
+
+	for name, set := range covered {
+		assert.True(t, set, "no fixture sets %s", name)
 	}
 }
 
@@ -3986,10 +4043,11 @@ func runNoSecretLeaksMalformed(t *testing.T, fx *fixture) failure {
 // runNoSecretLeaksEchoed verifies that secrets never appear in errors or logs when a
 // server repeats the request in a reply that can be read. The reply is first a page
 // that is not the provider's, as a gateway sends one. It is then the fixture's
-// refusal, whose text repeats one part of the request at a time. The status line of
-// every reply repeats the whole request after the code. Each of the refusal's texts
-// must still reach the error for one of the statuses. The check could otherwise pass
-// on a reply the service ignores.
+// refusal, whose text repeats one part of the request at a time. Last, the refusal
+// names each value of a config field with a `sensitive:"true"` tag, even one that the
+// request did not hold. The status line of every reply repeats the whole request after
+// the code. Each of the refusal's texts must still reach the error for one of the
+// statuses. The check could otherwise pass on a reply the service ignores.
 //
 // Parameters:
 //   - t: the test for this case.
@@ -4029,6 +4087,17 @@ func runNoSecretLeaksEchoed(t *testing.T, fx *fixture) failure {
 		for part := range requestPartCount {
 			refusals = append(refusals, func(parts [requestPartCount]string) string {
 				return strings.ReplaceAll(fx.refusal, `"`+refusalText+`"`, quoteJSON(refusalText+" "+parts[part]))
+			})
+		}
+
+		config, result := fixtureConfig(t, fx.url)
+		if result.kind != failNone {
+			return result
+		}
+
+		for _, field := range sensitiveFields(t, config) {
+			refusals = append(refusals, func([requestPartCount]string) string {
+				return strings.ReplaceAll(fx.refusal, `"`+refusalText+`"`, quoteJSON(refusalText+" "+field.Value))
 			})
 		}
 	}
@@ -4089,11 +4158,39 @@ func runNoSecretLeaksEchoed(t *testing.T, fx *fixture) failure {
 		}
 
 		if !shown {
-			return fail(failRefusalHidden, "no error shows what the provider said before part %d of the request", i-len(pages)+1)
+			return fail(failRefusalHidden, "no error shows what the provider said in refusal %d", i-len(pages)+1)
 		}
 	}
 
 	return failure{}
+}
+
+// sensitiveFields returns the fields of a config with a `sensitive:"true"` tag. It
+// reports a map or a list with the tag as an error, because the checks that use it
+// look for one value.
+//
+// Parameters:
+//   - t: the test.
+//   - config: the config.
+//
+// Returns:
+//   - []*format.ValueNode: the fields with their values, unset ones included.
+func sensitiveFields(t *testing.T, config types.ServiceConfig) []*format.ValueNode {
+	t.Helper()
+
+	var fields []*format.ValueNode
+
+	for _, item := range format.GetConfigFormat(config).Items {
+		if !item.Field().Sensitive {
+			continue
+		}
+
+		if value, ok := item.(*format.ValueNode); assert.True(t, ok, "%s holds more than one value", item.Field().Name) {
+			fields = append(fields, value)
+		}
+	}
+
+	return fields
 }
 
 // requestParts returns the parts of a request that a server can repeat, each as

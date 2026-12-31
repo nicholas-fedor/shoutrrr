@@ -70,7 +70,7 @@ func TestSendToRecipientReadsReply(t *testing.T) {
 	service.SetLogger(types.NewSlogLogger(slog.New(slog.DiscardHandler)))
 
 	config := &Config{AccountSID: testAccountSID, AuthToken: "authToken", FromNumber: testFrom}
-	require.NoError(t, service.sendToRecipient(t.Context(), new(newMessageRequest(config, "Test")), testTo))
+	require.NoError(t, service.sendToRecipient(t.Context(), config, new(newMessageRequest(config, "Test")), testTo))
 	assert.True(t, body.drainedAtClose)
 }
 
@@ -122,7 +122,7 @@ func TestSendToRecipient(t *testing.T) {
 			client, captured := newRespondingClient(t, cannedResponse{statusCode: http.StatusCreated, body: messageBody})
 			service := &Service{HTTPClient: client}
 
-			require.NoError(t, service.sendToRecipient(t.Context(), new(newMessageRequest(&tt.config, "Test")), testTo))
+			require.NoError(t, service.sendToRecipient(t.Context(), &tt.config, new(newMessageRequest(&tt.config, "Test")), testTo))
 
 			require.Len(t, *captured, 1)
 			request := (*captured)[0]
@@ -146,7 +146,7 @@ func TestSendToRecipientRedactsUnparsableURL(t *testing.T) {
 	service := &Service{HTTPClient: mocks.NewMockHTTPClient(t)}
 	config := &Config{AccountSID: "ACSECRETsid%zz", AuthToken: "token", FromNumber: testFrom, ToNumbers: []string{testTo}}
 
-	err := service.sendToRecipient(t.Context(), new(newMessageRequest(config, "message")), testTo)
+	err := service.sendToRecipient(t.Context(), config, new(newMessageRequest(config, "message")), testTo)
 
 	_, isURLErr := errors.AsType[*url.Error](err)
 	require.True(t, isURLErr, "error %v is not a *url.Error", err)
@@ -196,7 +196,7 @@ func TestParseAPIError(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://api.twilio.com/", http.NoBody)
 			req.SetBasicAuth(testAccountSID, "SECRETtoken")
 
-			err := parseAPIError(req, &http.Response{StatusCode: tt.status, Body: io.NopCloser(tt.body)})
+			err := parseAPIError(req, &http.Response{StatusCode: tt.status, Body: io.NopCloser(tt.body)}, &Config{AuthToken: "SECRETtoken"})
 
 			require.ErrorIs(t, err, ErrSendFailed)
 

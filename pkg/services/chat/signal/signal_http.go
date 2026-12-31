@@ -15,6 +15,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	"github.com/nicholas-fedor/shoutrrr/pkg/util/jsonclient"
@@ -82,11 +83,12 @@ func (s *Service) createRequest(
 //   - req: the request, whose context is passed to the log records and whose
 //     credentials are removed from the server's texts.
 //   - body: the response body, read up to [httpbody.MaxSize]+1 bytes.
+//   - config: the config of the send, whose credentials are removed too.
 //
 // Returns:
 //   - error: [ErrSendFailed] wrapping [ErrRecipientsFailed] with each failed
 //     recipient and its reason, or nil.
-func (s *Service) handleSendResults(req *http.Request, body io.Reader) error {
+func (s *Service) handleSendResults(req *http.Request, body io.Reader, config *Config) error {
 	ctx := req.Context()
 
 	var results sendResults
@@ -109,12 +111,17 @@ func (s *Service) handleSendResults(req *http.Request, body io.Reader) error {
 		return nil
 	}
 
-	var failed []string
+	var failed, secrets []string
 
 	for _, result := range results {
 		if result.Errors != nil && len(result.Errors.Recipients) > 0 {
+			// Most sends reach every recipient, so only a failure reads the credentials.
+			if secrets == nil {
+				secrets = configredact.Secrets(config)
+			}
+
 			for _, failure := range result.Errors.Recipients {
-				failed = append(failed, redact.ServerText(failure.describe(), req))
+				failed = append(failed, redact.ServerText(failure.describe(), req, secrets...))
 			}
 
 			continue
@@ -140,7 +147,7 @@ func (s *Service) handleSendResults(req *http.Request, body io.Reader) error {
 //
 // Parameters:
 //   - req: the HTTP request to execute
-//   - config: the per-send configuration used to select the HTTP client
+//   - config: the per-send configuration, which selects the HTTP client
 //
 // Returns:
 //   - error: if the request fails, returns a non-success status, or reports
@@ -157,10 +164,10 @@ func (s *Service) sendRequest(req *http.Request, config *Config) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-		return s.handleSendResults(req, resp.Body)
+		return s.handleSendResults(req, resp.Body, config)
 	}
 
-	return refusalError(req, resp)
+	return refusalError(req, resp, config)
 }
 
 // sendClient returns the client for a send. A send that skips certificate
@@ -202,21 +209,23 @@ func (s *Service) setAuthentication(req *http.Request, config *Config) {
 // Parameters:
 //   - req: the request, whose credentials are removed from the server's texts.
 //   - res: the reply.
+//   - config: the config of the send, whose credentials are removed too.
 //
 // Returns:
 //   - error: [ErrSendFailed] with the status. The message, the account and the
 //     challenge tokens of the server's error reply follow when it has a message.
 //     The read error follows when the reply breaks off.
-func refusalError(req *http.Request, res *http.Response) error {
+func refusalError(req *http.Request, res *http.Response, config *Config) error {
 	reply, err := httpbody.DecodeErrorReply[sendErrorResponse](res.Body)
+	secrets := configredact.Secrets(config)
 
-	message := redact.ServerText(reply.Error, req)
+	message := redact.ServerText(reply.Error, req, secrets...)
 	if message == "" {
 		return httpbody.RefusalError(ErrSendFailed, res.StatusCode, "", err)
 	}
 
 	var details []string
-	if account := redact.ServerText(reply.Account, req); account != "" {
+	if account := redact.ServerText(reply.Account, req, secrets...); account != "" {
 		details = append(details, "account "+account)
 	}
 
@@ -226,7 +235,7 @@ func refusalError(req *http.Request, res *http.Response) error {
 	var tokens []string
 
 	for _, token := range reply.ChallengeTokens {
-		if token = redact.ServerText(token, req); token != "" {
+		if token = redact.ServerText(token, req, secrets...); token != "" {
 			tokens = append(tokens, token)
 		}
 	}

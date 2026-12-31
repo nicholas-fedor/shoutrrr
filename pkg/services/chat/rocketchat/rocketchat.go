@@ -10,6 +10,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -165,7 +166,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	if res.StatusCode != http.StatusOK {
 		reply, err := httpbody.DecodeErrorReply[errorReply](res.Body)
 
-		return httpbody.RefusalError(ErrNotificationFailed, res.StatusCode, redact.ServerText(reply.Error, req, config.TokenA, config.TokenB), err)
+		return httpbody.RefusalError(ErrNotificationFailed, res.StatusCode, redact.ServerText(reply.Error, req, configredact.Secrets(&config)...), err)
 	}
 
 	return nil

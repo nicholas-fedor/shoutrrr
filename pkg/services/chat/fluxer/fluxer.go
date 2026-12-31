@@ -168,7 +168,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 			sent++
 			payload.Content = part.Text
 
-			err := s.post(ctx, client, target, &payload)
+			err := s.post(ctx, client, &config, target, &payload)
 			if err != nil && len(parts) > 1 {
 				return fmt.Errorf("part %d of %d: %w", sent, len(parts), err)
 			}
@@ -191,13 +191,14 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
 //   - client: the client to send through.
+//   - config: the config of the send.
 //   - target: the URL to post to.
 //   - payload: the message.
 //
 // Returns:
 //   - error: the request error, or an error wrapping [ErrUnexpectedStatus] for
 //     a status other than success.
-func (s *Service) post(ctx context.Context, client types.HTTPClient, target string, payload *webhookPayload) error {
+func (s *Service) post(ctx context.Context, client types.HTTPClient, config *Config, target string, payload *webhookPayload) error {
 	req, err := jsonclient.NewEncodedRequest(ctx, http.MethodPost, target, payload.encode())
 	if err != nil {
 		return err
@@ -219,7 +220,7 @@ func (s *Service) post(ctx context.Context, client types.HTTPClient, target stri
 		return nil
 	}
 
-	return statusError(req, res)
+	return statusError(req, res, config)
 }
 
 // sendClient returns the client for a send. A send that skips certificate

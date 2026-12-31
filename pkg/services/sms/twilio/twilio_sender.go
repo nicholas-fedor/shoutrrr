@@ -14,6 +14,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -140,12 +141,13 @@ func basicAuthorization(user, password string) string {
 //
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
+//   - config: the config of the send.
 //   - request: the parts every recipient of the send shares.
 //   - toNumber: the recipient phone number.
 //
 // Returns:
 //   - error: the request error, or [ErrSendFailed] for a non-success status.
-func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, toNumber string) error {
+func (s *Service) sendToRecipient(ctx context.Context, config *Config, request *messageRequest, toNumber string) error {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
@@ -168,7 +170,7 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 	defer func() { _ = res.Body.Close() }()
 
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		return parseAPIError(req, res)
+		return parseAPIError(req, res, config)
 	}
 
 	// The reply only feeds a Debug record, so without Debug it is not decoded.
@@ -185,7 +187,7 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 		return nil
 	}
 
-	s.LogAttrs(ctx, slog.LevelDebug, "message created", slog.String(logging.KeyMessageID, redact.ServerText(reply.SID, req)))
+	s.LogAttrs(ctx, slog.LevelDebug, "message created", slog.String(logging.KeyMessageID, redact.ServerText(reply.SID, req, configredact.Secrets(config)...)))
 
 	return nil
 }
@@ -195,15 +197,16 @@ func (s *Service) sendToRecipient(ctx context.Context, request *messageRequest, 
 // Parameters:
 //   - req: the request, whose credentials are removed from Twilio's message.
 //   - res: the error response.
+//   - config: the config of the send, whose credentials are removed too.
 //
 // Returns:
 //   - error: [ErrSendFailed] with the status, and with the Twilio message and
 //     code when the body holds them. It also wraps the read error of a body
 //     that breaks off or is oversized.
-func parseAPIError(req *http.Request, res *http.Response) error {
+func parseAPIError(req *http.Request, res *http.Response, config *Config) error {
 	apiErr, err := httpbody.DecodeErrorReply[apiErrorResponse](res.Body)
 
-	reason := redact.ServerText(apiErr.Message, req)
+	reason := redact.ServerText(apiErr.Message, req, configredact.Secrets(config)...)
 	if reason != "" {
 		reason += fmt.Sprintf(" (code %d)", apiErr.Code)
 	}

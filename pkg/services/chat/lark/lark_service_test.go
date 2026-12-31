@@ -340,7 +340,7 @@ func TestServiceSendBodySizeLimit(t *testing.T) {
 	service := newTestService(t, fullURL)
 	// An empty text is left out of the body, so a one-byte message measures
 	// the body around the text.
-	base, err := service.preparePayload("a", service.Config)
+	base, _, err := service.preparePayload("a", service.Config)
 	require.NoError(t, err)
 
 	// fill is the text message that makes the body exactly the limit.
@@ -622,6 +622,35 @@ func TestServiceSendResponseErrors(t *testing.T) {
 	}
 }
 
+// TestServiceSendRedactsSignature verifies that the error leaves out the signature
+// of the request when Lark's message repeats it.
+func TestServiceSendRedactsSignature(t *testing.T) {
+	t.Parallel()
+
+	var sign string
+
+	client := mocks.NewMockHTTPClient(t)
+	client.EXPECT().Do(mock.Anything).RunAndReturn(func(req *http.Request) (*http.Response, error) {
+		var body RequestBody
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			return nil, err
+		}
+
+		sign = body.Sign
+
+		return newResponse(http.StatusOK, `{"code":19021,"msg":"sign match fail: `+sign+`"}`), nil
+	}).Once()
+
+	service := newTestService(t, fullURL)
+	service.SetHTTPClient(client)
+
+	err := service.Send("message", nil)
+	require.ErrorIs(t, err, ErrSendFailed)
+	require.NotEmpty(t, sign)
+	require.ErrorContains(t, err, "sign match fail: [redacted]")
+	assert.NotContains(t, err.Error(), sign)
+}
+
 // TestServiceSendInvalidJSONResponse verifies that Send returns the JSON
 // syntax error for a response body that is not JSON.
 func TestServiceSendInvalidJSONResponse(t *testing.T) {
@@ -723,7 +752,7 @@ func TestServiceSendRequestInvalidURL(t *testing.T) {
 	service := &Service{}
 	service.SetHTTPClient(mocks.NewMockHTTPClient(t))
 
-	err := service.sendRequest(t.Context(), &Config{Host: "open.larksuite.com\x7f", Path: "token"}, []byte("{}"))
+	err := service.sendRequest(t.Context(), &Config{Host: "open.larksuite.com\x7f", Path: "token"}, []byte("{}"), "")
 
 	var urlErr *url.Error
 	require.ErrorAs(t, err, &urlErr)

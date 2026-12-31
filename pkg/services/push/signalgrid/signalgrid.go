@@ -11,6 +11,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/meta"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -233,7 +234,7 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
 		reply, err := httpbody.DecodeErrorReply[apiResponse](res.Body)
 
-		return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(reply.Text, req, config.ClientKey, config.Channel), err)
+		return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(reply.Text, req, configredact.Secrets(config)...), err)
 	}
 
 	// Signalgrid refuses a notification with a success status too, so only the
@@ -254,14 +255,16 @@ func (s *Service) send(ctx context.Context, message string, config *Config) erro
 		return fmt.Errorf(
 			"%w: no code in the reply: %q",
 			ErrUnexpectedStatus,
-			redact.ServerText(response.Text, req, config.ClientKey, config.Channel),
+			redact.ServerText(response.Text, req, configredact.Secrets(config)...),
 		)
 	default:
+		secrets := configredact.Secrets(config)
+
 		return fmt.Errorf(
 			"%w: code %q: %q",
 			ErrUnexpectedStatus,
-			redact.ServerText(fmt.Sprint(response.Code), req, config.ClientKey, config.Channel),
-			redact.ServerText(response.Text, req, config.ClientKey, config.Channel),
+			redact.ServerText(fmt.Sprint(response.Code), req, secrets...),
+			redact.ServerText(response.Text, req, secrets...),
 		)
 	}
 }

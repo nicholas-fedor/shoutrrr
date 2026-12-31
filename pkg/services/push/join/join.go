@@ -12,6 +12,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -244,7 +245,7 @@ func (s *Service) sendToDevices(ctx context.Context, config *Config, message str
 
 	var reason string
 	if decodeErr == nil {
-		reason = redact.ServerText(response.ErrorMessage, req)
+		reason = redact.ServerText(response.ErrorMessage, req, configredact.Secrets(config)...)
 	}
 
 	return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, devices), res.StatusCode, reason, nil)

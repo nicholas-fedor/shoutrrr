@@ -9,6 +9,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 )
 
 // webhookPayload is the body of a request that executes a webhook.
@@ -165,21 +166,21 @@ func (b *errorBody) reason() string {
 // statusError returns the error for a reply whose status is not a success.
 //
 // Parameters:
-//   - req: the request to the webhook URL, whose path ends with the token.
+//   - req: the request to the webhook URL.
 //   - res: the reply. Its body is read for Fluxer's error.
+//   - config: the config of the send.
 //
 // Returns:
 //   - error: an error wrapping [ErrUnexpectedStatus] that names the status and
 //     the reason the reply gives, without the credentials of the request. A
 //     reply that is not Fluxer's error JSON gives the status alone. One that
 //     breaks off gives the status and the read error, which it also wraps.
-func statusError(req *http.Request, res *http.Response) error {
+func statusError(req *http.Request, res *http.Response, config *Config) error {
 	body, err := httpbody.DecodeErrorReply[errorBody](res.Body)
 
-	// A webhook token has the form of a code, so a reply can repeat it as one.
-	_, token, _ := strings.CutLast(req.URL.Path, "/")
+	reason := redact.ServerText(body.reason(), req, configredact.Secrets(config)...)
 
-	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(body.reason(), req, token), err)
+	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, reason, err)
 }
 
 // isName reports whether text is safe to quote as an error code or a field
