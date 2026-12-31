@@ -30,6 +30,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/pushbullet"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/pushover"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/signalgrid"
+	"github.com/nicholas-fedor/shoutrrr/pkg/services/sms/farazsms"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/sms/twilio"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/specialized/generic"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/specialized/logger"
@@ -40,6 +41,7 @@ import (
 var serviceMap = map[string]func() types.Service{
 	"bark":          func() types.Service { return &bark.Service{} },
 	"discord":       func() types.Service { return &discord.Service{} },
+	"farazsms":      func() types.Service { return &farazsms.Service{} },
 	"fluxer":        func() types.Service { return &fluxer.Service{} },
 	"generic":       func() types.Service { return &generic.Service{} },
 	"gotify":        func() types.Service { return &gotify.Service{} },

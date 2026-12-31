@@ -64,6 +64,7 @@ Click on the service for a more thorough explanation.
 
 | Service                  | URL format                                                                                                |
 |--------------------------|-----------------------------------------------------------------------------------------------------------|
+| [Faraz SMS](../sms/farazsms/) | *farazsms://__`API_KEY`__@__`LINE_NUMBER`__/__`RECIPIENT_1`__[/__`RECIPIENT_2`__/...]* |
 | [Twilio](../sms/twilio/) | *twilio://__`ACCOUNT_SID`__:__`AUTH_TOKEN`__@__`FROM_NUMBER`__/__`TO_NUMBER_1`__[/__`TO_NUMBER_2`__/...]* |
 
 ## Specialized Services

@@ -368,6 +368,7 @@ jobs:
 |----------------|-----------------------------------------|
 | Bark           | iOS push notifications                  |
 | Discord        | Discord webhooks                        |
+| Faraz SMS      | Faraz SMS notifications                 |
 | Fluxer         | Fluxer webhooks                         |
 | Generic        | Custom HTTP webhooks                    |
 | Google Chat    | Google Chat webhooks                    |

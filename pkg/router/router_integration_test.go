@@ -528,6 +528,13 @@ var fixtures = []*fixture{
 		refusal: `{"code":10015,"message":"REFUSAL"}`,
 	},
 	{
+		scheme:  "farazsms",
+		url:     "farazsms://SECRETfarazsmsKEY@3000505/09120000000",
+		secrets: []string{"SECRETfarazsmsKEY"},
+		body:    `{"status":"success","message":"","data":{"id":1}}`,
+		refusal: `{"status":"error","message":"REFUSAL"}`,
+	},
+	{
 		// A webhook of a self-hosted instance, as the Fluxer app shows it.
 		// Every option is set. The checks then have a value of each to vary.
 		scheme: "fluxer",
