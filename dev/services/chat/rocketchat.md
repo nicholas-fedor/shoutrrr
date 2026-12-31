@@ -106,7 +106,7 @@ service.Send("this is a message", params)
 ```
 
 This will overwrite any options, that you passed via URL.
-Any other parameter fails the send, apart from `title`, `message`, and `level`, which every service accepts.
+Any other parameter fails the send, apart from the [reserved params](../../../usage/go-package/#notes), which every service accepts.
 
 For more Rocket.chat Webhooks options see [official guide](https://docs.rocket.chat/guides/administrator-guides/integrations).
 

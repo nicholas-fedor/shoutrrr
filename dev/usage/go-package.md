@@ -359,7 +359,10 @@ sender.Enqueue("Task finished in %v", time.Now().Sub(start))
 - **Uninitialized Services**: A service created directly from its package, without the router, returns
   `types.ErrServiceNotInitialized` from every send made before `Initialize` runs, so use `errors.Is` to check for it.
 - **Parameters**: `params` is a `*types.Params` value for `Send`, `SendContext`, `SendAsync`, and `Flush`, including
-  `shoutrrr.SendContext`. `SendItems` accepts `types.Params` by value. Use setter methods such as `SetTitle`, `SetMessage`, and `SetLevel` to configure service-specific options. Use `shoutrrr docs` to view supported parameters for each service.
+  `shoutrrr.SendContext`. `SendItems` accepts `types.Params` by value. Use setter methods such as `SetTitle`, `SetMessage`, `SetLevel`, and `SetTimestamp` to configure service-specific options. Use `shoutrrr docs` to view supported parameters for each service.
+  The params `title`, `message`, `level`, and `timestamp` are reserved.
+  Every service accepts them, and one without a use for them ignores them.
+  The `timestamp` value is a Unix time in seconds.
 - **Timeouts**: The default is 10 seconds per service. A longer service timeout extends that service. A positive `SenderOptions.Timeout` is the exact fixed timeout for every service.
   When a service runs out of time, the router waits up to half a second more for the service's own error and includes it.
   The error matches `router.ErrServiceTimeout`.
