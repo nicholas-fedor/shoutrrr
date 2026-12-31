@@ -29,10 +29,13 @@
 //
 // The service supports configuration via URL components:
 //
-//   - Host: The API host (default: "chat.googleapis.com")
+//   - Host: The API host, which can only be "chat.googleapis.com" (the default)
 //   - Path: The webhook path including the space ID
 //   - Key: The API key for authentication (query parameter)
 //   - Token: The webhook token for authentication (query parameter)
+//   - ThreadKey: The name of the thread to post to (query parameter "threadkey")
+//   - MessageReplyOption: What to do when a message cannot join the thread
+//     (query parameter "messagereplyoption")
 //
 // # Obtaining Webhook Credentials
 //
@@ -49,8 +52,8 @@
 //
 //   - The service requires both key and token for authentication
 //   - Messages are sent as plain text via the Google Chat API
-//   - The API host defaults to "chat.googleapis.com" if not specified
+//   - Any other query parameter is rejected
 //   - Webhook URLs can be obtained from Google Chat space settings
-//   - The service returns ErrUnexpectedStatus for non-2xx HTTP responses
+//   - The service returns [ErrUnexpectedStatus] with Google's message for non-2xx HTTP responses
 //   - Message formatting is limited to plain text (no rich formatting)
 package googlechat

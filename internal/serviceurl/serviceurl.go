@@ -308,6 +308,33 @@ func JoinEscapedPath(values []string) (path, rawPath string) { //nolint:nonamedr
 	return decoded.String(), escaped.String()
 }
 
+// FixedHost returns the host to use for a service whose provider has only the given
+// hosts. A name in another letter case gives the host as the provider writes it.
+//
+// Any other host is returned unchanged. The caller must reject it, because it would
+// receive the service's credentials.
+//
+// Parameters:
+//   - host: the configured host. An empty one gives the default.
+//   - defaultHost: the provider's default host.
+//   - others: the provider's other hosts.
+//
+// Returns:
+//   - string: the host.
+func FixedHost(host, defaultHost string, others ...string) string {
+	if host == "" || strings.EqualFold(host, defaultHost) {
+		return defaultHost
+	}
+
+	for _, other := range others {
+		if strings.EqualFold(host, other) {
+			return other
+		}
+	}
+
+	return host
+}
+
 // ValidatePathSegments checks a path that a service puts into a request path
 // as several segments, such as a server's base path. Each "." or ".." segment
 // would walk the request path, so the path may hold neither. Empty segments,

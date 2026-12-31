@@ -191,8 +191,7 @@ func TestServiceSendRequest(t *testing.T) {
 // code as reading a URL does.
 //
 // A config without a key, token, or webhook path fails before any request. So
-// does an IPv6 host without brackets, and a path with a ".." segment. A config
-// without a host posts to [DefaultHost].
+// does a path with a ".." segment and an undefined reply option. A config without a host posts to [DefaultHost].
 func TestServiceSendChecksConfig(t *testing.T) {
 	t.Parallel()
 
@@ -204,8 +203,7 @@ func TestServiceSendChecksConfig(t *testing.T) {
 	}{
 		{name: "zero config", change: func(config *Config) { *config = Config{} }, wantErr: ErrMissingKey},
 		{name: "no token", change: func(config *Config) { config.Token = "" }, wantErr: ErrMissingToken},
-		{name: "IPv6 host without brackets", change: func(config *Config) { config.Host = "2001:db8::1" }, wantErr: serviceurl.ErrInvalidHost},
-		{name: "port without a host", change: func(config *Config) { config.Host = ":443" }, wantErr: serviceurl.ErrInvalidHost},
+		{name: "undefined reply option", change: func(config *Config) { config.MessageReplyOption = 99 }, wantErr: format.ErrInvalidEnumValue},
 		{name: "no path", change: func(config *Config) { config.Path = "" }, wantErr: ErrMissingPath},
 		{name: "path that walks up", change: func(config *Config) { config.Path = "/v1/spaces/../../evil" }, wantErr: serviceurl.ErrInvalidPathSegment},
 	}
@@ -234,9 +232,9 @@ func TestServiceSendChecksConfig(t *testing.T) {
 	})
 }
 
-// TestServiceSendParams verifies that the reserved params send as usual. Any
-// other param fails before a request, since Google Chat has no options a send
-// can set.
+// TestServiceSendParams verifies that the reserved params send as usual and that
+// a thread key applies to its send. Any param that is not a setting fails before
+// a request.
 func TestServiceSendParams(t *testing.T) {
 	t.Parallel()
 
@@ -253,6 +251,17 @@ func TestServiceSendParams(t *testing.T) {
 
 		require.NoError(t, newTestService(t, client).Send("Test Message", &params))
 		assert.JSONEq(t, `{"text":"Test Message"}`, captured.body)
+	})
+
+	t.Run("thread key", func(t *testing.T) {
+		t.Parallel()
+
+		client, captured := newCapturingClient(t)
+		service := newTestService(t, client)
+
+		require.NoError(t, service.Send("Test Message", &types.Params{"threadkey": "nightly"}))
+		assert.JSONEq(t, `{"text":"Test Message","thread":{"threadKey":"nightly"}}`, captured.body)
+		assert.Empty(t, service.Config.ThreadKey, "the param applies to its send only")
 	})
 
 	t.Run("unknown param", func(t *testing.T) {
@@ -305,6 +314,71 @@ func TestServiceSendStatus(t *testing.T) {
 			assert.ErrorContains(t, err, ": "+strconv.Itoa(tt.status))
 		})
 	}
+}
+
+// TestServiceSendThread verifies that a thread key goes in the body with a reply
+// option in the URL, without which Google Chat ignores the key. A reply option
+// alone changes nothing.
+func TestServiceSendThread(t *testing.T) {
+	t.Parallel()
+
+	// tests lists thread settings with the request they give.
+	tests := []struct {
+		name      string
+		threadKey string
+		wantURL   string
+		wantBody  string
+		option    replyOption
+	}{
+		{
+			name:      "default option",
+			threadKey: "nightly",
+			wantURL:   "https://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz&messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD",
+			wantBody:  `{"text":"Message","thread":{"threadKey":"nightly"}}`,
+		},
+		{
+			name:      "reply or fail",
+			threadKey: "nightly",
+			option:    ReplyOrFail,
+			wantURL:   "https://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz&messageReplyOption=REPLY_MESSAGE_OR_FAIL",
+			wantBody:  `{"text":"Message","thread":{"threadKey":"nightly"}}`,
+		},
+		{name: "option without a key", option: ReplyOrFail, wantURL: testAPIURL, wantBody: `{"text":"Message"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, captured := newCapturingClient(t)
+			service := newTestService(t, client)
+			service.Config.ThreadKey = tt.threadKey
+			service.Config.MessageReplyOption = tt.option
+
+			require.NoError(t, service.Send("Message", nil))
+			assert.Equal(t, tt.wantURL, captured.url)
+			assert.JSONEq(t, tt.wantBody, captured.body)
+		})
+	}
+}
+
+// TestServiceSendRefusal verifies that the error of a refused send gives
+// Google's message without the webhook's key and token.
+func TestServiceSendRefusal(t *testing.T) {
+	t.Parallel()
+
+	client := mocks.NewMockHTTPClient(t)
+	client.EXPECT().Do(mock.Anything).Return(&http.Response{
+		StatusCode: http.StatusBadRequest,
+		Body:       io.NopCloser(strings.NewReader(`{"error":{"code":400,"message":"Invalid token baz for key bar.","status":"INVALID_ARGUMENT"}}`)),
+	}, nil).Once()
+
+	err := newTestService(t, client).Send("Message", nil)
+
+	require.ErrorIs(t, err, ErrUnexpectedStatus)
+	require.ErrorContains(t, err, ": 400 Bad Request: Invalid token ")
+	assert.NotContains(t, err.Error(), "baz")
+	assert.NotContains(t, err.Error(), "bar")
 }
 
 // TestServiceSendTransportError verifies that a transport failure is wrapped,
@@ -377,18 +451,18 @@ func TestSetHTTPClient(t *testing.T) {
 	}
 }
 
-// TestServiceSendRejectsInvalidHost verifies that a host a URL cannot hold
+// TestServiceSendRejectsInvalidHost verifies that a host other than Google's
 // fails the send before any request, without the key or token in the error.
 func TestServiceSendRejectsInvalidHost(t *testing.T) {
 	t.Parallel()
 
-	service := &Service{Config: &Config{Host: "bad host", Path: "/v1/spaces/FOO/messages", Key: "SECRETkey", Token: "SECRETtoken"}}
+	service := &Service{Config: &Config{Host: "chat.example.com", Path: "/v1/spaces/FOO/messages", Key: "SECRETkey", Token: "SECRETtoken"}}
 	// The mock has no expectations, so a request fails the test.
 	service.SetHTTPClient(mocks.NewMockHTTPClient(t))
 
 	err := service.Send("message", nil)
 
-	require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
+	require.ErrorIs(t, err, ErrInvalidHost)
 	assert.NotContains(t, err.Error(), "SECRETkey")
 	assert.NotContains(t, err.Error(), "SECRETtoken")
 }

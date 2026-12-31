@@ -80,18 +80,15 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	}
 }
 
-// prepare sets Lark's host for a config without one and drops the slashes
-// around the bot token, then runs the config's checks. Reading a service URL
+// prepare sets Lark's host for a config without one, writes the host in lower
+// case and drops the slashes around the bot token, then runs the config's checks. Reading a service URL
 // and each send run it, so a config built in code reaches the webhook its URL
 // would and fails as its URL would.
 //
 // Returns:
 //   - error: the error from the config's checks, such as [ErrInvalidHost].
 func (c *Config) prepare() error {
-	if c.Host == "" {
-		c.Host = larkHost
-	}
-
+	c.Host = serviceurl.FixedHost(c.Host, larkHost, feishuHost)
 	c.Path = strings.Trim(c.Path, "/")
 
 	return c.validate()

@@ -576,3 +576,31 @@ func TestParseQuery(t *testing.T) {
 		})
 	}
 }
+
+// TestFixedHost verifies that a provider's host is returned as the provider
+// writes it, an empty host gives the default, and any other host is unchanged.
+func TestFixedHost(t *testing.T) {
+	t.Parallel()
+
+	// tests lists hosts with the host to use for a provider with two hosts.
+	tests := []struct {
+		name string
+		host string
+		want string
+	}{
+		{name: "empty", host: "", want: "a.example"},
+		{name: "default", host: "a.example", want: "a.example"},
+		{name: "default in another letter case", host: "A.Example", want: "a.example"},
+		{name: "other host in another letter case", host: "B.EXAMPLE", want: "b.example"},
+		{name: "unknown host", host: "Evil.example", want: "Evil.example"},
+		{name: "default with a port", host: "a.example:443", want: "a.example:443"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, FixedHost(tt.host, "a.example", "b.example"))
+		})
+	}
+}

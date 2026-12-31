@@ -6,11 +6,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 )
 
 // TestConfigSetURL verifies that SetURL reads the host, path, key, and token
 // from a service URL and applies the default host when the URL omits it. The
-// key, the token, and a webhook path are required.
+// key, the token, and a webhook path are required. Only Google's host is valid,
+// and a query key that is not a setting is an error.
 func TestConfigSetURL(t *testing.T) {
 	t.Parallel()
 
@@ -30,6 +33,35 @@ func TestConfigSetURL(t *testing.T) {
 			name:   "omitted host",
 			rawURL: "googlechat:///v1/spaces/FOO/messages?key=bar&token=baz",
 			want:   Config{Host: "chat.googleapis.com", Path: "/v1/spaces/FOO/messages", Key: "bar", Token: "baz"},
+		},
+		{
+			name:   "host in another letter case",
+			rawURL: "googlechat://Chat.GoogleAPIs.com/v1/spaces/FOO/messages?key=bar&token=baz",
+			want:   Config{Host: "chat.googleapis.com", Path: "/v1/spaces/FOO/messages", Key: "bar", Token: "baz"},
+		},
+		{
+			name: "thread options as Google spells them",
+			rawURL: "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz" +
+				"&threadKey=nightly&messageReplyOption=REPLY_MESSAGE_OR_FAIL",
+			want: Config{
+				Host: "chat.googleapis.com", Path: "/v1/spaces/FOO/messages", Key: "bar", Token: "baz",
+				ThreadKey: "nightly", MessageReplyOption: ReplyOrFail,
+			},
+		},
+		{
+			name:    "unknown query key",
+			rawURL:  "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz&thread=nightly",
+			wantErr: format.ErrInvalidConfigKey,
+		},
+		{
+			name:    "another host",
+			rawURL:  "googlechat://chat.example.com/v1/spaces/FOO/messages?key=bar&token=baz",
+			wantErr: ErrInvalidHost,
+		},
+		{
+			name:    "host that starts with Google's",
+			rawURL:  "googlechat://chat.googleapis.com.example.com/v1/spaces/FOO/messages?key=bar&token=baz",
+			wantErr: ErrInvalidHost,
 		},
 		{
 			name:    "no query",
@@ -95,12 +127,63 @@ func TestConfigSetURL(t *testing.T) {
 	}
 }
 
+// TestConfigSetURLReplacesConfig verifies that a setting which a URL leaves
+// out does not keep the value that an earlier URL gave the same config.
+func TestConfigSetURLReplacesConfig(t *testing.T) {
+	t.Parallel()
+
+	// tests lists later URLs with the config or error that SetURL produces.
+	tests := []struct {
+		name    string
+		rawURL  string
+		want    Config
+		wantErr error
+	}{
+		{
+			name:   "no thread settings",
+			rawURL: "googlechat:///v1/spaces/OTHER/messages?key=k&token=t",
+			want:   Config{Host: DefaultHost, Path: "/v1/spaces/OTHER/messages", Key: "k", Token: "t"},
+		},
+		{name: "no key", rawURL: "googlechat:///v1/spaces/OTHER/messages?token=t", wantErr: ErrMissingKey},
+		{name: "no token", rawURL: "googlechat:///v1/spaces/OTHER/messages?key=k", wantErr: ErrMissingToken},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			serviceURL, err := url.Parse(tt.rawURL)
+			require.NoError(t, err)
+
+			// The config holds what an earlier URL with every setting leaves.
+			config := &Config{
+				Host:               DefaultHost,
+				Path:               "/v1/spaces/FOO/messages",
+				Token:              "baz",
+				Key:                "bar",
+				ThreadKey:          "nightly",
+				MessageReplyOption: ReplyOrFail,
+			}
+
+			err = config.SetURL(serviceURL)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, *config)
+		})
+	}
+}
+
 // TestConfigGetURL verifies that GetURL rebuilds the service URL that SetURL
 // read, so a config survives a round trip through its URL.
 func TestConfigGetURL(t *testing.T) {
 	t.Parallel()
 
-	const rawURL = "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&token=baz"
+	const rawURL = "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=bar&messagereplyoption=REPLY_MESSAGE_OR_FAIL&threadkey=nightly&token=baz"
 
 	serviceURL, err := url.Parse(rawURL)
 	require.NoError(t, err)

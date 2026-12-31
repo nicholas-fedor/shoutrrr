@@ -10,6 +10,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/httpbody"
 	"github.com/nicholas-fedor/shoutrrr/internal/httpclient"
 	"github.com/nicholas-fedor/shoutrrr/internal/redact"
+	"github.com/nicholas-fedor/shoutrrr/internal/redact/configredact"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
@@ -21,7 +22,7 @@ type Service struct {
 	// Standard provides logging and the other shared service functionality.
 	standard.Standard
 
-	// Config holds the webhook host, path, key, and token.
+	// Config holds the webhook and the thread to post to.
 	Config *Config
 	// client holds the injected HTTP client and the default client.
 	client httpclient.Holder
@@ -72,8 +73,8 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 //
 // Parameters:
 //   - message: the message to send.
-//   - params: per-send parameters. Google Chat has no options a send can set.
-//     Any param other than the reserved ones, such as [types.TitleKey], fails.
+//   - params: per-send config keys, such as threadkey. Any other key is an
+//     error.
 //
 // Returns:
 //   - error: [types.ErrServiceNotInitialized] before Initialize, or the error
@@ -90,8 +91,8 @@ func (s *Service) Send(message string, params *types.Params) error {
 // Parameters:
 //   - ctx: cancellation and deadline for the request.
 //   - message: the message to send.
-//   - params: per-send parameters. Google Chat has no options a send can set.
-//     Any param other than the reserved ones, such as [types.TitleKey], fails.
+//   - params: per-send config keys, such as threadkey. Any other key is an
+//     error.
 //
 // Returns:
 //   - error: [types.ErrServiceNotInitialized] before Initialize, or the error
@@ -108,14 +109,16 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return fmt.Errorf("updating config from params: %w", err)
 	}
 
-	if err := config.validate(); err != nil {
+	if err := config.prepare(); err != nil {
 		return err
 	}
 
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
 	defer cancel()
 
-	req, err := jsonclient.NewRequest(ctx, http.MethodPost, getAPIURL(&config).String(), &JSON{Text: message})
+	payload := &JSON{Text: message, Thread: thread{ThreadKey: config.ThreadKey}}
+
+	req, err := jsonclient.NewRequest(ctx, http.MethodPost, getAPIURL(&config), payload)
 	if err != nil {
 		return err
 	}
@@ -129,7 +132,9 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%w: %s", ErrUnexpectedStatus, redact.Status(resp.StatusCode))
+		reply, err := httpbody.DecodeErrorReply[errorReply](resp.Body)
+
+		return httpbody.RefusalError(ErrUnexpectedStatus, resp.StatusCode, redact.ServerText(reply.Error.Message, req, configredact.Secrets(&config)...), err)
 	}
 
 	return nil
@@ -144,22 +149,28 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 	s.client.Set(client)
 }
 
-// getAPIURL constructs the service URL for Google Chat notifications.
+// getAPIURL constructs the webhook URL of a send.
+//
+// Google Chat ignores a thread key unless the URL names a reply option, so the
+// option goes with every thread key.
 //
 // Parameters:
-//   - config: the configuration with the webhook host, path, key, and token.
+//   - config: the checked configuration of the send.
 //
 // Returns:
-//   - *url.URL: the https webhook URL, with the key and token in its query.
-func getAPIURL(config *Config) *url.URL {
-	query := url.Values{}
-	query.Set("key", config.Key)
-	query.Set("token", config.Token)
-
-	return &url.URL{
-		Path:     config.Path,
-		Host:     config.webhookHost(),
-		Scheme:   "https",
-		RawQuery: query.Encode(),
+//   - string: the https webhook URL, with the key and token in its query.
+func getAPIURL(config *Config) string {
+	query := "key=" + url.QueryEscape(config.Key) + "&token=" + url.QueryEscape(config.Token)
+	if config.ThreadKey != "" {
+		query += "&messageReplyOption=" + config.MessageReplyOption.String()
 	}
+
+	apiURL := url.URL{
+		Path:     config.Path,
+		Host:     config.Host,
+		Scheme:   "https",
+		RawQuery: query,
+	}
+
+	return apiURL.String()
 }
