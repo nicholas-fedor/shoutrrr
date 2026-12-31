@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1231.64307 by @renovate[bot] in [#2717](https://github.com/nicholas-fedor/shoutrrr/pull/2717)
+- Update module github.com/nicholas-fedor/mqtt-client/websocket to v0.2.0 by @renovate[bot] in [#2715](https://github.com/nicholas-fedor/shoutrrr/pull/2715)
 - Update module github.com/nicholas-fedor/mqtt-client to v0.3.0 by @renovate[bot] in [#2710](https://github.com/nicholas-fedor/shoutrrr/pull/2710)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1231.44828 by @renovate[bot] in [#2709](https://github.com/nicholas-fedor/shoutrrr/pull/2709)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1231.11956 by @renovate[bot] in [#2704](https://github.com/nicholas-fedor/shoutrrr/pull/2704)
