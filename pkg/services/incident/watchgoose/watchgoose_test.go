@@ -360,7 +360,8 @@ func TestSendReplies(t *testing.T) {
 }
 
 // TestSendUnreadableReply verifies that the status alone decides a ping's
-// outcome when the reply's body cannot be read.
+// outcome when the reply's body cannot be read. The error of a failed ping also
+// wraps the read error.
 func TestSendUnreadableReply(t *testing.T) {
 	t.Parallel()
 
@@ -396,7 +397,7 @@ func TestSendUnreadableReply(t *testing.T) {
 			}
 
 			require.ErrorIs(t, err, ErrUnexpectedStatus)
-			assert.NotErrorIs(t, err, errBodyRead)
+			assert.ErrorIs(t, err, errBodyRead)
 		})
 	}
 }

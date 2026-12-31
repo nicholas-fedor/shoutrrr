@@ -171,23 +171,15 @@ func (b *errorBody) reason() string {
 // Returns:
 //   - error: an error wrapping [ErrUnexpectedStatus] that names the status and
 //     the reason the reply gives, without the credentials of the request. A
-//     reply that is not Fluxer's error JSON, or that cannot be read, gives the
-//     status alone.
+//     reply that is not Fluxer's error JSON gives the status alone. One that
+//     breaks off gives the status and the read error, which it also wraps.
 func statusError(req *http.Request, res *http.Response) error {
-	var (
-		body   errorBody
-		reason string
-	)
+	body, err := httpbody.DecodeErrorReply[errorBody](res.Body)
 
-	// The status decides the outcome. A reply that cannot be decoded changes
-	// only what the error can quote.
-	if httpbody.DecodeJSON(res.Body, &body) == nil {
-		// A webhook token has the form of a code, so a reply can repeat it as one.
-		_, token, _ := strings.CutLast(req.URL.Path, "/")
-		reason = redact.ServerText(body.reason(), req, token)
-	}
+	// A webhook token has the form of a code, so a reply can repeat it as one.
+	_, token, _ := strings.CutLast(req.URL.Path, "/")
 
-	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, reason, nil)
+	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, redact.ServerText(body.reason(), req, token), err)
 }
 
 // isName reports whether text is safe to quote as an error code or a field

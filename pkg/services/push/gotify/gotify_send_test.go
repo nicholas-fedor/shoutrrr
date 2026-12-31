@@ -77,11 +77,10 @@ func TestSendRequest(t *testing.T) {
 }
 
 // TestSendRequestErrorResponses verifies the error for each failed response.
-// The server's error comes back labeled as a client or server error by status
-// when the body of an error status has one. Any other status outside 200 to
-// 299, a redirect included, gives [jsonclient.ErrUnexpectedStatus], and a
-// success body that is not JSON gives the decoding error. An error body over
-// [httpbody.MaxSize] still yields the server's error. Every error wraps
+// A status outside 200 to 299, a redirect included, gives
+// [jsonclient.ErrUnexpectedStatus]. The server's error follows when the body of
+// an error status has one, also in a body over [httpbody.MaxSize]. A success
+// body that is not JSON gives the decoding error. Every error wraps
 // [ErrSendFailed].
 func TestSendRequestErrorResponses(t *testing.T) {
 	t.Parallel()
@@ -97,17 +96,20 @@ func TestSendRequestErrorResponses(t *testing.T) {
 		{
 			name:      "client error response",
 			response:  cannedResponse{statusCode: http.StatusUnauthorized, body: unauthorizedBody},
-			wantError: "client error (401 Unauthorized): server responded with Unauthorized (401): you need to provide a valid access token or user credentials to access this api",
+			wantErr:   jsonclient.ErrUnexpectedStatus,
+			wantError: "got unexpected HTTP status: 401 Unauthorized: server responded with Unauthorized (401): you need to provide a valid access token or user credentials to access this api",
 		},
 		{
 			name:      "bad request response",
 			response:  cannedResponse{statusCode: http.StatusBadRequest, body: `{"error":"Bad Request","errorCode":400,"errorDescription":"Field 'message' is required"}`},
-			wantError: "client error (400 Bad Request): server responded with Bad Request (400): Field 'message' is required",
+			wantErr:   jsonclient.ErrUnexpectedStatus,
+			wantError: "got unexpected HTTP status: 400 Bad Request: server responded with Bad Request (400): Field 'message' is required",
 		},
 		{
 			name:      "server error response",
 			response:  cannedResponse{statusCode: http.StatusInternalServerError, body: `{"error":"Internal Server Error","errorCode":500,"errorDescription":"database is locked"}`},
-			wantError: "server error (500 Internal Server Error): server responded with Internal Server Error (500): database is locked",
+			wantErr:   jsonclient.ErrUnexpectedStatus,
+			wantError: "got unexpected HTTP status: 500 Internal Server Error: server responded with Internal Server Error (500): database is locked",
 		},
 		{
 			name:      "client status without an error body",
@@ -160,7 +162,8 @@ func TestSendRequestErrorResponses(t *testing.T) {
 				statusCode: http.StatusInternalServerError,
 				body:       `{"error":"Internal Server Error","errorCode":500,"errorDescription":"database is locked"}` + strings.Repeat(" ", httpbody.MaxSize),
 			},
-			wantError: "server error (500 Internal Server Error): server responded with Internal Server Error (500): database is locked",
+			wantErr:   httpbody.ErrTooLarge,
+			wantError: "got unexpected HTTP status: 500 Internal Server Error: response body is too large: more than 1048576 bytes: server responded with Internal Server Error (500): database is locked",
 		},
 	}
 
@@ -202,7 +205,8 @@ func TestSendRequestOversizedReply(t *testing.T) {
 
 // TestSendRequestCutOffReply verifies how sendRequest treats a reply whose body breaks off.
 // A success status counts as sent, because Gotify reports every failure with an
-// error status. An error status and a page that is not JSON fail.
+// error status. An error status and a page that is not JSON fail. The error for an
+// error status wraps the read error, also after the whole Gotify error was read.
 func TestSendRequestCutOffReply(t *testing.T) {
 	t.Parallel()
 
@@ -217,6 +221,7 @@ func TestSendRequestCutOffReply(t *testing.T) {
 		{name: "success inside the reply", statusCode: http.StatusOK, body: `{"id":1,`},
 		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},
 		{name: "error status", statusCode: http.StatusInternalServerError, body: `{"id":1,`, wantErr: true},
+		{name: "error status after the whole error", statusCode: http.StatusUnauthorized, body: unauthorizedBody, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -233,13 +238,18 @@ func TestSendRequestCutOffReply(t *testing.T) {
 			service := newTestService(t, testServiceURL)
 
 			err := service.sendRequest(t.Context(), client, service.Config, testRequest)
-			if tt.wantErr {
-				require.ErrorIs(t, err, ErrSendFailed)
+			if !tt.wantErr {
+				require.NoError(t, err)
 
 				return
 			}
 
-			require.NoError(t, err)
+			require.ErrorIs(t, err, ErrSendFailed)
+
+			if tt.statusCode != http.StatusOK {
+				require.ErrorIs(t, err, jsonclient.ErrUnexpectedStatus)
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			}
 		})
 	}
 }

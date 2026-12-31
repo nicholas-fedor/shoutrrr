@@ -405,7 +405,8 @@ func TestCheckStatus(t *testing.T) {
 		},
 	}
 
-	// A reply that cannot be read leaves the status to name the failure.
+	// The error of a reply that breaks off names the status and the read error. It
+	// leaves out the part that was read.
 	t.Run("unreadable reply", func(t *testing.T) {
 		t.Parallel()
 
@@ -417,8 +418,8 @@ func TestCheckStatus(t *testing.T) {
 		}, testUUID)
 
 		require.ErrorIs(t, err, ErrUnexpectedStatus)
-		require.NotErrorIs(t, err, errRead)
-		assert.EqualError(t, err, "server returned unexpected status: 404 Not Found")
+		require.ErrorIs(t, err, errRead)
+		assert.EqualError(t, err, "server returned unexpected status: 404 Not Found: reading reply: "+errRead.Error())
 	})
 
 	for _, tt := range tests {

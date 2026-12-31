@@ -164,8 +164,9 @@ func TestStatusError(t *testing.T) {
 	}
 }
 
-// TestStatusErrorUnreadableReply verifies that the status alone names the
-// failure when the reply cannot be read.
+// TestStatusErrorUnreadableReply verifies that the error of a reply that breaks
+// off names the status and wraps the read error. It leaves out the code that was
+// read before the break.
 func TestStatusErrorUnreadableReply(t *testing.T) {
 	t.Parallel()
 
@@ -175,8 +176,9 @@ func TestStatusErrorUnreadableReply(t *testing.T) {
 	err := statusError(req, &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(body)})
 
 	require.ErrorIs(t, err, ErrUnexpectedStatus)
-	require.NotErrorIs(t, err, errTransport)
-	assert.EqualError(t, err, "server returned unexpected status: 404 Not Found")
+	require.ErrorIs(t, err, errTransport)
+	require.ErrorContains(t, err, "server returned unexpected status: 404 Not Found: ")
+	assert.NotContains(t, err.Error(), "UNKNOWN_WEBHOOK")
 }
 
 // TestIsName verifies which texts from a reply an error may quote.

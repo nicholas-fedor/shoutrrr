@@ -673,7 +673,8 @@ func TestSendServerErrors(t *testing.T) {
 // TestSendCutOffReply verifies how a send treats a reply whose body breaks off.
 // A success status counts as sent, because Bark reports every failure with an
 // error status. An error status and a page that is not JSON fail.
-// A code that reports a failure before the break fails too.
+// A code that reports a failure before the break fails too. The error for an
+// error status names it and wraps the read error.
 func TestSendCutOffReply(t *testing.T) {
 	t.Parallel()
 
@@ -689,6 +690,7 @@ func TestSendCutOffReply(t *testing.T) {
 		{name: "failure code inside the reply", statusCode: http.StatusOK, body: `{"code":500,`, wantErr: true},
 		{name: "success status with an HTML page", statusCode: http.StatusOK, body: "<html>", wantErr: true},
 		{name: "error status", statusCode: http.StatusInternalServerError, body: `{"code":200,`, wantErr: true},
+		{name: "error status with a failure code", statusCode: http.StatusBadRequest, body: `{"code":400,"message":"failed",`, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -706,13 +708,19 @@ func TestSendCutOffReply(t *testing.T) {
 			service.SetHTTPClient(client)
 
 			err := service.Send("Message", nil)
-			if tt.wantErr {
-				require.Error(t, err)
+			if !tt.wantErr {
+				require.NoError(t, err)
 
 				return
 			}
 
-			require.NoError(t, err)
+			require.Error(t, err)
+
+			if tt.statusCode != http.StatusOK {
+				require.ErrorIs(t, err, ErrUnexpectedStatus)
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+				assert.ErrorContains(t, err, http.StatusText(tt.statusCode)+": ")
+			}
 		})
 	}
 }

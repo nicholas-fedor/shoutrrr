@@ -467,8 +467,9 @@ Every service follows the same rules, so services behave alike for users and for
   `TestIntegrationResponseBodyLimit` checks the same with a reply over `httpbody.MaxSize`, and has its own list.
 - The `no_outcome_reply` contract check answers every request of a service on that list with a success status and a JSON object without the provider's fields.
   A service passes only when the send fails.
-- The `cut_off_error_reply` contract check answers every request of an HTTP service with a 400, a 429 and a 500, each with a body that cannot be read.
+- The `cut_off_error_reply` contract check answers every request of an HTTP service with a 400, a 429 and a 500, each with a body that breaks off inside the error reply and with one that breaks off after it.
   A service passes only when each send fails with an error that names the status.
+  The error must also match the read error when the service read the body.
   A service that retries must name it once its attempts run out.
 - The `refusal_names_status` contract check answers every request of an HTTP service with a 422 and the fixture's `refusal`.
   A service passes only when the send fails with an error that names the status.

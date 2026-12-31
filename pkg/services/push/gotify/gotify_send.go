@@ -2,7 +2,6 @@ package gotify
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -26,8 +25,8 @@ import (
 //   - request: the JSON payload to send in the request body.
 //
 // Returns:
-//   - error: [ErrSendFailed] wrapping the Gotify error in the body of an
-//     error status, or the request error. The request error is a
+//   - error: [ErrSendFailed] wrapping the request error, and the Gotify error
+//     in the body of an error status. The request error is a
 //     [jsonclient.Error] for a status outside 200 to 299 or a reply that is
 //     not JSON, and matches ctx's error when ctx ends the request.
 func (s *Service) sendRequest(
@@ -52,8 +51,8 @@ func (s *Service) sendRequest(
 	return nil
 }
 
-// serverError returns the Gotify error in the body of an error status,
-// labeled as a client or server error by status.
+// serverError adds the Gotify error in the body of an error status to the
+// request error.
 //
 // Parameters:
 //   - err: the request error.
@@ -61,7 +60,7 @@ func (s *Service) sendRequest(
 //   - token: the application token, which the request can hold in a header.
 //
 // Returns:
-//   - error: the labeled Gotify error, or err when its body holds none.
+//   - error: err wrapped with the Gotify error, or err when its body holds none.
 func serverError(err error, req *http.Request, token string) error {
 	errorRes := &responseError{}
 	if !jsonclient.ErrorResponse(err, errorRes) || errorRes.Name == "" {
@@ -71,11 +70,5 @@ func serverError(err error, req *http.Request, token string) error {
 	errorRes.Name = redact.ServerText(errorRes.Name, req, token)
 	errorRes.Description = redact.ServerText(errorRes.Description, req, token)
 
-	// ErrorResponse matched, so err is a jsonclient.Error.
-	jsonErr, _ := errors.AsType[jsonclient.Error](err)
-	if jsonErr.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("server error (%s): %w", redact.Status(jsonErr.StatusCode), errorRes)
-	}
-
-	return fmt.Errorf("client error (%s): %w", redact.Status(jsonErr.StatusCode), errorRes)
+	return fmt.Errorf("%w: %w", err, errorRes)
 }

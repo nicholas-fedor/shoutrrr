@@ -1407,6 +1407,62 @@ func TestSendWithRetryStalledErrorBody(t *testing.T) {
 	}
 }
 
+// TestSendWithRetryUnreadErrorBody verifies that the error of a refused send names
+// the status and wraps the read error when the body of the reply breaks off, or
+// when the caller cancels the send during the read. It wraps none when the send
+// stops waiting for the body by itself.
+func TestSendWithRetryUnreadErrorBody(t *testing.T) {
+	t.Parallel()
+
+	// tests lists what ends the read, with the read error to expect or none.
+	tests := []struct {
+		name        string
+		breaksOff   bool
+		cancelAfter time.Duration
+		wantErr     error
+	}{
+		{name: "body that breaks off", breaksOff: true, cancelAfter: time.Minute, wantErr: io.ErrUnexpectedEOF},
+		{name: "send canceled during the read", cancelAfter: time.Second, wantErr: context.Canceled},
+		{name: "body that takes over 5 seconds", cancelAfter: time.Minute, wantErr: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				time.AfterFunc(tt.cancelAfter, cancel)
+
+				client := mocks.NewMockHTTPClient(t)
+				client.EXPECT().Do(mock.Anything).RunAndReturn(func(req *http.Request) (*http.Response, error) {
+					res := stalledResponse(req, http.StatusBadRequest, -1)
+					if tt.breaksOff {
+						res.Body = io.NopCloser(io.MultiReader(strings.NewReader(`{"code":`), iotest.ErrReader(io.ErrUnexpectedEOF)))
+					}
+
+					return res, nil
+				}).Once()
+
+				_, err := sendWithRetry(ctx, newJSONRequest(t, ctx), client, nil, nil)
+				require.ErrorIs(t, err, ErrUnexpectedStatus)
+
+				if tt.wantErr == nil {
+					require.NotErrorIs(t, err, httpbody.ErrReadFailed)
+					assert.ErrorContains(t, err, ": 400 Bad Request")
+
+					return
+				}
+
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.ErrorContains(t, err, ": 400 Bad Request: ")
+			})
+		})
+	}
+}
+
 // TestWaitForRetryLateWakeUp verifies that a wait that ends past the 5 minutes
 // a send may keep retrying stops the retry with ErrMaxRetries. The error still
 // names the status. It also matches the context's error when the context ended

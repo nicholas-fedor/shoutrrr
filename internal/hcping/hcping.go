@@ -238,24 +238,25 @@ func (p *Ping) URL(endpoint ...string) (string, error) {
 // Returns:
 //   - error: nil for a success status. Any other status gives an error
 //     wrapping [ErrUnexpectedStatus], which names the status and the reason
-//     [Reason] finds in the reply.
+//     [Reason] finds in the reply. It names and wraps the error of
+//     [ReadReply] instead when the read of the reply fails.
 func CheckStatus(res *http.Response, key string) error {
 	if res.StatusCode >= http.StatusOK && res.StatusCode < http.StatusMultipleChoices {
 		return nil
 	}
 
-	var reason string
+	var (
+		reply   []byte
+		readErr error
+	)
 
-	// The status decides the outcome here. A reply that cannot be read changes
-	// only what the error can quote. A reply without text to quote stays unread,
-	// because a server that stalls inside it would hold up the error.
+	// A reply without text to quote stays unread, because a server that stalls
+	// inside it would hold up the error.
 	if textTypeOf(res.Header) != "" {
-		if reply, err := ReadReply(res.Body); err == nil {
-			reason = Reason(res.Header, reply, key)
-		}
+		reply, readErr = ReadReply(res.Body)
 	}
 
-	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, reason, nil)
+	return httpbody.RefusalError(ErrUnexpectedStatus, res.StatusCode, Reason(res.Header, reply, key), readErr)
 }
 
 // LevelState returns the state that a message's level gives a ping whose
