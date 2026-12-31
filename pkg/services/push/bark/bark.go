@@ -264,8 +264,9 @@ func (s *Service) SetHTTPClient(client types.HTTPClient) {
 // Returns:
 //   - error: the request error, or the error the Bark server reported. A
 //     status outside 200 to 299 whose body is not JSON or reports success
-//     gives an error wrapping [ErrUnexpectedStatus]. A success reply that
-//     is not a Bark reply gives the decoding error.
+//     gives an error wrapping [ErrUnexpectedStatus]. The error also wraps the
+//     read error when the reply to such a status breaks off. A success reply
+//     that is not a Bark reply gives the decoding error.
 func (s *Service) sendAPI(ctx context.Context, config *Config, message string) error {
 	response := APIResponse{}
 	request := PushPayload{
@@ -303,18 +304,22 @@ func (s *Service) sendAPI(ctx context.Context, config *Config, message string) e
 	httpResp.Body = httpbody.Limit(httpResp.Body, httpResp.ContentLength)
 	defer func() { _ = httpResp.Body.Close() }()
 
-	decodeErr := httpbody.DecodeJSON(httpResp.Body, &response)
-	if errors.Is(decodeErr, httpbody.ErrReadFailed) {
-		// A reply without its code leaves the status to decide.
-		decodeErr = nil
-		response.Code = cmp.Or(response.Code, http.StatusOK)
-	}
-
 	// A body that reports success does not override a status outside 2xx. A
 	// proxy in front of the server can also answer an error status with a
 	// body that is not JSON, such as an HTML page.
 	status := httpResp.StatusCode
 	accepted := status >= http.StatusOK && status < http.StatusMultipleChoices
+
+	decodeErr := httpbody.DecodeJSON(httpResp.Body, &response)
+	if errors.Is(decodeErr, httpbody.ErrReadFailed) {
+		if !accepted {
+			return httpbody.RefusalError(ErrUnexpectedStatus, status, "", decodeErr)
+		}
+
+		// A success reply without its code leaves the status to decide.
+		decodeErr = nil
+		response.Code = cmp.Or(response.Code, http.StatusOK)
+	}
 
 	if decodeErr == nil && response.Code != http.StatusOK {
 		// The code tells what went wrong only when the status does not.

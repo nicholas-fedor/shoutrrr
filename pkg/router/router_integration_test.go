@@ -311,7 +311,8 @@ const (
 	// the reply.
 	checkNoOutcomeReply = "no_outcome_reply"
 	// checkCutOffErrorReply verifies that a send answered with an error status
-	// and a body that cannot be read fails with an error naming the status.
+	// and a body that cannot be read fails with an error naming the status and
+	// matching the read error when the service read the body.
 	checkCutOffErrorReply = "cut_off_error_reply"
 	// checkRefusalNamesStatus verifies that a send answered with an error status
 	// and the provider's error reply fails with an error naming the status.
@@ -392,6 +393,7 @@ const (
 	failNoOutcomeAccepted                       // a send succeeded although its reply did not say whether the message was accepted
 	failErrorReplyAccepted                      // a send answered with an error status and an unreadable body succeeded
 	failErrorReplyUnreported                    // a send answered with an error status and an unreadable body failed without naming the status
+	failErrorReplyCauseLost                     // a send answered with an error status and an unreadable body it read failed without matching the read error
 	failRefusalAccepted                         // a send answered with an error status and the provider's error reply succeeded
 	failRefusalUnreported                       // a send answered with an error status and the provider's error reply failed without naming the status
 	failBodyUnsized                             // a request body did not declare its length
@@ -2108,7 +2110,7 @@ func runCutOffReply(t *testing.T, fx *fixture) failure {
 		return failure{}
 	}
 
-	result, sendErr := sendAnswered(t, fx, cutOffReplies(fx))
+	result, sendErr := sendAnswered(t, fx, cutOffReplies(fx, "", new(atomic.Int64)))
 	needed := slices.Contains(replyNeeded, fx.scheme)
 
 	switch {
@@ -2162,6 +2164,21 @@ func runNoOutcomeReply(t *testing.T, fx *fixture) failure {
 // error that names the status. The read error alone would not tell the user what
 // the provider answered. A 400 is final, while a service may retry a 429 or a
 // 500 until its attempts run out.
+//
+// Each status comes with a body that breaks off inside the error reply and with
+// one that breaks off after it.
+//
+// The error must also match the read error when the service read the body. A
+// caller could otherwise not tell that the send's deadline ended during the read.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failErrorReplyAccepted, failErrorReplyUnreported,
+//     failErrorReplyCauseLost, failInit or failPanic failure, or the zero
+//     value.
 func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
 	t.Helper()
 
@@ -2169,20 +2186,30 @@ func runCutOffErrorReply(t *testing.T, fx *fixture) failure {
 		return failure{}
 	}
 
+	// A service can decode a whole error reply before the read fails.
+	starts := []string{"{", cmp.Or(fx.refusal, "{}")}
+
 	for _, status := range []int{http.StatusBadRequest, http.StatusTooManyRequests, http.StatusInternalServerError} {
-		refused := *fx
-		refused.status = status
+		for _, start := range starts {
+			refused := *fx
+			refused.status = status
 
-		result, sendErr := sendAnswered(t, &refused, cutOffReplies(&refused))
+			// A byte read tells that the service read the body.
+			var read atomic.Int64
 
-		switch {
-		case result.kind != failNone:
-			return result
-		case sendErr == nil:
-			return fail(failErrorReplyAccepted, "a send answered with status %d and an unreadable body succeeded", status)
-		case !strings.Contains(sendErr.Error(), strconv.Itoa(status)):
-			return fail(failErrorReplyUnreported, "the error does not name status %d: %v", status, sendErr)
-		default:
+			result, sendErr := sendAnswered(t, &refused, cutOffReplies(&refused, start, &read))
+
+			switch {
+			case result.kind != failNone:
+				return result
+			case sendErr == nil:
+				return fail(failErrorReplyAccepted, "a send answered with status %d and an unreadable body succeeded", status)
+			case !strings.Contains(sendErr.Error(), strconv.Itoa(status)):
+				return fail(failErrorReplyUnreported, "the error does not name status %d: %v", status, sendErr)
+			case read.Load() > 0 && !errors.Is(sendErr, io.ErrUnexpectedEOF):
+				return fail(failErrorReplyCauseLost, "the error for status %d does not match the read error after %q: %v", status, start, sendErr)
+			default:
+			}
 		}
 	}
 
@@ -2264,20 +2291,23 @@ func sendAnswered(t *testing.T, fx *fixture, client httpClientFunc) (failure, er
 }
 
 // cutOffReplies returns a client that answers every request with the fixture's
-// status and a body of unknown length that cannot be read.
+// status and a body of unknown length that breaks off.
 //
 // Parameters:
 //   - fx: the fixture whose status the replies have.
+//   - start: what each body holds before it breaks off.
+//   - read: receives the number of bytes read from the bodies.
 //
 // Returns:
 //   - httpClientFunc: the client.
-func cutOffReplies(fx *fixture) httpClientFunc {
+func cutOffReplies(fx *fixture, start string, read *atomic.Int64) httpClientFunc {
 	answer := respond(fx, false)
 
 	return func(req *http.Request) (*http.Response, error) {
 		res, err := answer(req)
 		if err == nil {
-			res.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+			content := io.MultiReader(strings.NewReader(start), iotest.ErrReader(io.ErrUnexpectedEOF))
+			res.Body = io.NopCloser(&countedBody{r: content, read: read})
 			res.ContentLength = -1
 		}
 

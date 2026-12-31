@@ -217,6 +217,7 @@ func (s *Service) applyLevel(config *Config, params *types.Params) {
 // Returns:
 //   - error: an encryption error, the request error, or an error wrapping
 //     [ErrSendFailed] for a rejected request, with the errors the API reported.
+//     The read error follows when the reply to a rejected request breaks off.
 func (s *Service) sendToDevice(ctx context.Context, device, message string, config *Config) error {
 	key, err := parseEncryptionKey(config.EncryptionKey)
 	if err != nil {
@@ -286,20 +287,22 @@ func (s *Service) sendToDevice(ctx context.Context, device, message string, conf
 	res.Body = httpbody.Limit(res.Body, res.ContentLength)
 	defer func() { _ = res.Body.Close() }()
 
-	var response apiResponse
+	var (
+		response apiResponse
+		readErr  error
+	)
 
-	decoded := httpbody.DecodeJSON(res.Body, &response) == nil
-
-	// The API accepts a request with a 200 status and a status of 1 in the
-	// body. A body that is not JSON leaves the HTTP status to decide.
-	if res.StatusCode == http.StatusOK && (!decoded || response.Status == statusAccepted) {
-		return nil
+	if res.StatusCode == http.StatusOK {
+		// The API accepts a request with a 200 status and a status of 1 in the
+		// body. A body that cannot be decoded leaves the HTTP status to decide.
+		if httpbody.DecodeJSON(res.Body, &response) != nil || response.Status == statusAccepted {
+			return nil
+		}
+	} else {
+		response, readErr = httpbody.DecodeErrorReply[apiResponse](res.Body)
 	}
 
-	var reason string
-	if decoded {
-		reason = redact.ServerText(strings.Join(response.Errors, ", "), req, config.Token, config.User)
-	}
+	reason := redact.ServerText(strings.Join(response.Errors, ", "), req, config.Token, config.User)
 
-	return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, device), res.StatusCode, reason, nil)
+	return httpbody.RefusalError(fmt.Errorf("%w: %q", ErrSendFailed, device), res.StatusCode, reason, readErr)
 }

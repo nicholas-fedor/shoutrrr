@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -481,6 +482,29 @@ func TestSendContextErrors(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrSendFailed)
 		assert.True(t, strings.HasSuffix(err.Error(), ": 502 Bad Gateway"), err.Error())
+	})
+
+	t.Run("error status with a reply that breaks off", func(t *testing.T) {
+		t.Parallel()
+
+		content := io.MultiReader(strings.NewReader(`{"errors":["user identifier is invalid"],`), iotest.ErrReader(context.DeadlineExceeded))
+
+		client := mocks.NewMockHTTPClient(t)
+		client.EXPECT().Do(mock.Anything).Return(&http.Response{
+			StatusCode:    http.StatusBadRequest,
+			Body:          io.NopCloser(content),
+			ContentLength: -1,
+		}, nil).Once()
+
+		service := newTestService(t, "pushover://:apptoken@usertoken")
+		service.SetHTTPClient(client)
+
+		err := service.SendContext(t.Context(), "Message", nil)
+
+		require.ErrorIs(t, err, ErrSendFailed)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, ": 400 Bad Request: ")
+		assert.NotContains(t, err.Error(), "user identifier")
 	})
 
 	t.Run("success status with a rejected request", func(t *testing.T) {

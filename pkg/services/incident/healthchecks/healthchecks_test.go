@@ -375,8 +375,8 @@ func TestSendReplies(t *testing.T) {
 
 // TestSendUnreadableReply verifies what a send returns when the reply's body
 // cannot be read. A success reply fails the send with the read error, since it
-// cannot say whether Healthchecks recorded the ping. An error status decides
-// the outcome by itself.
+// cannot say whether Healthchecks recorded the ping. An error status fails it
+// with an error that names the status as well.
 func TestSendUnreadableReply(t *testing.T) {
 	t.Parallel()
 
@@ -389,6 +389,7 @@ func TestSendUnreadableReply(t *testing.T) {
 		{name: "success", statusCode: http.StatusOK, readErr: errBodyRead},
 		{name: "success whose read the context ended", statusCode: http.StatusOK, readErr: context.DeadlineExceeded},
 		{name: "not found", statusCode: http.StatusNotFound, readErr: errBodyRead},
+		{name: "not found whose read the context ended", statusCode: http.StatusNotFound, readErr: context.DeadlineExceeded},
 	}
 
 	for _, tt := range tests {
@@ -406,14 +407,15 @@ func TestSendUnreadableReply(t *testing.T) {
 
 			err := service.Send("Message", nil)
 
+			require.ErrorIs(t, err, tt.readErr)
+
 			if tt.statusCode != http.StatusOK {
 				require.ErrorIs(t, err, ErrUnexpectedStatus)
-				require.NotErrorIs(t, err, tt.readErr)
+				assert.ErrorContains(t, err, "404 Not Found")
 
 				return
 			}
 
-			require.ErrorIs(t, err, tt.readErr)
 			require.NotErrorIs(t, err, ErrPingIgnored)
 			require.NotErrorIs(t, err, ErrPingUnconfirmed)
 			require.NotErrorIs(t, err, ErrUnexpectedStatus)

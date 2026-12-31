@@ -463,7 +463,7 @@ func (c *client) renew(ctx context.Context, rejected string) error {
 //   - error: for a status outside 200 to 299, [ErrUnexpectedStatus] with the
 //     status. It also wraps the Matrix API error decoded from the first
 //     [httpbody.MaxSize] bytes of the body, or the read error of a body that
-//     breaks off. Otherwise it is the request or decoding error, which wraps
+//     breaks off or whose first bytes are not a whole error. Otherwise it is the request or decoding error, which wraps
 //     [httpbody.ErrTooLarge] for a 2xx body that the caller needs and that is
 //     larger than [httpbody.MaxSize].
 func (c *client) send(
@@ -511,22 +511,24 @@ func (c *client) send(
 	if !accepted {
 		resBody, readErr := httpbody.Read(res.Body)
 
+		resError := &apiResError{}
+		decodeErr := httpbody.DecodeJSON(bytes.NewReader(resBody), resError)
+
 		// Only a body that decodes whole gives a wait, because a wait at the end
 		// of a cut body can have lost digits. The Retry-After header counts
 		// whatever the body is. A proxy in front of the homeserver can answer a
 		// 429 with a body that is not a Matrix error.
-		if readErr != nil && !errors.Is(readErr, httpbody.ErrTooLarge) {
+		switch {
+		case readErr != nil && (decodeErr != nil || !errors.Is(readErr, httpbody.ErrTooLarge)):
 			return retryWait(res, &apiResError{}), fmt.Errorf("%w: %v: reading %s response body: %w", ErrUnexpectedStatus, redact.Status(res.StatusCode), method, readErr)
-		}
-
-		resError := &apiResError{}
-		if err := httpbody.DecodeJSON(bytes.NewReader(resBody), resError); err != nil {
+		case decodeErr != nil:
 			return retryWait(res, &apiResError{}), fmt.Errorf(
 				"%w: %v (unmarshal error: %w)",
 				ErrUnexpectedStatus,
 				redact.Status(res.StatusCode),
-				err,
+				decodeErr,
 			)
+		default:
 		}
 
 		wait := retryWait(res, resError)

@@ -72,6 +72,15 @@ type errorBody struct {
 	Errors jsontext.Value `json:"errors"`
 }
 
+// errorReply is what reading the body of an error response gave.
+type errorReply struct {
+	// readErr is the error of a read that failed, or nil.
+	readErr error
+	// body is the decoded body. It is the zero value for one that breaks off or
+	// is not Discord's error JSON.
+	body errorBody
+}
+
 // createdMessage is the part of the message that Discord returns with
 // wait=true that a send reads.
 type createdMessage struct {
@@ -474,7 +483,10 @@ func waitForRetry(
 	startTime time.Time,
 	sleeper Sleeper,
 ) error {
-	var body errorBody
+	var (
+		body    errorBody
+		readErr error
+	)
 
 	wait := backoff(attempt)
 	bodyRead := false
@@ -485,7 +497,7 @@ func waitForRetry(
 		// A retry must not start before Discord allows it, so the body that may
 		// say when gets all the time in which a retry could start.
 		if !found && attempt < maxRetries {
-			body = readErrorBody(ctx, res, maxRetryTimeout-time.Since(startTime))
+			body, readErr = readErrorBody(ctx, res, maxRetryTimeout-time.Since(startTime))
 			bodyRead = true
 			asked, found = body.retryAfter()
 		}
@@ -501,7 +513,7 @@ func waitForRetry(
 	case bodyRead:
 		// Reading the body also closes it.
 	case err != nil:
-		body = readErrorBody(ctx, res, detailLimit(ctx))
+		body, readErr = readErrorBody(ctx, res, detailLimit(ctx))
 	default:
 		closeErrorBody(res)
 
@@ -529,7 +541,7 @@ func waitForRetry(
 	}
 
 	if err != nil {
-		return fmt.Errorf("%w: %w", err, statusError(req, res, body))
+		return fmt.Errorf("%w: %w", err, statusError(req, res, body, readErr))
 	}
 
 	return nil
@@ -656,7 +668,9 @@ func sendAttempt(
 
 		return created, err == nil, err
 	case res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusOK:
-		return false, false, statusError(req, res, readErrorBody(ctx, res, detailLimit(ctx)))
+		body, readErr := readErrorBody(ctx, res, detailLimit(ctx))
+
+		return false, false, statusError(req, res, body, readErr)
 	default:
 		body := httpbody.Limit(res.Body, res.ContentLength)
 
@@ -758,20 +772,20 @@ func sleepContext(ctx context.Context, sleeper Sleeper, duration time.Duration) 
 // Returns:
 //   - errorBody: the body, or the zero value when any of it cannot be read in
 //     time or decoded.
-func readErrorBody(ctx context.Context, res *http.Response, limit time.Duration) errorBody {
-	decoded := make(chan errorBody, 1)
+//   - error: an error wrapping [httpbody.ErrReadFailed] for a body that breaks
+//     off, or when ctx ends the wait. The end of limit gives none, because the
+//     send itself still has time.
+func readErrorBody(ctx context.Context, res *http.Response, limit time.Duration) (errorBody, error) {
+	decoded := make(chan errorReply, 1)
 
 	// Only this goroutine closes the body. A client need not allow a second close,
 	// or let a close interrupt a read.
 	go func() {
 		limited := httpbody.Limit(res.Body, res.ContentLength)
 
-		var body errorBody
-		if httpbody.DecodeJSON(limited, &body) != nil {
-			body = errorBody{RetryAfter: nil, Code: nil, Message: "", Errors: nil}
-		}
+		body, err := httpbody.DecodeErrorReply[errorBody](limited)
 
-		decoded <- body
+		decoded <- errorReply{body: body, readErr: err}
 
 		_ = limited.Close()
 	}()
@@ -780,13 +794,20 @@ func readErrorBody(ctx context.Context, res *http.Response, limit time.Duration)
 	defer timer.Stop()
 
 	select {
-	case body := <-decoded:
-		return body
+	case reply := <-decoded:
+		return reply.body, reply.readErr
 	case <-ctx.Done():
 	case <-timer.C:
 	}
 
-	return errorBody{RetryAfter: nil, Code: nil, Message: "", Errors: nil}
+	none := errorBody{RetryAfter: nil, Code: nil, Message: "", Errors: nil}
+
+	// The limit can end together with ctx, whose error then counts.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return none, fmt.Errorf("%w: %w", httpbody.ErrReadFailed, ctxErr)
+	}
+
+	return none, nil
 }
 
 // closeErrorBody closes the body of an error response without decoding it, which
@@ -848,17 +869,18 @@ func detailLimit(ctx context.Context) time.Duration {
 //   - req: the request to the webhook URL.
 //   - res: the response.
 //   - body: the decoded body of the response.
+//   - readErr: the error of reading the body, or nil.
 //
 // Returns:
 //   - error: an error wrapping [ErrRateLimited] for a 429, or
-//     [ErrUnexpectedStatus] for any other status.
-func statusError(req *http.Request, res *http.Response, body errorBody) error {
+//     [ErrUnexpectedStatus] for any other status. It also wraps readErr.
+func statusError(req *http.Request, res *http.Response, body errorBody, readErr error) error {
 	sentinel := ErrUnexpectedStatus
 	if res.StatusCode == http.StatusTooManyRequests {
 		sentinel = ErrRateLimited
 	}
 
-	return httpbody.RefusalError(sentinel, res.StatusCode, body.reason(req), nil)
+	return httpbody.RefusalError(sentinel, res.StatusCode, body.reason(req), readErr)
 }
 
 // walkFieldErrors reads one value of a Discord errors object and appends the

@@ -683,7 +683,7 @@ func TestAPIDoRetriesRateLimitByHeader(t *testing.T) {
 // TestAPIDoIgnoresCutOffWait verifies that a 429 without a Retry-After header
 // fails at once when its body ends inside retry_after_ms, because it breaks off
 // there or reaches [httpbody.MaxSize]. The digits read by then, 20 of 2000,
-// would give a wait that is too short.
+// would give a wait that is too short. The error tells the two apart.
 func TestAPIDoIgnoresCutOffWait(t *testing.T) {
 	t.Parallel()
 
@@ -692,18 +692,31 @@ func TestAPIDoIgnoresCutOffWait(t *testing.T) {
 		wait    = `"retry_after_ms":20`
 	)
 
-	// tests lists the bodies, each read up to the first two digits of the wait.
-	tests := map[string]io.Reader{
-		"body that breaks off": io.MultiReader(strings.NewReader(opening+wait), errorReadCloser{}),
-		"oversized body":       strings.NewReader(opening + strings.Repeat(" ", httpbody.MaxSize-len(opening+wait)) + wait + "00}"),
+	// tests lists the bodies, each read up to the first two digits of the wait,
+	// with the read error to expect.
+	tests := []struct {
+		name    string
+		body    io.Reader
+		wantErr error
+	}{
+		{
+			name:    "body that breaks off",
+			body:    io.MultiReader(strings.NewReader(opening+wait), errorReadCloser{}),
+			wantErr: io.ErrUnexpectedEOF,
+		},
+		{
+			name:    "oversized body",
+			body:    strings.NewReader(opening + strings.Repeat(" ", httpbody.MaxSize-len(opening+wait)) + wait + "00}"),
+			wantErr: httpbody.ErrTooLarge,
+		},
 	}
 
-	for name, body := range tests {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			limited := rateLimited("")
-			limited.rawBody = io.NopCloser(body)
+			limited.rawBody = io.NopCloser(tt.body)
 
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
@@ -712,7 +725,7 @@ func TestAPIDoIgnoresCutOffWait(t *testing.T) {
 				err := c.apiDo(t.Context(), http.MethodGet, apiJoinedRooms, nil, &apiResJoinedRooms{})
 
 				require.ErrorIs(t, err, ErrUnexpectedStatus)
-				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+				require.ErrorIs(t, err, tt.wantErr)
 				assert.Equal(t, 1, httpClient.requestCount())
 				assert.Zero(t, time.Since(start))
 			})
