@@ -12,15 +12,15 @@ tools/playground/         # Go source of the WASM module
 ├── parser.go             # URL parsing and validation
 ├── generator.go          # URL generation from config values
 ├── helpers.go            # Utility functions
-├── main.go               # WASM entry point, JS function registration
-├── fetch.go              # Send implementation using Shoutrrr
+├── main.go               # WASM entry point, JS function registration (WASM-only)
+├── fetch.go              # Send implementation using Shoutrrr (WASM-only)
 ├── helpers_test.go       # Helper function tests
 ├── schema_test.go        # Schema generation tests
 ├── parser_test.go        # URL parsing tests
 ├── generator_test.go     # URL generation tests
-├── main_test.go          # JS binding tests (WASM-only)
-├── fetch_test.go         # Send function tests (WASM-only)
-└── wasm_integration_test.go # Integration-style tests
+├── main_test.go          # JS binding tests
+├── fetch_test.go         # Send function tests
+└── wasm_integration_test.go # Integration-style tests (the only ones that also run natively)
 
 docs/                                    # Page and frontend, in the Hugo site
 ├── content/playground/index.md         # Page that calls the playground shortcode
@@ -92,16 +92,21 @@ The module is published compressed because Cloudflare Pages serves no file over 
 ## Test
 
 ```bash
-go test ./tools/playground/
+PATH="$(go env GOROOT)/lib/wasm:$PATH" GOOS=js GOARCH=wasm go test ./tools/playground/
 ```
 
-Tests use Testify and cover all pure logic functions. WASM-only tests (`main_test.go`, `fetch_test.go`) are skipped in non-WASM builds.
+The tests use Testify and run in [Node.js](https://nodejs.org/).
+The command adds Go's Node.js runner, a Bash script, to `PATH`.
+Windows cannot start that script, so use WSL there.
+Without `GOOS=js GOARCH=wasm`, `go test ./tools/playground/` runs only `wasm_integration_test.go`.
 
 ## Lint
 
 ```bash
-golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
+GOOS=js GOARCH=wasm golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
 ```
+
+Without `GOOS=js GOARCH=wasm`, the linter skips the files that build only for WASM.
 
 ## Hugo Integration
 

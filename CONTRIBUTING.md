@@ -148,23 +148,22 @@ To build the WASM module:
 task wasm
 ```
 
-To run tests:
+To run the tests in [Node.js](https://nodejs.org/), as CI does:
 
 ```bash
-go test ./tools/playground/
+PATH="$(go env GOROOT)/lib/wasm:$PATH" GOOS=js GOARCH=wasm go test ./tools/playground/
 ```
 
-Note: Some test files (e.g., `main_test.go`, `fetch_test.go`) are build-tagged with
-`//go:build js && wasm` and will be skipped on native platforms, producing an empty
-test suite. To run the full WASM test suite, use a WASM-capable runner such as
-[wasmbrowsertest](https://github.com/nicholas-fedor/wasmbrowsertest) or build/test
-with `-tags=js,wasm`.
+The command adds Go's Node.js runner, a Bash script, to `PATH`.
+Windows cannot start that script, so use WSL there.
 
 To lint:
 
 ```bash
-golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
+GOOS=js GOARCH=wasm golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
 ```
+
+Both commands need `GOOS=js GOARCH=wasm` to cover the files that build only for WASM.
 
 The WASM module uses Shoutrrr's public API (`router.ListServices()`, `router.NewService()`, `format.GetServiceConfig()`, `format.GetConfigFormat()`) to ensure automatic parity with the library — no hardcoded service names or field definitions.
 
