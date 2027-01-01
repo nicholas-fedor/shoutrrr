@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update dependency hugo to v0.174.0 by @renovate[bot] in [#2725](https://github.com/nicholas-fedor/shoutrrr/pull/2725)
 - Update ghcr.io/fluxerapp/fluxer docker tag to v2026.1231.64307 by @renovate[bot] in [#2717](https://github.com/nicholas-fedor/shoutrrr/pull/2717)
 - Update module github.com/nicholas-fedor/mqtt-client/websocket to v0.2.0 by @renovate[bot] in [#2715](https://github.com/nicholas-fedor/shoutrrr/pull/2715)
 - Update module github.com/nicholas-fedor/mqtt-client to v0.3.0 by @renovate[bot] in [#2710](https://github.com/nicholas-fedor/shoutrrr/pull/2710)
