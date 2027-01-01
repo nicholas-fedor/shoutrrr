@@ -189,6 +189,20 @@ func TestGetID(t *testing.T) {
 	assert.Equal(t, "xmpp", (&Service{}).GetID())
 }
 
+// TestNewConfig verifies that a new config selects implicit TLS only for the
+// service of the xmpps scheme, and that the service does not keep it.
+func TestNewConfig(t *testing.T) {
+	t.Parallel()
+
+	service := &Service{}
+	assert.Equal(t, &Config{}, service.NewConfig())
+	assert.Nil(t, service.Config)
+
+	tlsService := NewTLSService()
+	assert.Equal(t, &Config{ImplicitTLS: true}, tlsService.NewConfig())
+	assert.Nil(t, tlsService.Config)
+}
+
 // TestServiceTimeout verifies that the router budget for a send is the
 // session timeout.
 func TestServiceTimeout(t *testing.T) {
@@ -311,7 +325,7 @@ func TestSendDialsConfiguredAddress(t *testing.T) {
 		{name: "no port", change: func(config *Config) { config.Port = 0 }, wantAddr: "xmpp.example.com:5222"},
 		{
 			name:     "no port with implicit TLS",
-			change:   func(config *Config) { config.Port, config.scheme = 0, SchemeTLS },
+			change:   func(config *Config) { config.Port, config.ImplicitTLS = 0, true },
 			wantAddr: "xmpp.example.com:5223",
 		},
 	}

@@ -30,14 +30,16 @@ type taggedConfig struct {
 	Color uint `base:"16"`
 	// Count is a number with a base that does not parse.
 	Count int `base:"many"`
+	// ByScheme is exported but not a setting of its own.
+	ByScheme bool `key:"-"`
 	// hidden is unexported.
 	hidden string
 }
 
 // TestGetStructFieldInfo verifies the field info read from each tag, that
 // numbers default to base 10, that enums come from the enum map, and that
-// embedded and unexported fields are skipped. Each field records its struct
-// type and index.
+// embedded fields, unexported fields, and fields with the key "-" are skipped.
+// Each field records its struct type and index.
 func TestGetStructFieldInfo(t *testing.T) {
 	t.Parallel()
 

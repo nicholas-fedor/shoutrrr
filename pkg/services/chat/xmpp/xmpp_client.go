@@ -151,7 +151,7 @@ func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session
 
 	features := []mxmpp.StreamFeature{}
 
-	if cfg.implicitTLS() {
+	if cfg.ImplicitTLS {
 		tlsConn := tls.Client(conn, newTLSConfig(cfg, origin.Domain()))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			return nil, fmt.Errorf("TLS handshake: %w", err)
@@ -207,7 +207,7 @@ func newMelliumSession(ctx context.Context, cfg *Config, conn net.Conn) (Session
 // XEP-0368 asks.
 //
 // Parameters:
-//   - cfg: The service configuration supplying the scheme and SkipTLSVerify.
+//   - cfg: The service configuration supplying ImplicitTLS and SkipTLSVerify.
 //   - domain: The domain the stream is opened for.
 //
 // Returns:
@@ -223,7 +223,7 @@ func newTLSConfig(cfg *Config, domain jid.JID) *tls.Config {
 		config = transport.TLSConfig(serverName)
 	}
 
-	if cfg.implicitTLS() {
+	if cfg.ImplicitTLS {
 		config.NextProtos = clientProtocols
 	}
 

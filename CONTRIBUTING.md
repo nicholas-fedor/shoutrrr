@@ -318,7 +318,7 @@ Every service follows the same rules, so services behave alike for users and for
   The reset also clears deprecated fields, but any other field without a key needs clearing there too.
   Set a default only in the field's `default` tag, and leave `Initialize` to read the URL into an empty config.
 - Read a service URL by its values, and give no particular URL, host, or user its own handling.
-  A tool that needs a service's fields without a URL, such as the `docs` command, reads the zero config of a new service with `format.GetServiceConfig`.
+  A tool that needs a service's fields without a URL, such as the `docs` command, reads the new config that `format.GetServiceConfig` gives for a new service.
 - Apply send params to a copy of the stored config with `format.ApplyParams`, naming the params that fill the payload instead, such as a username.
   When every param that is not a config key fills the payload, as in a webhook body, use `format.ApplyKnownParams`.
   Any other param then fails the send, so a misspelled param is reported instead of ignored.
@@ -367,6 +367,9 @@ Every service follows the same rules, so services behave alike for users and for
 - Name only parts of a URL in a `url` tag, such as `user`, `password`, `host`, `port`, `path`, or `path2`.
   The tag tells the docs, the CLI, and the Playground where the field appears in the service URL.
   A misspelled name falls back to the query, so they show the field as a query prop instead of its part of the URL.
+- Tag a field that only the URL's scheme sets with `key:"-"`, such as `ImplicitTLS` in XMPP.
+  The docs, the CLI, and the Playground then leave it out.
+  Give the service a `NewConfig() types.ServiceConfig` method that sets the field, so a URL generated for that scheme keeps it.
 
 ### JSON
 

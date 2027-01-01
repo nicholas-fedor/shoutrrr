@@ -68,6 +68,10 @@ type FieldInfo struct {
 // DefaultBase represents the default numeric base (decimal) for fields.
 const DefaultBase = 10
 
+// hiddenKey is the `key` tag of an exported field that is not a setting of its
+// own, such as one that the URL's scheme decides.
+const hiddenKey = "-"
+
 // Struct tags that mark config fields.
 const (
 	// levelMappedTag marks a field that a service maps the level param onto,
@@ -166,7 +170,8 @@ func newValueFieldInfo(name string, valueType reflect.Type, base int) *FieldInfo
 // getStructFieldInfo reads the field information of a config struct type from
 // its struct tags.
 //
-// Embedded fields, unexported fields, and deprecated fields are left out.
+// Embedded fields, unexported fields, deprecated fields, and fields tagged
+// `key:"-"` are left out.
 //
 // Parameters:
 //   - structType: the config struct type.
@@ -182,7 +187,6 @@ func getStructFieldInfo(structType reflect.Type, enums map[string]types.EnumForm
 		fieldDef := structType.Field(i)
 
 		if isHiddenField(&fieldDef) {
-			// This is an embedded or private field, which should not be part of the Config output
 			continue
 		}
 
@@ -273,9 +277,10 @@ func getStructFieldInfo(structType reflect.Type, enums map[string]types.EnumForm
 //   - field: the struct field.
 //
 // Returns:
-//   - bool: true for an embedded or unexported field.
+//   - bool: true for an embedded or unexported field, or one whose `key` tag
+//     is "-".
 func isHiddenField(field *reflect.StructField) bool {
-	return field.Anonymous || strings.ToUpper(field.Name[0:1]) != field.Name[0:1]
+	return field.Anonymous || !field.IsExported() || field.Tag.Get("key") == hiddenKey
 }
 
 // getFieldBase returns the number base of a numeric struct field.

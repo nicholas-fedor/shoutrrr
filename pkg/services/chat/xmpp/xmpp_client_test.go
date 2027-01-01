@@ -395,7 +395,7 @@ func testContext(t *testing.T) context.Context {
 // Returns:
 //   - *Config: the config.
 func newPlaintextConfig() *Config {
-	return &Config{User: "alice", Host: "localhost", Password: testPassword, scheme: Scheme, DisableTLS: true}
+	return &Config{User: "alice", Host: "localhost", Password: testPassword, DisableTLS: true}
 }
 
 // TestMelliumSessionSendChat verifies that a chat message is sent as a
@@ -865,17 +865,17 @@ func TestNewMelliumSessionErrors(t *testing.T) {
 	}{
 		{
 			name: "implicit TLS",
-			cfg:  Config{User: "alice", Host: "localhost", Password: testPassword, scheme: SchemeTLS, SkipTLSVerify: true},
+			cfg:  Config{User: "alice", Host: "localhost", Password: testPassword, ImplicitTLS: true, SkipTLSVerify: true},
 			want: "TLS handshake",
 		},
 		{
 			name: "STARTTLS",
-			cfg:  Config{User: "alice", Host: "localhost", Password: testPassword, scheme: Scheme},
+			cfg:  Config{User: "alice", Host: "localhost", Password: testPassword},
 			want: "negotiating XMPP session",
 		},
 		{
 			name: "plaintext",
-			cfg:  Config{User: "alice", Host: "localhost", Password: testPassword, scheme: Scheme, DisableTLS: true},
+			cfg:  Config{User: "alice", Host: "localhost", Password: testPassword, DisableTLS: true},
 			want: "negotiating XMPP session",
 		},
 	}
@@ -952,7 +952,7 @@ func TestNewMelliumSessionTLSHello(t *testing.T) {
 			client, server := net.Pipe()
 			go serveTLSHello(ctx, server, tt.scheme, serverTLS)
 
-			cfg := &Config{User: tt.user, Host: "xmpp.example.com", Password: testPassword, scheme: tt.scheme}
+			cfg := &Config{User: tt.user, Host: "xmpp.example.com", Password: testPassword, ImplicitTLS: tt.scheme == SchemeTLS}
 
 			_, err := newMelliumSession(ctx, cfg, client)
 			require.Error(t, err)

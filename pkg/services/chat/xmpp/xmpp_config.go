@@ -36,16 +36,17 @@ type Config struct {
 	// Title is prepended to the message body when set.
 	Title string `desc:"Optional title prepended to the message body" key:"title" optional:""`
 
-	// scheme is the URL scheme used to build GetURL, either [Scheme] or [SchemeTLS].
-	scheme string
 	// To is the list of 1:1 chat recipient JIDs.
 	To []string `desc:"Chat recipient JIDs" key:"to" optional:""`
 	// Rooms is the list of MUC room JIDs.
 	Rooms []string `desc:"MUC room JIDs" key:"rooms" optional:""`
 	// Port is the XMPP server port. Zero leaves the port unset, so a send may
 	// look the server up through SRV records.
-	Port uint16 `desc:"XMPP server port" url:"Port"`
-	// DisableTLS disables encryption. Allowed only on xmpp://.
+	Port uint16 `desc:"XMPP server port (default from DNS, else 5222, or 5223 for xmpps)" optional:"" url:"Port"`
+	// ImplicitTLS starts TLS before the XMPP stream, as xmpps:// does. False
+	// uses STARTTLS, as xmpp:// does. The URL's scheme carries it.
+	ImplicitTLS bool `key:"-"`
+	// DisableTLS disables encryption. Not allowed with ImplicitTLS.
 	DisableTLS bool `default:"No" desc:"Disable TLS (xmpp:// only)" key:"disabletls"`
 	// SkipTLSVerify skips TLS certificate verification.
 	SkipTLSVerify bool `default:"No" desc:"Skip TLS certificate verification" key:"skiptlsverify"`
@@ -68,7 +69,7 @@ const (
 // GetURL returns a URL representation of the current field values.
 //
 // Returns:
-//   - *url.URL: a configuration URL using the stored scheme.
+//   - *url.URL: a configuration URL, with the xmpps scheme for implicit TLS.
 func (c *Config) GetURL() *url.URL {
 	resolver := format.NewPropKeyResolver(c)
 
@@ -116,12 +117,12 @@ func (c *Config) authJIDString() string {
 //   - resolver: Resolver used to serialize configuration query keys.
 //
 // Returns:
-//   - *url.URL: a configuration URL using the stored scheme, without a port
-//     when the port is unset.
+//   - *url.URL: a configuration URL, with the xmpps scheme for implicit TLS and
+//     without a port when the port is unset.
 func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
-	scheme := c.scheme
-	if scheme == "" {
-		scheme = Scheme
+	scheme := Scheme
+	if c.ImplicitTLS {
+		scheme = SchemeTLS
 	}
 
 	return &url.URL{
@@ -134,7 +135,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 }
 
 // hostAddress returns the address of the host itself, at its port or, when
-// the port is unset, at 5222 for xmpp:// and 5223 for xmpps://.
+// the port is unset, at 5222, or at 5223 for implicit TLS.
 //
 // Returns:
 //   - string: the host and port.
@@ -142,20 +143,12 @@ func (c *Config) hostAddress() string {
 	port := c.Port
 	if port == 0 {
 		port = DefaultPort
-		if c.implicitTLS() {
+		if c.ImplicitTLS {
 			port = DefaultTLSPort
 		}
 	}
 
 	return net.JoinHostPort(c.Host, strconv.FormatUint(uint64(port), 10))
-}
-
-// implicitTLS reports whether the URL uses xmpps:// implicit TLS.
-//
-// Returns:
-//   - bool: true when the stored scheme is [SchemeTLS].
-func (c *Config) implicitTLS() bool {
-	return c.scheme == SchemeTLS
 }
 
 // mucNick returns the nickname used when joining MUC rooms.
@@ -209,13 +202,13 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 		return fmt.Errorf("setting default props: %w", err)
 	}
 
-	c.scheme = serviceURL.Scheme
-	if c.scheme == "" {
-		c.scheme = Scheme
-	}
-
-	if c.scheme != Scheme && c.scheme != SchemeTLS {
-		return fmt.Errorf("%w: %s", ErrUnsupportedScheme, c.scheme)
+	switch serviceURL.Scheme {
+	case Scheme, "":
+		c.ImplicitTLS = false
+	case SchemeTLS:
+		c.ImplicitTLS = true
+	default:
+		return fmt.Errorf("%w: %s", ErrUnsupportedScheme, serviceURL.Scheme)
 	}
 
 	if serviceURL.User != nil {
@@ -245,13 +238,13 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	return c.prepare()
 }
 
-// srvService returns the SRV service that names the server for the URL's
-// scheme. XEP-0368 gives direct TLS its own records.
+// srvService returns the SRV service that names the server. XEP-0368 gives
+// direct TLS its own records.
 //
 // Returns:
-//   - string: "xmpps-client" for xmpps://, otherwise "xmpp-client".
+//   - string: "xmpps-client" for implicit TLS, otherwise "xmpp-client".
 func (c *Config) srvService() string {
-	if c.implicitTLS() {
+	if c.ImplicitTLS {
 		return "xmpps-client"
 	}
 
@@ -310,7 +303,7 @@ func (c *Config) validate() error {
 		return ErrMissingPassword
 	}
 
-	if c.DisableTLS && c.scheme == SchemeTLS {
+	if c.DisableTLS && c.ImplicitTLS {
 		return ErrDisableTLSOnXMPPS
 	}
 

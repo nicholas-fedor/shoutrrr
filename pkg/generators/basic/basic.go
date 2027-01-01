@@ -36,7 +36,7 @@ var (
 // Generate creates a service configuration by prompting the user for field values or using provided properties.
 //
 // A service with a config gets that config filled in. A service built without
-// one, as the router's NewService builds it, gets a new zero config from
+// one, as the router's NewService builds it, gets a new config from
 // [format.GetServiceConfig], which the service does not keep.
 //
 // Each field is asked for in turn. A prop answers its field, and an invalid
