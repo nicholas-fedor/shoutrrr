@@ -14,22 +14,44 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
 )
 
-// exampleURLs provides test URLs for services that have well-defined URL formats.
-// Services not listed here will only be tested for default URL generation.
+// exampleURLs maps each registered scheme to a URL its service reads.
 var exampleURLs = map[string]string{
-	"discord":    "discord://token@123456789",
-	"generic":    "generic://192.168.1.100:8123/api/webhook",
-	"gotify":     "gotify://gotify.example.com/AzyoeNS.D4iJLVa",
-	"logger":     "logger://",
-	"ntfy":       "ntfy://ntfy.sh/mytopic",
-	"smtp":       "smtp://user:password@mail.example.com:587/?from=from@example.com&to=to@example.com",
-	"telegram":   "telegram://123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11@telegram?chats=123456",
-	"mattermost": "mattermost://mattermost.example.com/token/channel",
-	"mqtt":       "mqtt://broker.example.com/topic",
-	"zulip":      "zulip://bot-mail:bot-key@zulip.example.com?stream=foo&topic=bar",
-	"ifttt":      "ifttt://WebhookID?events=event1",
-	"googlechat": "googlechat://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
-	"notifiarr":  "notifiarr://api.example.com/api/v1/notification/trigger/apikey",
+	"bark":          "bark://:DEVICEKEY@bark.example.com",
+	"discord":       "discord://token@123456789",
+	"fluxer":        "fluxer://chat.example.com/api/webhooks/1447000000000000001/token",
+	"generic":       "generic://192.168.1.100:8123/api/webhook",
+	"googlechat":    "googlechat://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
+	"gotify":        "gotify://gotify.example.com/AzyoeNS.D4iJLVa",
+	"hangouts":      "hangouts://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
+	"healthchecks":  "healthchecks://hc.example.com/ping/7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec",
+	"homeassistant": "homeassistant://token@ha.example.com",
+	"ifttt":         "ifttt://WebhookID?events=event1",
+	"join":          "join://:apikey@join/?devices=device",
+	"lark":          "lark://open.larksuite.com/token?secret=sign",
+	"logger":        "logger://",
+	"matrix":        "matrix://:token@matrix.example.com/?rooms=!ops:example.com",
+	"mattermost":    "mattermost://mattermost.example.com/token/channel",
+	"mqtt":          "mqtt://broker.example.com/topic",
+	"mqtts":         "mqtts://user:password@broker.example.com:8883/topic",
+	"notifiarr":     "notifiarr://api.example.com/api/v1/notification/trigger/apikey",
+	"ntfy":          "ntfy://ntfy.sh/mytopic",
+	"opsgenie":      "opsgenie://api.opsgenie.com/apikey?responders=user:dummy",
+	"pagerduty":     "pagerduty://events.pagerduty.com/5ec7e75ec7e75ec7e75ec7e75ec7e700",
+	"pushbullet":    "pushbullet://tokentokentokentokentokentokentoke/device1",
+	"pushover":      "pushover://Token:apptoken@userkey?devices=phone&encryptionkey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	"rocketchat":    "rocketchat://rocketchat.example.com/tokenA/tokenB/channel",
+	"signal":        "signal://user:password@signal.example.com:8080/+15551234567/+15559876543",
+	"signalgrid":    "signalgrid://clientkey@channel",
+	"slack":         "slack://AAAAAAAAA/BBBBBBBBB/xxxxxxxxxxxxxxxxxxxxxxxx",
+	"smtp":          "smtp://user:password@mail.example.com:587/?from=from@example.com&to=to@example.com",
+	"teams":         "teams://?host=https%3A%2F%2Fdefault0123.environment.api.powerplatform.com%3A443%2Fpowerautomate%2Fautomations%2Fdirect%2Fworkflows%2F00000000000000000000000000000000%2Ftriggers%2Fmanual%2Fpaths%2Finvoke%3Fapi-version%3D1%26sp%3D%252Ftriggers%252Fmanual%252Frun%26sv%3D1.0%26sig%3Dsignature",
+	"telegram":      "telegram://123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11@telegram?chats=123456",
+	"twilio":        "twilio://ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:token@+15551234567/+15559876543",
+	"watchgoose":    "watchgoose://pingkey/check?create=yes",
+	"wecom":         "wecom://key",
+	"xmpp":          "xmpp://user:password@xmpp.example.com/?to=bob@example.com",
+	"xmpps":         "xmpps://user:password@xmpp.example.com/?to=bob@example.com",
+	"zulip":         "zulip://bot-mail:bot-key@zulip.example.com?stream=foo&topic=bar",
 }
 
 // TestAllServicesHaveSchema verifies that every registered service produces a
@@ -372,35 +394,40 @@ func TestGenerateURL(t *testing.T) {
 	}
 }
 
-// TestGenerateURLMasksPushoverSecrets verifies that WASM URL generation redacts
-// the Pushover API token and encryption key before returning the URL.
-func TestGenerateURLMasksPushoverSecrets(t *testing.T) {
+// TestGenerateURLKeepsValues verifies that the URL generated from each example
+// URL's config values reads back to the same values, secrets included. The
+// playground shows that URL for people to send with.
+//
+// The schemes come from the router, so a new scheme fails until it has an
+// example URL.
+func TestGenerateURLKeepsValues(t *testing.T) {
 	t.Parallel()
 
-	const (
-		token         = "secret-api-token"
-		encryptionKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	)
+	r := router.ServiceRouter{}
 
-	result := generateURLString("pushover",
-		`{"Token":"`+token+`","User":"userkey","EncryptionKey":"`+encryptionKey+`"}`)
+	for _, scheme := range r.ListServices() {
+		t.Run(scheme, func(t *testing.T) {
+			t.Parallel()
 
-	var parsed map[string]string
-	if err := json.Unmarshal([]byte(result), &parsed); err != nil {
-		t.Fatalf("failed to unmarshal result: %v", err)
-	}
+			rawURL, ok := exampleURLs[scheme]
+			require.True(t, ok, "exampleURLs has no URL for %s", scheme)
 
-	got := parsed["url"]
-	if strings.Contains(got, token) {
-		t.Errorf("generated URL contains API token: %q", got)
-	}
+			var example parseResult
+			require.NoError(t, json.Unmarshal([]byte(parseURLString(rawURL)), &example))
+			require.Equal(t, scheme, example.Service)
 
-	if strings.Contains(got, encryptionKey) {
-		t.Errorf("generated URL contains encryption key: %q", got)
-	}
+			configJSON, err := json.Marshal(example.Config)
+			require.NoError(t, err)
 
-	if !strings.Contains(got, "REDACTED") {
-		t.Errorf("generated URL missing redaction placeholder: %q", got)
+			var generated map[string]string
+			require.NoError(t, json.Unmarshal([]byte(generateURLString(scheme, string(configJSON))), &generated))
+			require.NotEmpty(t, generated["url"])
+
+			var readBack parseResult
+			require.NoError(t, json.Unmarshal([]byte(parseURLString(generated["url"])), &readBack))
+
+			assert.Equal(t, example.Config, readBack.Config, "values read back from %s", generated["url"])
+		})
 	}
 }
 

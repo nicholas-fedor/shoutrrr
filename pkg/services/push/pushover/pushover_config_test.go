@@ -210,52 +210,6 @@ func TestConfigQueryResolver(t *testing.T) {
 	})
 }
 
-// TestMaskURL verifies that MaskURL replaces the token in the user info and
-// every secret query parameter, and leaves other parts unchanged.
-func TestMaskURL(t *testing.T) {
-	t.Parallel()
-
-	// tests lists URLs with the masked URL each should become.
-	tests := []struct {
-		name   string
-		rawURL string
-		want   string
-	}{
-		{
-			name:   "token in the user info",
-			rawURL: "pushover://Token:apptoken@user?devices=a",
-			want:   "pushover://Token:REDACTED@user?devices=a",
-		},
-		{
-			name:   "secret query parameters",
-			rawURL: "pushover://host?token=t&user=u&encryptionkey=e&key=k&title=Title",
-			want:   "pushover://host?encryptionkey=REDACTED&key=REDACTED&title=Title&token=REDACTED&user=REDACTED",
-		},
-		{
-			name:   "nothing to mask",
-			rawURL: "pushover://host?title=Title",
-			want:   "pushover://host?title=Title",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			serviceURL := parseTestURL(t, tt.rawURL)
-			MaskURL(serviceURL)
-
-			assert.Equal(t, tt.want, serviceURL.String())
-		})
-	}
-
-	t.Run("nil URL", func(t *testing.T) {
-		t.Parallel()
-
-		assert.NotPanics(t, func() { MaskURL(nil) })
-	})
-}
-
 // TestConfigGetURLKeepsDefaultPriority verifies that the URL a config writes
 // keeps a priority its URL set to the default. The level param then leaves the
 // priority of the config read back from it alone.

@@ -11,7 +11,6 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
-	"github.com/nicholas-fedor/shoutrrr/pkg/services/push/pushover"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -21,6 +20,8 @@ import (
 // such as generic, a "WebhookURL" value is then read into it, and the other
 // values set the config by key or by field name. A config whose GetURL
 // panics, as one missing a required field can, gives just the scheme.
+//
+// The URL holds its tokens and passwords in full, so it can be used to send.
 //
 // Parameters:
 //   - serviceName: the service scheme.
@@ -100,10 +101,6 @@ func generateURLString(serviceName, configJSON string) string {
 
 	if generatedURL == nil {
 		return fmt.Sprintf(`{"url":%q}`, serviceName+"://")
-	}
-
-	if serviceName == pushover.Scheme {
-		pushover.MaskURL(generatedURL)
 	}
 
 	return fmt.Sprintf(`{"url":%q}`, generatedURL.String())
