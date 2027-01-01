@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep implicit TLS in generated xmpps URLs by @nicholas-fedor in [#2740](https://github.com/nicholas-fedor/shoutrrr/pull/2740)
 - Return a usable pushover url by @nicholas-fedor in [#2736](https://github.com/nicholas-fedor/shoutrrr/pull/2736)
 - Reset settings when a config reads a new URL by @nicholas-fedor in [#2734](https://github.com/nicholas-fedor/shoutrrr/pull/2734)
 - Check the webhook host and URL keys by @nicholas-fedor in [#2724](https://github.com/nicholas-fedor/shoutrrr/pull/2724)
