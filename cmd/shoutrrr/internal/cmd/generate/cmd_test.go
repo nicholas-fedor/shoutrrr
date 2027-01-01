@@ -181,6 +181,45 @@ func TestGenerateFails(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
+// TestGenerateRejectedURL verifies that a URL the service rejects is an error
+// that gives the reason. Nothing is printed to stdout, and the error holds no
+// secret. Only the service knows the rule each URL breaks.
+func TestGenerateRejectedURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "value out of range",
+			args:    []string{"pushover", "-x", "-p", "token=SECRET", "-p", "user=USER", "-p", "priority=9"},
+			wantErr: "pushover: priority must be from -2 to 2: 9",
+		},
+		{
+			name: "settings that exclude each other",
+			args: []string{
+				"xmpps", "-p", "host=xmpp.example.com", "-p", "user=alice",
+				"-p", "password=SECRET", "-p", "to=bob@example.com", "-p", "disabletls=yes",
+			},
+			wantErr: "xmpps: disabletls is not allowed with xmpps://",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := execute(t, tc.args, nil)
+			require.ErrorIs(t, got.err, options.ErrConfig)
+			require.ErrorContains(t, got.err, tc.wantErr)
+			assert.NotContains(t, got.err.Error(), "SECRET")
+			assert.Empty(t, got.stdout)
+		})
+	}
+}
+
 // TestChooseGenerator verifies that a service's own generator is used unless the
 // user names one. A service without its own uses the basic generator.
 func TestChooseGenerator(t *testing.T) {

@@ -162,8 +162,9 @@ var (
 //     An error wrapping [types.ErrInvalidArgs] for more than one argument. The
 //     gmail provider without an argument gives one that also wraps
 //     [ErrCredentialsFileRequired]. Otherwise a file error wrapping
-//     [ErrReadFileFailed] or [ErrUnmarshalFailed], or an input, authorization,
-//     or token exchange error.
+//     [ErrReadFileFailed] or [ErrUnmarshalFailed], the SMTP service's error for
+//     a host or token settings it rejects, or an input, authorization, or token
+//     exchange error.
 func (g *Generator) Generate(
 	service types.Service,
 	props map[string]string,
@@ -306,9 +307,11 @@ func newLineReader(input io.Reader) *lineReader {
 //
 // Returns:
 //   - *smtp.Config: the SMTP configuration.
-//   - error: an input error wrapping [ErrScanFailed], [ErrAuthorizationDenied],
-//     [ErrStateMismatch], [ErrNoAuthorizationCode], a local server error, or an
-//     error wrapping [ErrTokenExchangeFailed] and the provider's error.
+//   - error: before anything is authorized, the SMTP service's error for a host
+//     or token settings it rejects. Otherwise an input error wrapping
+//     [ErrScanFailed], [ErrAuthorizationDenied], [ErrStateMismatch],
+//     [ErrNoAuthorizationCode], a local server error, or an error wrapping
+//     [ErrTokenExchangeFailed] and the provider's error.
 func runOAuth2Flow(
 	ctx context.Context,
 	conf *oauth2.Config,
@@ -317,6 +320,21 @@ func runOAuth2Flow(
 	output io.Writer,
 	opts ...oauth2.AuthCodeOption,
 ) (*smtp.Config, error) {
+	// A rejected host or token URL would waste the user's authorization, so both
+	// are checked first. A sample token and sender stand in for the real ones.
+	sampleToken := &oauth2.Token{
+		AccessToken:  "",
+		TokenType:    "",
+		RefreshToken: "sample",
+		Expiry:       time.Time{},
+		ExpiresIn:    0,
+	}
+
+	sample := newSMTPConfig(conf, sampleToken, host, "sender@example.com")
+	if err := new(smtp.Config).SetURL(sample.GetURL()); err != nil {
+		return nil, fmt.Errorf("checking the SMTP settings: %w", err)
+	}
+
 	stateBytes := make([]byte, StateLength)
 	if _, err := rand.Read(stateBytes); err != nil {
 		return nil, fmt.Errorf("generating random state: %w", err)
@@ -369,7 +387,7 @@ func runOAuth2Flow(
 		return nil, fmt.Errorf("%w: %w", ErrTokenExchangeFailed, err)
 	}
 
-	sender, err := ask(lines, output, "Enter sender e-mail: ", "sender email")
+	config, err := askSender(&flowConf, token, host, lines, output)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +398,7 @@ func runOAuth2Flow(
 		}
 	}
 
-	return newSMTPConfig(&flowConf, token, host, sender), nil
+	return config, nil
 }
 
 // authorizeLoopback receives the authorization code on a local server at the
@@ -746,6 +764,47 @@ func ask(lines *lineReader, output io.Writer, question, field string) (string, e
 	}
 
 	return answer, nil
+}
+
+// askSender asks for the sender and builds the SMTP configuration. It asks again
+// while the SMTP service rejects the address, so a typing mistake does not lose
+// the tokens.
+//
+// Parameters:
+//   - conf: the provider's OAuth2 settings, which the SMTP service accepts.
+//   - token: the tokens from the code exchange.
+//   - host: the SMTP server host, which the SMTP service accepts.
+//   - lines: the user's answers.
+//   - output: receives the question and why an address is rejected.
+//
+// Returns:
+//   - *smtp.Config: the SMTP configuration.
+//   - error: an output error, or an error wrapping [ErrScanFailed] when the
+//     input has ended or could not be read.
+func askSender(
+	conf *oauth2.Config,
+	token *oauth2.Token,
+	host string,
+	lines *lineReader,
+	output io.Writer,
+) (*smtp.Config, error) {
+	for {
+		sender, err := ask(lines, output, "Enter sender e-mail: ", "sender email")
+		if err != nil {
+			return nil, err
+		}
+
+		config := newSMTPConfig(conf, token, host, sender)
+
+		rejection := new(smtp.Config).SetURL(config.GetURL())
+		if rejection == nil {
+			return config, nil
+		}
+
+		if _, err := fmt.Fprintf(output, "%v\n\n", rejection); err != nil {
+			return nil, fmt.Errorf("writing to output: %w", err)
+		}
+	}
 }
 
 // newSMTPConfig builds the SMTP configuration for an authorized sender.
