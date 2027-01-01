@@ -191,15 +191,14 @@ func (c *Config) sendBudget() time.Duration {
 //     query, a query prop error, or the error from the config's checks, such as
 //     [ErrMissingCredentials].
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
-	c.User = serviceURL.User.Username()
-	c.Password, _ = serviceURL.User.Password()
-	c.Host = serviceURL.Host
-
-	// The options start from their defaults, so an option the URL leaves out
-	// does not keep the value an earlier URL set.
+	// A setting that the URL leaves out gets its default.
 	if err := resolver.SetDefaultProps(c); err != nil {
 		return fmt.Errorf("setting default props: %w", err)
 	}
+
+	c.User = serviceURL.User.Username()
+	c.Password, _ = serviceURL.User.Password()
+	c.Host = serviceURL.Host
 
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {

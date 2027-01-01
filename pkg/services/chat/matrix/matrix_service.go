@@ -107,16 +107,7 @@ func (s *Service) GetID() string {
 func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error {
 	s.SetLogger(logger)
 	s.warnings.Reset()
-	s.Config = &Config{
-		User:          "",
-		Password:      "",
-		DisableTLS:    false,
-		SkipTLSVerify: false,
-		Host:          "",
-		Rooms:         nil,
-		Title:         "",
-		Format:        FormatText,
-	}
+	s.Config = &Config{}
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
 	// Initialize drops the token of the earlier login, so the next send logs in

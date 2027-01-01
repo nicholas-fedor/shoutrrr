@@ -213,7 +213,12 @@ func (c *Config) prepare() error {
 //     [serviceurl.ErrInvalidQuery] for a malformed query, a query prop error,
 //     or [ErrAPIKeyMissing] for a missing or empty API key. The error from the
 //     config's checks, such as [ErrInvalidPriority].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
 	if err != nil {
 		return fmt.Errorf("parsing host: %w", err)

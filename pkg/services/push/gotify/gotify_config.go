@@ -201,6 +201,14 @@ func (c *Config) processQueryParameters(
 //     query or a query parameter error. Otherwise the error from the config's
 //     checks, such as [ErrInvalidToken] for a missing token.
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
+	// The extras have no key, so they are cleared here.
+	c.Extras = nil
+
 	// Extract and clean the path from the URL
 	path := serviceURL.Path
 	if path != "" && path[len(path)-1] == '/' {
@@ -223,15 +231,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	if err != nil {
 		return err
 	}
-
-	// The options start from their defaults, so an option the URL leaves out
-	// does not keep the value an earlier URL set. The extras have no default
-	// tag, so they are cleared here.
-	if err := resolver.SetDefaultProps(c); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
-	}
-
-	c.Extras = nil
 
 	// Process query parameters to set remaining configuration fields
 	if err := c.processQueryParameters(resolver, query); err != nil {

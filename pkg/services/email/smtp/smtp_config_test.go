@@ -39,20 +39,6 @@ func parseConfigURL(t *testing.T, rawURL string) *url.URL {
 	return parsed
 }
 
-// newInitialConfig returns the config Initialize starts from before it parses
-// the service URL.
-//
-// Returns:
-//   - *Config: the config.
-func newInitialConfig() *Config {
-	return &Config{
-		Auth:        AuthUnknown,
-		UseStartTLS: true,
-		Encryption:  EncAuto,
-		Timeout:     defaultTimeout,
-	}
-}
-
 // newDefaultConfig returns a config with the default values of its key props.
 //
 // Parameters:
@@ -120,12 +106,12 @@ func TestConfigQueryResolverGet(t *testing.T) {
 func TestConfigSetURL(t *testing.T) {
 	t.Parallel()
 
-	// base returns the config a URL with only the addresses produces from the
-	// initial config, with the given overrides applied. A URL without a user
-	// or a refresh token infers no authentication.
+	// base returns the config a URL with only the addresses produces, with the
+	// given overrides applied. A URL without a user or a refresh token infers
+	// no authentication.
 	base := func(override func(*Config)) Config {
-		config := *newInitialConfig()
-		config.Auth, config.Port, config.ClientHost = AuthTypes.None, DefaultSMTPPort, "localhost"
+		config := *newDefaultConfig(t)
+		config.Auth, config.Port = AuthTypes.None, DefaultSMTPPort
 		config.Host = "mail.example.com"
 		config.FromAddress = "sender@example.com"
 		config.ToAddresses = []string{"rec@example.com"}
@@ -218,7 +204,7 @@ func TestConfigSetURL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			config := newInitialConfig()
+			config := &Config{}
 			require.NoError(t, config.SetURL(parseConfigURL(t, tt.rawURL)))
 
 			want := base(tt.override)
@@ -308,26 +294,20 @@ func TestConfigSetURLErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorIs(t, newInitialConfig().SetURL(parseConfigURL(t, tt.rawURL)), tt.wantErr)
+			require.ErrorIs(t, (&Config{}).SetURL(parseConfigURL(t, tt.rawURL)), tt.wantErr)
 		})
 	}
 }
 
-// TestConfigSetURLResolverError verifies that SetURL names the query key whose
-// value the resolver rejects, without the value.
-func TestConfigSetURLResolverError(t *testing.T) {
+// TestConfigSetURLQueryError verifies that the error of a query value that
+// does not parse names the key.
+func TestConfigSetURLQueryError(t *testing.T) {
 	t.Parallel()
 
-	errRejected := errors.New("rejected")
+	err := (&Config{}).SetURL(parseConfigURL(t, "smtp://user@mail.example.com?timeout=soon"))
 
-	resolver := typesmocks.NewMockConfigQueryResolver(t)
-	resolver.EXPECT().QueryFields().Return([]string{"foo"}).Once()
-	resolver.EXPECT().Set("foo", "SECRETvalue").Return(errRejected).Once()
-
-	err := (&Config{}).setURL(resolver, parseConfigURL(t, "smtp://user@mail.example.com?foo=SECRETvalue"))
-
-	require.ErrorIs(t, err, errRejected)
-	assert.EqualError(t, err, `setting query parameter "foo": rejected`)
+	require.ErrorIs(t, err, format.ErrParseDurationFailed)
+	assert.ErrorContains(t, err, `setting query parameter "timeout"`)
 }
 
 // TestConfigGetURL verifies that GetURL writes the credentials, host, and port

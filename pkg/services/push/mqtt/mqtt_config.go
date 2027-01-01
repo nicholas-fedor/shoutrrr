@@ -457,7 +457,12 @@ func (c *Config) prepare() error {
 //     [serviceurl.ErrInvalidQuery], and an invalid query parameter returns its
 //     error. A config that fails its checks returns their error, such as
 //     [ErrTopicRequired].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	// The scheme selects TLS, and a disabletls key in the query, applied below,
 	// overrides it.
 	c.DisableTLS = !strings.EqualFold(serviceURL.Scheme, SchemeTLS)

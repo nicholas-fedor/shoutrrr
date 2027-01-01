@@ -98,7 +98,7 @@ func BenchmarkInitialize(b *testing.B) {
 }
 
 // BenchmarkSetDefaultProps measures setting every keyed field of a config to
-// its default, as each Initialize does. ntfy has as many keyed fields as any
+// its default, as reading a service URL does. ntfy has as many keyed fields as any
 // service, deprecated keys among them.
 func BenchmarkSetDefaultProps(b *testing.B) {
 	resolver := format.NewPropKeyResolver(&ntfy.Config{})

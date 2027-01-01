@@ -224,7 +224,12 @@ func (c *Config) postURL() string {
 //     described on [Config] give an error such as [ErrInvalidWebhookID]. A
 //     malformed query gives an error wrapping [serviceurl.ErrInvalidQuery], and
 //     an invalid query value gives a query prop error.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.WebhookID = serviceURL.Host
 	c.Token = serviceURL.User.Username()
 

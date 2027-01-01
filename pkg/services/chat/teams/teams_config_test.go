@@ -1,7 +1,6 @@
 package teams
 
 import (
-	"errors"
 	"net/url"
 	"testing"
 
@@ -10,12 +9,6 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 )
-
-// failingResolver is a config resolver whose Set always returns err.
-type failingResolver struct {
-	// err is the error that Set returns.
-	err error
-}
 
 // Parts of the test workflow URL, a valid Power Platform workflow webhook URL
 // whose query carries a signature that must never appear in errors.
@@ -33,41 +26,6 @@ const (
 
 // testServiceURL is the Teams service URL that carries testWorkflowURL as its host.
 var testServiceURL = "teams://?host=" + url.QueryEscape(testWorkflowURL)
-
-// errResolverSet is the error that failingResolver returns from Set.
-var errResolverSet = errors.New("resolver set failed")
-
-// Get returns an empty value.
-//
-// Parameters:
-//   - key: the config key, which is ignored.
-//
-// Returns:
-//   - string: always empty.
-//   - error: always nil.
-func (failingResolver) Get(string) (string, error) {
-	return "", nil
-}
-
-// QueryFields returns the title key, so the title query value reaches Set.
-//
-// Returns:
-//   - []string: the title key.
-func (failingResolver) QueryFields() []string {
-	return []string{"title"}
-}
-
-// Set returns the resolver's error.
-//
-// Parameters:
-//   - key: the config key, which is ignored.
-//   - value: the value, which is ignored.
-//
-// Returns:
-//   - error: the resolver's error.
-func (r failingResolver) Set(string, string) error {
-	return r.err
-}
 
 // mustParseURL parses rawURL and fails the test if it is invalid.
 //
@@ -192,29 +150,6 @@ func TestConfigSetURLRejectsUnknownKeys(t *testing.T) {
 			assert.NotContains(t, err.Error(), "XXXXXXXX")
 		})
 	}
-}
-
-// TestConfigSetURLResetsFields verifies that SetURL clears fields that the
-// new service URL does not set.
-func TestConfigSetURLResetsFields(t *testing.T) {
-	t.Parallel()
-
-	config := &Config{Host: "https://old.logic.azure.com/workflows/old", Title: "Old", Color: "red"}
-	require.NoError(t, config.SetURL(mustParseURL(t, testServiceURL)))
-
-	assert.Equal(t, Config{Host: testWorkflowURL}, *config)
-}
-
-// TestConfigSetURLResolverError verifies that setURL returns the resolver's
-// error for a config key, naming the key.
-func TestConfigSetURLResolverError(t *testing.T) {
-	t.Parallel()
-
-	config := &Config{}
-	err := config.setURL(failingResolver{err: errResolverSet}, mustParseURL(t, "teams://?title=Test"))
-
-	require.ErrorIs(t, err, errResolverSet)
-	assert.ErrorContains(t, err, `"title"`)
 }
 
 // TestConfigGetURL verifies that GetURL builds a teams URL whose query

@@ -440,7 +440,12 @@ func restorePlusInAddrSpec(spec string) string {
 //     [serviceurl.ErrInvalidQuery], and an invalid query parameter returns its
 //     error. A config that fails its checks returns their error, such as
 //     [ErrHostMissing] for a missing host.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	password, _ := serviceURL.User.Password()
 	c.Username = serviceURL.User.Username()
 	c.Password = password

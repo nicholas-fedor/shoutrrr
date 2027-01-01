@@ -719,7 +719,7 @@ func TestSessionContextEnded(t *testing.T) {
 	t.Parallel()
 
 	server := newFakeSMTP()
-	config := newInitialConfig()
+	config := newDefaultConfig(t)
 	config.Host, config.Auth = "localhost", AuthNone
 	config.FromAddress = "sender@example.com"
 	config.ToAddresses = []string{"first@example.com", "second@example.com"}
@@ -790,7 +790,7 @@ func TestSessionAuth(t *testing.T) {
 	t.Parallel()
 
 	server := newFakeSMTP("AUTH PLAIN")
-	config := newInitialConfig()
+	config := newDefaultConfig(t)
 	config.Host, config.Auth = "localhost", AuthNone
 
 	session := newTestSession(t, server, config)
@@ -813,7 +813,7 @@ func TestSessionCloseIfOpenWarning(t *testing.T) {
 	server := newFakeSMTP()
 	server.closeErr = os.ErrPermission
 
-	config := newInitialConfig()
+	config := newDefaultConfig(t)
 	config.Host = "localhost"
 
 	session := newTestSession(t, server, config)
@@ -829,7 +829,7 @@ func TestSessionCloseIfOpen(t *testing.T) {
 	t.Parallel()
 
 	server := newFakeSMTP()
-	config := newInitialConfig()
+	config := newDefaultConfig(t)
 	config.Host = "localhost"
 
 	session := newTestSession(t, server, config)

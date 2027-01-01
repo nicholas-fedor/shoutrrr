@@ -125,7 +125,7 @@ func TestInitialize(t *testing.T) {
 
 		service := newTestService(t, "ifttt://dummyID/?events=event1")
 
-		assert.Equal(t, &Config{WebHookID: "dummyID", Events: []string{"event1"}, UseMessageAsValue: DefaultMessageValue}, service.Config)
+		assert.Equal(t, &Config{WebHookID: "dummyID", Events: []string{"event1"}, UseMessageAsValue: 2}, service.Config)
 	})
 
 	t.Run("missing events", func(t *testing.T) {

@@ -120,7 +120,7 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query or a query parameter error. Otherwise the error from the config's
 //     checks, such as [ErrHostMissing] for a URL without a host.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	// The path holds the token and an optional channel. An escaped slash stays
 	// in its segment, so a token holding one is rejected.
 	path := serviceurl.SplitEscapedPath(strings.Trim(serviceURL.EscapedPath(), "/"))
@@ -133,6 +133,11 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	if err := next.validate(); err != nil {
 		return err
+	}
+
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	c.Host = next.Host

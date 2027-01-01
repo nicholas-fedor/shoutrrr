@@ -91,17 +91,10 @@ func (s *Service) GetID() string {
 func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error {
 	s.SetLogger(logger)
 	s.warnings.Reset()
-	s.Config = &Config{
-		Preview:      true,
-		Notification: true,
-	}
+	s.Config = &Config{}
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
-	if err := s.Config.setURL(&s.pkr, serviceURL); err != nil {
-		return err
-	}
-
-	return nil
+	return s.Config.setURL(&s.pkr, serviceURL)
 }
 
 // Send delivers a notification message to Telegram.

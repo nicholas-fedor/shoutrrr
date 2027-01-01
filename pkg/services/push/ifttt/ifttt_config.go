@@ -45,9 +45,6 @@ type Config struct {
 const (
 	// Scheme identifies this service in configuration URLs.
 	Scheme = "ifttt"
-	// DefaultMessageValue is the default value field (1-3) for the
-	// notification message.
-	DefaultMessageValue = 2
 	// DisabledValue is the titlevalue that sends no title.
 	DisabledValue = 0
 	// MinValueField is the lowest value field number, for Value1.
@@ -193,9 +190,10 @@ func (c *Config) sendBudget() time.Duration {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query or a query parameter error. Otherwise the error from the config's
 //     checks, such as [ErrMissingEvents].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
-	if c.UseMessageAsValue == DisabledValue {
-		c.UseMessageAsValue = DefaultMessageValue
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	c.WebHookID = serviceURL.Host

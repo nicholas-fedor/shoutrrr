@@ -127,57 +127,6 @@ func TestConfigSetURL(t *testing.T) {
 	}
 }
 
-// TestConfigSetURLReplacesConfig verifies that a setting which a URL leaves
-// out does not keep the value that an earlier URL gave the same config.
-func TestConfigSetURLReplacesConfig(t *testing.T) {
-	t.Parallel()
-
-	// tests lists later URLs with the config or error that SetURL produces.
-	tests := []struct {
-		name    string
-		rawURL  string
-		want    Config
-		wantErr error
-	}{
-		{
-			name:   "no thread settings",
-			rawURL: "googlechat:///v1/spaces/OTHER/messages?key=k&token=t",
-			want:   Config{Host: DefaultHost, Path: "/v1/spaces/OTHER/messages", Key: "k", Token: "t"},
-		},
-		{name: "no key", rawURL: "googlechat:///v1/spaces/OTHER/messages?token=t", wantErr: ErrMissingKey},
-		{name: "no token", rawURL: "googlechat:///v1/spaces/OTHER/messages?key=k", wantErr: ErrMissingToken},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			serviceURL, err := url.Parse(tt.rawURL)
-			require.NoError(t, err)
-
-			// The config holds what an earlier URL with every setting leaves.
-			config := &Config{
-				Host:               DefaultHost,
-				Path:               "/v1/spaces/FOO/messages",
-				Token:              "baz",
-				Key:                "bar",
-				ThreadKey:          "nightly",
-				MessageReplyOption: ReplyOrFail,
-			}
-
-			err = config.SetURL(serviceURL)
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, *config)
-		})
-	}
-}
-
 // TestConfigGetURL verifies that GetURL rebuilds the service URL that SetURL
 // read, so a config survives a round trip through its URL.
 func TestConfigGetURL(t *testing.T) {

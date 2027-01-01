@@ -51,7 +51,7 @@ func generateURLString(serviceName, configJSON string) string {
 	}
 
 	// Services with nil *url.URL fields, such as generic, read their webhook
-	// URL over the defaults, as their Initialize does.
+	// URL before the other values, because reading it replaces the whole config.
 	if webhookURL, ok := values["WebhookURL"]; ok && webhookURL != "" {
 		delete(values, "WebhookURL")
 
@@ -112,9 +112,9 @@ func generateURLString(serviceName, configJSON string) string {
 // setWebhookURL reads a webhook URL into a config.
 //
 // This is needed for services like generic that have unexported *url.URL
-// fields that must be set via SetURL() before GetURL() can be called. Query
-// keys in the URL replace the config's values for those keys. A webhook URL
-// without a scheme gets http:// for a local host and https:// otherwise.
+// fields that must be set via SetURL() before GetURL() can be called. The URL
+// replaces every value the config holds. A webhook URL without a scheme gets
+// http:// for a local host and https:// otherwise.
 //
 // Parameters:
 //   - config: the config to read the URL into.

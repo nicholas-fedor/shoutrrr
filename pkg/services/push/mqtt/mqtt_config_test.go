@@ -261,62 +261,62 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "deprecated verification key",
 			rawURL: "mqtts://broker.example.com:8883/t?disabletlsverification=yes",
-			want:   Config{Host: "broker.example.com", Port: 8883, Topic: "t", SkipTLSVerify: true},
+			want:   Config{Host: "broker.example.com", Port: 8883, Topic: "t", SkipTLSVerify: true, CleanSession: true},
 		},
 		{
 			name:   "omitted host",
 			rawURL: "mqtt:///notifications/alerts",
-			want:   Config{Host: "localhost", Topic: "notifications/alerts", DisableTLS: true},
+			want:   Config{Host: "localhost", Topic: "notifications/alerts", DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "omitted host with a port",
 			rawURL: "mqtts://:8884/notifications/alerts",
-			want:   Config{Host: "localhost", Port: 8884, Topic: "notifications/alerts"},
+			want:   Config{Host: "localhost", Port: 8884, Topic: "notifications/alerts", CleanSession: true},
 		},
 		{
 			name:   "no credentials",
 			rawURL: "mqtt://broker.example.com:1883/notifications/alerts",
-			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "notifications/alerts", DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "notifications/alerts", DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "username only",
 			rawURL: "mqtt://testuser@broker.example.com:1883/test/topic",
-			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "test/topic", Username: "testuser", DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "test/topic", Username: "testuser", DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "nested topic",
 			rawURL: "mqtt://broker.example.com:1883/level1/level2/level3",
-			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "level1/level2/level3", DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "level1/level2/level3", DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "escaped topic",
 			rawURL: "mqtt://broker.example.com:1883/sensor%20device/temp%C3%A9rature",
-			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "sensor device/température", DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "sensor device/température", DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "omitted port",
 			rawURL: "mqtts://broker.example.com/test/topic",
-			want:   Config{Host: "broker.example.com", Topic: "test/topic"},
+			want:   Config{Host: "broker.example.com", Topic: "test/topic", CleanSession: true},
 		},
 		{
 			name:   "WebSocket",
 			rawURL: "mqtts://broker.example.com/test/topic?websocketpath=/mqtt",
-			want:   Config{Host: "broker.example.com", Topic: "test/topic", WebSocketPath: "/mqtt"},
+			want:   Config{Host: "broker.example.com", Topic: "test/topic", WebSocketPath: "/mqtt", CleanSession: true},
 		},
 		{
 			name:   "WebSocket without TLS",
 			rawURL: "mqtt://broker.example.com/test/topic?websocketpath=%2F",
-			want:   Config{Host: "broker.example.com", Topic: "test/topic", WebSocketPath: "/", DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Topic: "test/topic", WebSocketPath: "/", DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "QoS by number",
 			rawURL: "mqtt://broker.example.com:1883/test/topic?qos=2",
-			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "test/topic", QoS: QoSExactlyOnce, DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "test/topic", QoS: QoSExactlyOnce, DisableTLS: true, CleanSession: true},
 		},
 		{
 			name:   "QoS by name",
 			rawURL: "mqtt://broker.example.com:1883/test/topic?qos=AtLeastOnce",
-			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "test/topic", QoS: QoSAtLeastOnce, DisableTLS: true},
+			want:   Config{Host: "broker.example.com", Port: 1883, Topic: "test/topic", QoS: QoSAtLeastOnce, DisableTLS: true, CleanSession: true},
 		},
 	}
 

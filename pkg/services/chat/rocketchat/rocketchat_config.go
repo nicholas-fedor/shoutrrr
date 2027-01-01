@@ -151,6 +151,13 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	}
 
 	next := *c
+	bound := resolver.Bind(&next)
+
+	// A setting that the URL leaves out gets its default.
+	if err := bound.SetDefaultProps(&next); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	next.Port = port
 	next.UserName = userName
 	next.Host = host
@@ -171,13 +178,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	// unchanged.
 	if err := next.validate(); err != nil {
 		return err
-	}
-
-	// The query keys start from their defaults, so a key the URL leaves out
-	// does not keep the value an earlier URL set.
-	bound := resolver.Bind(&next)
-	if err := bound.SetDefaultProps(&next); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	query, err := serviceurl.ParseQuery(serviceURL)

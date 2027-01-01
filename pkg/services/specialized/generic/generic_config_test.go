@@ -243,6 +243,27 @@ func TestConfigSetURLMissingHost(t *testing.T) {
 	}
 }
 
+// TestConfigSetURLRejectedQuery verifies that a URL with a rejected query
+// leaves the config as it was, so its settings still belong to its webhook.
+func TestConfigSetURLRejectedQuery(t *testing.T) {
+	t.Parallel()
+
+	const rawURL = "generic://example.com/hook?@Authorization=token&$key=value&disabletls=yes&method=PUT&template=json"
+
+	for _, rejected := range []string{
+		"generic://other.example.com/?skiptlsverify=maybe",
+		"generic://other.example.com/?method=GET&skiptlsverify=maybe",
+		"generic://other.example.com/?method=GET&Method=PUT",
+	} {
+		config, want := &Config{}, &Config{}
+		require.NoError(t, config.SetURL(parseTestURL(t, rawURL)))
+		require.NoError(t, want.SetURL(parseTestURL(t, rawURL)))
+
+		require.Error(t, config.SetURL(parseTestURL(t, rejected)), rejected)
+		assert.Equal(t, want, config, rejected)
+	}
+}
+
 // TestConfigZeroValue verifies that a config built in code without a webhook
 // reads back without panicking. Its URL is rejected for the missing host, as a
 // send with that config is.

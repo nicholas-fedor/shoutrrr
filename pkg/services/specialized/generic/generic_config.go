@@ -253,7 +253,7 @@ func (c *Config) requestContentType() string {
 //   - error: [ErrHostMissing] for a URL without a host, which a webhook needs,
 //     an error wrapping [serviceurl.ErrInvalidQuery] for a malformed query, or
 //     a query prop error.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	if err := validateWebhook(serviceURL); err != nil {
 		return err
 	}
@@ -269,8 +269,18 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	// Extract custom headers and extra data
 	headers, extraData := stripCustomQueryValues(serviceQuery)
 
+	// The URL is read into a copy, so a rejected query leaves the config
+	// unchanged.
+	next := *c
+	bound := resolver.Bind(&next)
+
+	// A setting that the URL leaves out gets its default.
+	if err := bound.SetDefaultProps(&next); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	// Set config properties from query
-	customQuery, err := format.SetConfigPropsFromQuery(resolver, serviceQuery)
+	customQuery, err := format.SetConfigPropsFromQuery(&bound, serviceQuery)
 	if err != nil {
 		return fmt.Errorf("setting config properties from service URL query: %w", err)
 	}
@@ -278,11 +288,13 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 	// Update URL with remaining query
 	webhookURL.RawQuery = customQuery.Encode()
 	// Assign webhook URL
-	c.webhookURL = &webhookURL
+	next.webhookURL = &webhookURL
 	// Assign extracted headers
-	c.headers = headers
+	next.headers = headers
 	// Assign extracted extra data
-	c.extraData = extraData
+	next.extraData = extraData
+
+	*c = next
 
 	return nil
 }

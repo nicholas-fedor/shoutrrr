@@ -146,16 +146,10 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.clientID = ""
 	s.clientMutex.Unlock()
 
-	// Initialize the configuration struct with default values
 	s.Config = &Config{}
 
 	// Create a property key resolver for mapping URL parameters to config fields
 	s.pkr = format.NewPropKeyResolver(s.Config)
-
-	// Apply default values from struct tags to the configuration
-	if err := s.pkr.SetDefaultProps(s.Config); err != nil {
-		return fmt.Errorf("setting default config properties: %w", err)
-	}
 
 	// Parse the configuration URL and populate the config struct
 	if err := s.Config.setURL(&s.pkr, serviceURL); err != nil {

@@ -51,7 +51,7 @@ func TestConfigSetURL(t *testing.T) {
 		rawURL string
 		want   Config
 	}{
-		{name: "API key only", rawURL: "notifiarr://" + testAPIKey, want: Config{APIKey: testAPIKey}},
+		{name: "API key only", rawURL: "notifiarr://" + testAPIKey, want: Config{APIKey: testAPIKey, Name: defaultName}},
 		{
 			name:   "Discord props",
 			rawURL: "notifiarr://" + testAPIKey + "?channel=123456789&thumbnail=https://example.com/thumb.png&image=https://example.com/img.png&color=FF0000&name=Backup",
@@ -63,7 +63,7 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "escaped values",
 			rawURL: "notifiarr://" + testAPIKey + "?thumbnail=https%3A//example.com/image%20with%20spaces.png&color=%23FF0000",
-			want:   Config{APIKey: testAPIKey, Thumbnail: "https://example.com/image with spaces.png", Color: "#FF0000"},
+			want:   Config{APIKey: testAPIKey, Name: defaultName, Thumbnail: "https://example.com/image with spaces.png", Color: "#FF0000"},
 		},
 	}
 

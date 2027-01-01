@@ -304,6 +304,20 @@ func TestPropKeyResolverSetDefaultProps(t *testing.T) {
 	require.ErrorIs(t, badResolver.SetDefaultProps(bad), ErrParseIntFailed)
 }
 
+// TestPropKeyResolverSetDefaultPropsDeprecatedField verifies that a field with
+// a deprecated tag is cleared, so its value cannot move into its replacement
+// afterwards.
+func TestPropKeyResolverSetDefaultPropsDeprecatedField(t *testing.T) {
+	t.Parallel()
+
+	config := &deprecatedConfig{SkipVerify: true, Insecure: true}
+	resolver := NewPropKeyResolver(config)
+
+	require.NoError(t, resolver.SetDefaultProps(nil))
+	assert.False(t, config.SkipVerify)
+	assert.False(t, config.Insecure)
+}
+
 // TestPropKeyResolverSetDefaultPropsZeroResolver verifies that a resolver
 // that NewPropKeyResolver did not make sets the defaults of the config it is
 // given, and that without a config it has no fields to set.

@@ -260,7 +260,12 @@ func (c *Config) prepare() ([][]string, error) {
 //   - error: a host, path, or query error, [ErrInvalidPhoneNumber] for an
 //     invalid source, [ErrNoRecipients] when the query clears the recipients,
 //     or [ErrInvalidRecipient] for an invalid recipient
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.parseAuth(serviceURL)
 
 	if err := c.parseHostPort(serviceURL); err != nil {
