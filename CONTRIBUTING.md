@@ -151,7 +151,7 @@ task wasm
 To run the tests in [Node.js](https://nodejs.org/), as CI does:
 
 ```bash
-GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tools/playground/
+GOOS=js GOARCH=wasm go test -exec="'$(go env GOROOT)/lib/wasm/go_js_wasm_exec'" ./tools/playground/
 ```
 
 To lint:

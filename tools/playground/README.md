@@ -92,7 +92,7 @@ The module is published compressed because Cloudflare Pages serves no file over 
 ## Test
 
 ```bash
-GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tools/playground/
+GOOS=js GOARCH=wasm go test -exec="'$(go env GOROOT)/lib/wasm/go_js_wasm_exec'" ./tools/playground/
 ```
 
 The tests use Testify and run in [Node.js](https://nodejs.org/).
