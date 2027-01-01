@@ -28,6 +28,7 @@ shoutrrr generate [FLAGS] [SERVICE] [GENERATOR] [GENERATOR ARGS...]
 - A generator that does not build URLs for the service fails before any prompt with exit code `64`, such as `oauth2` for any service but `smtp`.
 - A property the generator does not read fails before any prompt with exit code `64`. So do two properties that name the same setting. So does a value the generator cannot use for a setting it does not ask about. So does a generator argument that is missing or that the generator does not read.
 - A property that answers a question is checked like a typed answer. An invalid one is reported and the question is asked again.
+- A finished URL that the service rejects is not printed. The command fails with the reason on stderr and exit code `78`. One example is a Pushover priority outside -2 to 2.
 - Pressing Ctrl-C at a prompt ends the command with exit code `130`.
 - See the [CLI overview](../#exit-codes) for the other exit codes.
 
@@ -55,6 +56,7 @@ Specialized generator for OAuth2 authentication in SMTP services.
 
 - Builds SMTP URLs only. Any other service fails before anything is asked.
 - Supports JSON credential files (specified as a positional argument after the service and generator) or interactive prompts for details like Client ID, Client Secret, and Auth URL. The `gmail` provider requires a credentials file.
+- Checks the SMTP host and the OAuth2 settings before the authorization. One that the SMTP service rejects fails, such as a host that includes a port or a token URL that is neither HTTPS nor on localhost.
 - Prints an authorization URL and exchanges the code the provider returns for tokens, with PKCE.
 - Receives the browser's redirect on a local server when the redirect URL is on the loopback interface, such as `http://127.0.0.1` or `http://localhost`, and picks a free port when the URL names none.
 - Accepts the redirect address or the code pasted on the terminal instead, for a browser on another machine or a redirect URL elsewhere.
@@ -63,6 +65,7 @@ Specialized generator for OAuth2 authentication in SMTP services.
 - Stores the refresh token with the client ID, client secret, and token URL, which lets the SMTP service [get a current access token](../../../services/email/smtp/#oauth2-token-refresh) for each send.
 - Requests offline access with the consent prompt from Google with the `gmail` provider, which lets Google return a refresh token.
 - Falls back to the access token as the password when the provider returns no refresh token, and warns that the URL stops working when that token expires.
+- Asks for the sender's e-mail address again until it is a valid one.
 - Configures Gmail-specific defaults (port 587, STARTTLS, sender email as `FromAddress` and `ToAddresses`).
 - Reads one property, `provider`, in any case. Its value `gmail`, also in any case, selects Google. Any other value or property fails before anything is asked.
 - Reads at most one argument, the credentials or settings file. The `gmail` provider fails without it before anything is asked.
