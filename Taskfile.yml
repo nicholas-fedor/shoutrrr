@@ -8,6 +8,9 @@ vars:
   GOLANGCI_CONFIG: build/golangci-lint/golangci.yaml
   GORELEASER_CONFIG: build/goreleaser/stable.yaml
   PREVIEW_ORIGIN: http://localhost:1314
+  # ./... leaves out the files in this package that build only for js/wasm. The
+  # fmt, vet, modernize and lint tasks cover them in a run of their own.
+  PLAYGROUND: ./tools/playground/
 
 tasks:
   default:
@@ -52,11 +55,13 @@ tasks:
     cmds:
       - golangci-lint fmt --config {{.GOLANGCI_CONFIG}} ./...
       - betteralign -apply ./... || betteralign ./...
+      - GOOS=js GOARCH=wasm betteralign -apply {{.PLAYGROUND}} || GOOS=js GOARCH=wasm betteralign {{.PLAYGROUND}}
 
   vet:
     desc: "Run go vet"
     cmds:
       - go vet ./...
+      - GOOS=js GOARCH=wasm go vet {{.PLAYGROUND}}
 
   modernize:
     desc: "Fail when go fix reports changes, or apply them with FIX=true"
@@ -66,8 +71,10 @@ tasks:
     cmds:
       - |
         if [ "{{.FIX}}" = "true" ]; then
-          go fix -inline=false ./...
-        elif ! go fix -inline=false -diff ./...; then
+          go fix -inline=false ./... &&
+            GOOS=js GOARCH=wasm go fix -inline=false {{.PLAYGROUND}}
+        elif ! go fix -inline=false -diff ./... ||
+          ! GOOS=js GOARCH=wasm go fix -inline=false -diff {{.PLAYGROUND}}; then
           echo "go fix reports changes. run FIX=true task modernize to apply them"
           exit 1
         fi
@@ -77,6 +84,8 @@ tasks:
     cmds:
       - golangci-lint run --config {{.GOLANGCI_CONFIG}} ./...
       - betteralign ./...
+      - GOOS=js GOARCH=wasm golangci-lint run --config {{.GOLANGCI_CONFIG}} {{.PLAYGROUND}}
+      - GOOS=js GOARCH=wasm betteralign {{.PLAYGROUND}}
 
   test:
     desc: "Run the unit and integration tests with race detection and coverage"
@@ -133,14 +142,23 @@ tasks:
       - go test -count=1 -timeout 2m -v ./testing/e2e/{{.SERVICE}}
 
   test:wasm:
-    desc: "Compile the playground tests for js/wasm"
+    desc: "Run every playground test for js/wasm in Node.js"
+    preconditions:
+      - sh: '[ "{{OS}}" != "windows" ]'
+        msg: "Windows cannot start Go's Node.js runner, which is a Bash script. run task test:wasm in WSL"
+    # A js/wasm program fails to start when its arguments and environment take up
+    # more than about 8 KB, so the tests get only PATH and HOME, which Node.js
+    # version managers need.
     cmds:
-      - GOOS=js GOARCH=wasm go test -c -o /dev/null ./tools/playground/
+      - >-
+        GOOS=js GOARCH=wasm go test -count=1
+        -exec "env -i \"PATH=$PATH\" \"HOME=$HOME\" \"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\""
+        {{.PLAYGROUND}}
 
   test:playground:
     desc: "Run the native playground tests with coverage"
     cmds:
-      - go test -count=1 -coverprofile=coverage-playground.out -covermode=atomic ./tools/playground/
+      - go test -count=1 -coverprofile=coverage-playground.out -covermode=atomic {{.PLAYGROUND}}
 
   bench:
     desc: "Run the benchmarks with allocation counts"
@@ -315,12 +333,15 @@ tasks:
       - git push origin {{.NEXT}}
 
   check:
-    desc: "Run fmt, vet, modernize, test, lint, then vuln"
+    desc: "Run fmt, vet, modernize, test, test:wasm, lint, then vuln"
     cmds:
       - task: fmt
       - task: vet
       - task: modernize
       - task: test
+      # test:wasm fails on Windows.
+      - task: test:wasm
+        if: '[ "{{OS}}" != "windows" ]'
       - task: lint
       - task: vuln
 

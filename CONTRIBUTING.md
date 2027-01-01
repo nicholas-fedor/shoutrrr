@@ -63,6 +63,13 @@ git clone https://github.com/nicholas-fedor/shoutrrr.git
 
   Installation Documentation: <https://gohugo.io/installation/>
 
+- [Node.js](https://nodejs.org/)
+
+  `task test:wasm` runs the Playground's tests in Node.js.
+  `task check` includes it, except on Windows.
+
+  Installation Documentation: <https://nodejs.org/en/download>
+
 - [lychee](https://lychee.cli.rs/)
 
   `task docs:check` uses lychee to check the links of the built docs site.
@@ -79,7 +86,7 @@ Run `task` to list every task.
 task build              # builds a static CLI binary at ./bin/shoutrrr
 task test               # runs the unit and integration tests with race detection
 task lint               # runs golangci-lint, which applies its fixes to the tree, and checks struct field order with betteralign
-task check              # runs fmt, vet, modernize, test, lint, and vuln
+task check              # runs fmt, vet, modernize, test, test:wasm, lint, and vuln
 ./bin/shoutrrr --help   # runs the built CLI
 ```
 
@@ -148,22 +155,15 @@ To build the WASM module:
 task wasm
 ```
 
-To run the tests in [Node.js](https://nodejs.org/), as CI does:
+To run its tests in [Node.js](https://nodejs.org/), as CI does:
 
 ```bash
-PATH="$(go env GOROOT)/lib/wasm:$PATH" GOOS=js GOARCH=wasm go test ./tools/playground/
+task test:wasm
 ```
 
-The command adds Go's Node.js runner, a Bash script, to `PATH`.
-Windows cannot start that script, so use WSL there.
-
-To lint:
-
-```bash
-GOOS=js GOARCH=wasm golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
-```
-
-Both commands need `GOOS=js GOARCH=wasm` to cover the files that build only for WASM.
+On Windows, run `task test:wasm` in WSL.
+`task test` runs only the tests that do not need WASM.
+`task lint` covers the files that build only for WASM too.
 
 The WASM module uses Shoutrrr's public API (`router.ListServices()`, `router.NewService()`, `format.GetServiceConfig()`, `format.GetConfigFormat()`) to ensure automatic parity with the library — no hardcoded service names or field definitions.
 

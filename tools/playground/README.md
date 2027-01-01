@@ -92,21 +92,20 @@ The module is published compressed because Cloudflare Pages serves no file over 
 ## Test
 
 ```bash
-PATH="$(go env GOROOT)/lib/wasm:$PATH" GOOS=js GOARCH=wasm go test ./tools/playground/
+task test:wasm
 ```
 
 The tests use Testify and run in [Node.js](https://nodejs.org/).
-The command adds Go's Node.js runner, a Bash script, to `PATH`.
-Windows cannot start that script, so use WSL there.
-Without `GOOS=js GOARCH=wasm`, `go test ./tools/playground/` runs only `wasm_integration_test.go`.
+On Windows, run `task test:wasm` in WSL, because Go's Node.js runner is a Bash script that Windows cannot start.
+`task test:playground` runs only `wasm_integration_test.go`, which does not need WASM.
 
 ## Lint
 
 ```bash
-GOOS=js GOARCH=wasm golangci-lint run --config build/golangci-lint/golangci.yaml ./tools/playground/
+task lint
 ```
 
-Without `GOOS=js GOARCH=wasm`, the linter skips the files that build only for WASM.
+This lints the whole repository, including the playground files that build only for WASM.
 
 ## Hugo Integration
 
