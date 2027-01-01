@@ -47,6 +47,10 @@ opsgenie://api.opsgenie.com/eb243592-faa2-4ba2-a551q-1afdf565c889
                                            token
 ```
 
+> [!IMPORTANT] Check the host
+> Shoutrrr accepts any valid hostname and sends the API key to the host in the URL.
+> A mistyped host can expose the key to someone else.
+
 ## Passing parameters via code
 
 You can pass additional parameters to the `Send` function.

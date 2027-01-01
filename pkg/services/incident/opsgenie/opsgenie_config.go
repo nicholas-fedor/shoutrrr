@@ -23,7 +23,8 @@ type Config struct {
 	// APIKey is the Opsgenie API key, written as the path of the service URL.
 	APIKey string `desc:"The OpsGenie API key" sensitive:"true" url:"path"`
 	// Host is the API host, api.eu.opsgenie.com for Opsgenie's EU instance or
-	// api.atlassian.com for Jira Service Management's alert API.
+	// api.atlassian.com for Jira Service Management's alert API. Any valid
+	// hostname is accepted, because other servers offer the same API.
 	Host string `default:"api.opsgenie.com" desc:"The OpsGenie API host. Use 'api.eu.opsgenie.com' for EU instances, or 'api.atlassian.com' for Jira Service Management" url:"host"`
 	// Alias is the client-defined identifier of the alert, which Opsgenie uses
 	// to deduplicate alerts.

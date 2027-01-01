@@ -359,6 +359,7 @@ Every service follows the same rules, so services behave alike for users and for
   It accepts an empty hostname, so first reject a missing host or apply the service's default host.
 - Read the host with `serviceurl.FixedHost` when the provider has only fixed hosts, and reject any other host.
   It would receive the service's credentials.
+  Accept any valid hostname when other servers offer the same API, as for Opsgenie and PagerDuty.
 - Name only parts of a URL in a `url` tag, such as `user`, `password`, `host`, `port`, `path`, or `path2`.
   The tag tells the docs, the CLI, and the Playground where the field appears in the service URL.
   A misspelled name falls back to the query, so they show the field as a query prop instead of its part of the URL.
@@ -441,7 +442,7 @@ Every service follows the same rules, so services behave alike for users and for
   Payload params that a service names, such as Mattermost's `username`, are not unknown, so the check leaves them alone.
   Generic and the logger are listed as exceptions, because their params fill a webhook body and a message template.
 - `TestIntegrationFixedHosts` fails a service on its list that accepts a host other than its provider's.
-  Add a service whose provider has only fixed hosts to that list.
+  Add a service that reads its host with `serviceurl.FixedHost` to that list.
 - The `unknown_keys` contract check adds a query key that no service uses to each service URL, and fails a service that accepts it.
   Generic and the logger are listed as exceptions, because Generic passes such keys on to the webhook and the logger ignores its URL.
 - The `checked_config` contract check sends with the zero config, and with the fixture's config with each set field cleared in turn.
