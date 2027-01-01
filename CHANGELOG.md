@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report a generated URL that the service rejects by @nicholas-fedor in [#2742](https://github.com/nicholas-fedor/shoutrrr/pull/2742)
 - Keep implicit TLS in generated xmpps URLs by @nicholas-fedor in [#2740](https://github.com/nicholas-fedor/shoutrrr/pull/2740)
 - Return a usable pushover url by @nicholas-fedor in [#2736](https://github.com/nicholas-fedor/shoutrrr/pull/2736)
 - Reset settings when a config reads a new URL by @nicholas-fedor in [#2734](https://github.com/nicholas-fedor/shoutrrr/pull/2734)
@@ -46,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update axllent/mailpit docker tag to v1.35.2 by @renovate[bot] in [#2743](https://github.com/nicholas-fedor/shoutrrr/pull/2743)
 - Update peter-evans/create-pull-request action to v8.1.6 by @renovate[bot] in [#2737](https://github.com/nicholas-fedor/shoutrrr/pull/2737)
 - Cover the playground's WASM-only files by @nicholas-fedor in [#2732](https://github.com/nicholas-fedor/shoutrrr/pull/2732)
 - Update dependency hugo to v0.174.0 by @renovate[bot] in [#2725](https://github.com/nicholas-fedor/shoutrrr/pull/2725)
