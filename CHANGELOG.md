@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reset settings when a config reads a new URL by @nicholas-fedor in [#2734](https://github.com/nicholas-fedor/shoutrrr/pull/2734)
 - Check the webhook host and URL keys by @nicholas-fedor in [#2724](https://github.com/nicholas-fedor/shoutrrr/pull/2724)
 - Accept the timestamp param in every service by @nicholas-fedor in [#2722](https://github.com/nicholas-fedor/shoutrrr/pull/2722)
 - Fail at once when a reconnect is refused by @nicholas-fedor in [#2719](https://github.com/nicholas-fedor/shoutrrr/pull/2719)
