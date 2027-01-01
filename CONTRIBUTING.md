@@ -311,7 +311,8 @@ Every service follows the same rules, so services behave alike for users and for
   Keys that predate this rule, such as Telegram's `parsemode`, keep their names.
 - Convert between message formats with `format.ConvertFormat`, such as Markdown to the HTML a provider takes, instead of a converter of the service's own.
 - Read the URL query with `format.ApplyQuery`.
-  It matches keys in any case and rejects a key given in two spellings.
+  It matches keys in any case.
+  It rejects a key given in two spellings and a key that is not a setting.
 - Read a service URL by its values, and give no particular URL, host, or user its own handling.
   A tool that needs a service's fields without a URL, such as the `docs` command, reads the zero config of a new service with `format.GetServiceConfig`.
 - Apply send params to a copy of the stored config with `format.ApplyParams`, naming the params that fill the payload instead, such as a username.
@@ -356,6 +357,8 @@ Every service follows the same rules, so services behave alike for users and for
   Split a host that holds its port with `serviceurl.SplitHost`, and check that a hostname remains.
   Check a host that the config keeps apart from its port with `serviceurl.ValidateHostName`.
   It accepts an empty hostname, so first reject a missing host or apply the service's default host.
+- Read the host with `serviceurl.FixedHost` when the provider has only fixed hosts, and reject any other host.
+  It would receive the service's credentials.
 - Name only parts of a URL in a `url` tag, such as `user`, `password`, `host`, `port`, `path`, or `path2`.
   The tag tells the docs, the CLI, and the Playground where the field appears in the service URL.
   A misspelled name falls back to the query, so they show the field as a query prop instead of its part of the URL.
@@ -437,6 +440,10 @@ Every service follows the same rules, so services behave alike for users and for
 - The `unknown_params` contract check sends a param that no service uses, and fails a service that accepts it.
   Payload params that a service names, such as Mattermost's `username`, are not unknown, so the check leaves them alone.
   Generic and the logger are listed as exceptions, because their params fill a webhook body and a message template.
+- `TestIntegrationFixedHosts` fails a service on its list that accepts a host other than its provider's.
+  Add a service whose provider has only fixed hosts to that list.
+- The `unknown_keys` contract check adds a query key that no service uses to each service URL, and fails a service that accepts it.
+  Generic and the logger are listed as exceptions, because Generic passes such keys on to the webhook and the logger ignores its URL.
 - The `checked_config` contract check sends with the zero config, and with the fixture's config with each set field cleared in turn.
   It also sends with the fixture's config with each enum field set to a value outside its enum.
   When reading such a config's own URL fails, a service passes only if the send returns an error before any request or dial.

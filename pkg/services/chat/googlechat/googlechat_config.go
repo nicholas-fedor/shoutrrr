@@ -8,36 +8,41 @@ import (
 
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
-	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // Config holds the configuration for the Google Chat service.
 type Config struct {
-	// EnumlessConfig provides the empty enum set, since Google Chat has no
-	// enum fields.
-	standard.EnumlessConfig
-
-	// Host is the webhook host. An empty host uses [DefaultHost].
-	Host string `default:"chat.googleapis.com"`
+	// Host is the webhook host. Only [DefaultHost] is valid, and an empty host
+	// selects it.
+	Host string `default:"chat.googleapis.com" desc:"Webhook host" url:"Host"`
 	// Path is the webhook path, such as /v1/spaces/SPACE/messages.
-	Path string
+	Path string `desc:"Webhook path, such as /v1/spaces/SPACE_ID/messages" url:"Path"`
 	// Token is the webhook's token query parameter.
-	Token string `sensitive:"true"`
+	Token string `desc:"Webhook token" key:"token" sensitive:"true"`
 	// Key is the webhook's key query parameter.
-	Key string `sensitive:"true"`
+	Key string `desc:"Webhook key" key:"key" sensitive:"true"`
+	// ThreadKey names the thread that the message goes to. Without one, each
+	// message starts a new thread.
+	ThreadKey string `default:"" desc:"Name of the thread to post to, any text" key:"threadkey"`
+	// MessageReplyOption decides what happens when the message cannot join the
+	// thread. It has no effect without a thread key.
+	MessageReplyOption replyOption `default:"REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD" desc:"What to do when the message cannot join the thread" key:"messagereplyoption"`
 }
 
 // Service identity and URL defaults.
 const (
 	// Scheme identifies this service in configuration URLs.
 	Scheme = "googlechat"
-	// DefaultHost is the Google Chat API host a URL without a host uses.
+	// DefaultHost is the Google Chat API host, the only host of a webhook.
 	DefaultHost = "chat.googleapis.com"
 )
 
 // Static error definitions.
 var (
+	// ErrInvalidHost indicates a host other than [DefaultHost], which would
+	// receive the webhook's key and token.
+	ErrInvalidHost = errors.New("invalid host, use '" + DefaultHost + "'")
 	// ErrMissingKey indicates a service URL without the webhook key.
 	ErrMissingKey = errors.New("missing field 'key'")
 	// ErrMissingToken indicates a service URL without the webhook token.
@@ -46,6 +51,17 @@ var (
 	// /v1/spaces/SPACE_ID/messages.
 	ErrMissingPath = errors.New("missing webhook path")
 )
+
+// Enums returns the formatters for the config's enum fields.
+//
+// Returns:
+//   - map[string]types.EnumFormatter: the formatter of each enum field, by
+//     field name.
+func (c *Config) Enums() map[string]types.EnumFormatter {
+	return map[string]types.EnumFormatter{
+		"MessageReplyOption": replyOptions,
+	}
+}
 
 // GetURL returns the URL representation of the configuration.
 //
@@ -74,15 +90,11 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 // getURL constructs the URL from the configuration using the provided resolver.
 //
 // Parameters:
-//   - types.ConfigQueryResolver: unused.
+//   - resolver: the resolver that builds the query from the config props.
 //
 // Returns:
 //   - *url.URL: the service URL, with the key and token in its query.
-func (c *Config) getURL(_ types.ConfigQueryResolver) *url.URL {
-	query := url.Values{}
-	query.Set("key", c.Key)
-	query.Set("token", c.Token)
-
+func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	// In a URL without a host, a path without a leading slash would read back
 	// as the host.
 	path := c.Path
@@ -93,24 +105,41 @@ func (c *Config) getURL(_ types.ConfigQueryResolver) *url.URL {
 	return &url.URL{
 		Host:     c.Host,
 		Path:     path,
-		RawQuery: query.Encode(),
+		RawQuery: format.BuildQuery(resolver),
 		Scheme:   Scheme,
 	}
 }
 
+// prepare sets the host of a config without one, or with another letter case,
+// to [DefaultHost], then runs the config's checks. Reading a service URL and
+// each send run it, so a config built in code sends as its URL would.
+//
+// Returns:
+//   - error: the error from the config's checks, such as [ErrMissingKey].
+func (c *Config) prepare() error {
+	c.Host = serviceurl.FixedHost(c.Host, DefaultHost)
+
+	return c.validate()
+}
+
 // setURL updates the configuration from a URL using the provided resolver.
-// A URL without a host uses [DefaultHost].
 //
 // Parameters:
-//   - types.ConfigQueryResolver: unused.
+//   - resolver: the resolver that sets the config props from the query.
 //   - serviceURL: the service URL.
 //
 // Returns:
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
-//     query, or the error from the config's checks, such as [ErrMissingKey].
-func (c *Config) setURL(_ types.ConfigQueryResolver, serviceURL *url.URL) error {
+//     query or [format.ErrInvalidConfigKey] for an unknown key. Otherwise the
+//     error from the config's checks, such as [ErrMissingKey].
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// The settings start from their defaults, so one that the URL leaves out
+	// does not keep the value an earlier URL set.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.Host = serviceURL.Host
-	c.Host = c.webhookHost()
 	c.Path = serviceURL.Path
 
 	query, err := serviceurl.ParseQuery(serviceURL)
@@ -118,25 +147,22 @@ func (c *Config) setURL(_ types.ConfigQueryResolver, serviceURL *url.URL) error 
 		return err
 	}
 
-	c.Key = query.Get("key")
-	c.Token = query.Get("token")
+	if err := format.ApplyQuery(resolver, query); err != nil {
+		return err
+	}
 
-	return c.validate()
+	return c.prepare()
 }
 
-// validate checks that the config names a webhook.
-//
-// A Google Chat webhook URL always carries a space path, a key, and a token.
-// Reading a service URL and each send run this check, so a config built in code
-// fails before a request.
+// validate checks that the config names a webhook of Google Chat, whose URL
+// always carries a space path, a key and a token.
 //
 // Returns:
-//   - error: [ErrMissingKey] or [ErrMissingToken] for an empty key or token. An
-//     error wrapping [serviceurl.ErrInvalidHost] or [serviceurl.ErrInvalidPort]
-//     for a host that a URL cannot hold, such as a port alone. [ErrMissingPath]
-//     for a path without a segment. An error wrapping
-//     [serviceurl.ErrInvalidPathSegment] for a path with a "." or ".." segment.
-//     Otherwise nil.
+//   - error: [ErrMissingKey] or [ErrMissingToken] for an empty key or token,
+//     [ErrInvalidHost] for a host other than [DefaultHost], and
+//     [ErrMissingPath] for a path without a segment. A path with a "." or ".."
+//     segment gives an error wrapping [serviceurl.ErrInvalidPathSegment]. A
+//     reply option outside its enum gives the enum's error.
 func (c *Config) validate() error {
 	if c.Key == "" {
 		return ErrMissingKey
@@ -146,15 +172,8 @@ func (c *Config) validate() error {
 		return ErrMissingToken
 	}
 
-	// A config without a host uses the default host, but a port alone names
-	// no host.
-	host, _, err := serviceurl.SplitHost(&url.URL{Host: c.Host})
-	if err != nil {
-		return fmt.Errorf("host: %w", err)
-	}
-
-	if host == "" && c.Host != "" {
-		return fmt.Errorf("host: %w", serviceurl.ErrInvalidHost)
+	if c.Host != DefaultHost {
+		return ErrInvalidHost
 	}
 
 	if strings.Trim(c.Path, "/") == "" {
@@ -165,18 +184,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("space path: %w", err)
 	}
 
-	return nil
-}
-
-// webhookHost returns the host a webhook request goes to. A config without a
-// host uses [DefaultHost], as a URL without one does.
-//
-// Returns:
-//   - string: the config's host, or [DefaultHost] when it is empty.
-func (c *Config) webhookHost() string {
-	if c.Host == "" {
-		return DefaultHost
+	if err := format.CheckEnumValue(replyOptions, int(c.MessageReplyOption)); err != nil {
+		return fmt.Errorf("message reply option: %w", err)
 	}
 
-	return c.Host
+	return nil
 }

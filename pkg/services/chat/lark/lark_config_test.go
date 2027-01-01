@@ -64,6 +64,11 @@ func TestConfigSetURL(t *testing.T) {
 			want:   Config{Host: feishuHost, Path: "token"},
 		},
 		{
+			name:   "feishu host in another letter case",
+			rawURL: "lark://Open.Feishu.cn/token",
+			want:   Config{Host: feishuHost, Path: "token"},
+		},
+		{
 			name:   "surrounding slashes are trimmed",
 			rawURL: "lark://open.larksuite.com/token/",
 			want:   Config{Host: larkHost, Path: "token"},

@@ -291,6 +291,9 @@ const (
 	// checkUnknownParams verifies that a send param that is neither a config
 	// key nor reserved fails the send.
 	checkUnknownParams = "unknown_params"
+	// checkUnknownKeys verifies that a URL query key that is not a config key is
+	// rejected.
+	checkUnknownKeys = "unknown_keys"
 	// checkCheckedConfig verifies that a send whose config fails the checks of
 	// reading its URL fails without a request or dial.
 	checkCheckedConfig = "checked_config"
@@ -385,6 +388,7 @@ const (
 	failSendFailed                              // a send failed though its transport works
 	failConflictAccepted                        // a URL with one config key in two spellings was accepted
 	failUnknownParamAccepted                    // a send with an unknown param did not fail as an unknown config key
+	failUnknownKeyAccepted                      // a URL with an unknown query key was not rejected
 	failUncheckedConfig                         // a send with an invalid config succeeded or made a request or dial
 	failReadBackDiffers                         // a send did not do what a send with the config read back from its URL does
 	failPathSegmentLeft                         // a config value left its segment of a request path
@@ -506,9 +510,13 @@ var listSamples = map[string]map[string]string{
 // serverHostSchemes lists the schemes whose URL host is the server they connect
 // to, which the host and port tests read with other hosts and ports.
 var serverHostSchemes = []string{
-	"bark", "fluxer", "generic", "googlechat", "gotify", "hangouts", "healthchecks", "homeassistant", "matrix", "mattermost",
+	"bark", "fluxer", "generic", "gotify", "healthchecks", "homeassistant", "matrix", "mattermost",
 	"mqtt", "mqtts", "ntfy", "opsgenie", "pagerduty", "rocketchat", "signal", "smtp", "xmpp", "xmpps", "zulip",
 }
+
+// fixedHostSchemes lists the schemes whose provider has fixed hosts, so any
+// other host in the URL would receive the service's credentials.
+var fixedHostSchemes = []string{"googlechat", "hangouts", "lark"}
 
 // fixtures covers every scheme returned by router.SupportedSchemas.
 // Configurable hosts use the reserved .invalid TLD.
@@ -551,8 +559,9 @@ var fixtures = []*fixture{
 	},
 	{
 		scheme:  "googlechat",
-		url:     "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=SECRETgchatKEY&token=SECRETgchatTOKEN",
+		url:     "googlechat://chat.googleapis.com/v1/spaces/FOO/messages?key=SECRETgchatKEY&threadkey=contract&token=SECRETgchatTOKEN",
 		secrets: []string{"SECRETgchatKEY", "SECRETgchatTOKEN"},
+		refusal: `{"error":{"code":400,"message":"REFUSAL","status":"INVALID_ARGUMENT"}}`,
 	},
 	{
 		scheme: "gotify",
@@ -567,6 +576,7 @@ var fixtures = []*fixture{
 		scheme:  "hangouts",
 		url:     "hangouts://chat.googleapis.com/v1/spaces/FOO/messages?key=SECREThangoutsKEY&token=SECREThangoutsTOKEN",
 		secrets: []string{"SECREThangoutsKEY", "SECREThangoutsTOKEN"},
+		refusal: `{"error":{"code":400,"message":"REFUSAL","status":"INVALID_ARGUMENT"}}`,
 	},
 	{
 		// A self-hosted server's check, named by ping key and slug after the
@@ -857,6 +867,10 @@ var allowlist = map[string]map[string]knownFailure{
 		"generic": {"Generic sends params that are not config keys in the webhook body by design", failUnknownParamAccepted},
 		"logger":  {"The logger uses its params as data for its message template by design", failUnknownParamAccepted},
 	},
+	checkUnknownKeys: {
+		"generic": {"Generic sends URL query keys that are not config keys to the webhook by design", failUnknownKeyAccepted},
+		"logger":  {"The logger has no settings and ignores its URL by design", failUnknownKeyAccepted},
+	},
 	checkConfigOnlyService: {
 		"matrix": {"Matrix refuses to send until Initialize succeeds, by design", failConfigOnlyDiffers},
 	},
@@ -956,6 +970,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkLeveledLogs, runLeveledLogs},
 		{checkConflictingKeys, runConflictingKeys},
 		{checkUnknownParams, runUnknownParams},
+		{checkUnknownKeys, runUnknownKeys},
 		{checkCheckedConfig, runCheckedConfig},
 		{checkSendLikeReadBack, runSendLikeReadBack},
 		{checkPathSegments, runPathSegments},
@@ -1032,6 +1047,31 @@ func TestIntegrationIPv6Hosts(t *testing.T) {
 			service, err := serviceRouter.Locate(withURLHost(t, fixtureURL, "2001:db8::1"))
 			closeService(t, service)
 			require.ErrorIs(t, err, serviceurl.ErrInvalidHost)
+		})
+	}
+}
+
+// TestIntegrationFixedHosts verifies that a service whose provider has fixed
+// hosts rejects any other host, and takes its own host in any letter case.
+func TestIntegrationFixedHosts(t *testing.T) {
+	t.Parallel()
+
+	for _, scheme := range fixedHostSchemes {
+		t.Run(scheme, func(t *testing.T) {
+			t.Parallel()
+
+			fixtureURL := fixtureFor(t, scheme).url
+			parsed, err := url.Parse(fixtureURL)
+			require.NoError(t, err)
+
+			for _, host := range []string{"other.example.invalid", parsed.Host + ".example.invalid", parsed.Host + ":8443"} {
+				_, err = locateDefault(t, withURLHost(t, fixtureURL, host), log.New(io.Discard, "", 0))
+				require.Error(t, err, "host %q was accepted", host)
+			}
+
+			service, err := locateDefault(t, withURLHost(t, fixtureURL, strings.ToUpper(parsed.Host)), log.New(io.Discard, "", 0))
+			require.NoError(t, err)
+			assert.Equal(t, parsed.Host, format.GetServiceConfig(service).GetURL().Host)
 		})
 	}
 }
@@ -2140,6 +2180,28 @@ func runUnknownParams(t *testing.T, fx *fixture) failure {
 	})
 
 	return result
+}
+
+// runUnknownKeys verifies that a URL with a query key that is not a config key
+// fails to initialize with [format.ErrInvalidConfigKey], so a misspelled option
+// is reported instead of ignored.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failUnknownKeyAccepted failure, or the zero value.
+func runUnknownKeys(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	rawURL := withURLQuery(t, fx.url, "contract_unknown", "value")
+
+	if _, err := locateDefault(t, rawURL, log.New(io.Discard, "", 0)); !errors.Is(err, format.ErrInvalidConfigKey) {
+		return fail(failUnknownKeyAccepted, "a URL with an unknown query key was not rejected as one: %v", err)
+	}
+
+	return failure{}
 }
 
 // runRedirectFails verifies that an HTTP service fails a send whose requests
