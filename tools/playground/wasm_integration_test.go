@@ -429,6 +429,23 @@ func TestGenerateURLKeepsValues(t *testing.T) {
 	}
 }
 
+// TestGeneratedURLRejected verifies that checking a generated URL gives the
+// service's reason for rejecting it. Generating the URL accepts the value, so
+// the playground's page shows that reason below the URL.
+func TestGeneratedURLRejected(t *testing.T) {
+	t.Parallel()
+
+	var generated map[string]string
+	require.NoError(t, json.Unmarshal([]byte(
+		generateURLString("pushover", `{"Token":"TOKEN","User":"USER","Priority":"9"}`),
+	), &generated))
+	require.Equal(t, "pushover://Token:TOKEN@USER?priority=9", generated["url"])
+
+	var rejected errorResult
+	require.NoError(t, json.Unmarshal([]byte(validateURLString(generated["url"])), &rejected))
+	assert.Equal(t, "pushover: priority must be from -2 to 2: 9", rejected.Error)
+}
+
 // TestExtractScheme verifies URL scheme extraction.
 func TestExtractScheme(t *testing.T) {
 	t.Parallel()

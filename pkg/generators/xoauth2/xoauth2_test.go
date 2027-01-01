@@ -640,6 +640,61 @@ func Test_runOAuth2Flow(t *testing.T) {
 	}
 }
 
+// TestSenderAskedAgain verifies that a sender the SMTP service rejects is
+// reported and asked for again, so the authorization is not lost.
+func TestSenderAskedAgain(t *testing.T) {
+	t.Parallel()
+
+	_, tokenURL := newTokenServer(t, http.StatusOK, refreshBody)
+	conf := newTestConfig(tokenURL, "urn:ietf:wg:oauth:2.0:oob")
+
+	var output strings.Builder
+
+	lines := newLineReader(strings.NewReader(testCode + "\n\nalice\n" + testSender + "\n"))
+	defer lines.stop()
+
+	config, err := runOAuth2Flow(t.Context(), conf, "smtp.example.com", lines, &output)
+	require.NoError(t, err)
+	assert.Equal(t, testSender, config.FromAddress)
+	assert.Equal(t, "refresh", config.RefreshToken)
+	assert.Equal(t, 3, strings.Count(output.String(), "Enter sender e-mail: "))
+	assert.Contains(t, output.String(), smtp.ErrFromAddressMissing.Error())
+	assert.Contains(t, output.String(), smtp.ErrInvalidAddress.Error())
+}
+
+// TestSettingsCheckedFirst verifies that a host or token URL the SMTP service
+// rejects fails before the user is asked to authorize anything.
+func TestSettingsCheckedFirst(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		host     string
+		tokenURL string
+		wantErr  string
+	}{
+		{name: "no host", tokenURL: "https://example.com/token", wantErr: "host missing from config"},
+		{name: "host with a port", host: "smtp.example.com:587", tokenURL: "https://example.com/token", wantErr: "host: "},
+		{name: "token URL without TLS", host: "smtp.example.com", tokenURL: "http://example.com/token", wantErr: "the token URL must be HTTPS"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var output strings.Builder
+
+			lines := newLineReader(strings.NewReader(""))
+			defer lines.stop()
+
+			config, err := runOAuth2Flow(t.Context(), newTestConfig(tt.tokenURL, "http://127.0.0.1"), tt.host, lines, &output)
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Nil(t, config)
+			assert.Empty(t, output.String())
+		})
+	}
+}
+
 // TestTokenExchangeRefusesRedirects verifies that the token exchange does
 // not follow a redirect to another host. A 307 redirect would send the request
 // body again, with the client secret, the code, and the PKCE verifier. The

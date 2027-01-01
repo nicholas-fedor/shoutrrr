@@ -581,6 +581,12 @@
   color: var(--playground-text-light);
 }
 
+/* The line stays in the page while it is empty, so screen readers announce a
+   reason when one appears. */
+#url-problem:empty {
+  margin: 0;
+}
+
 .playground-note a {
   color: var(--playground-primary);
 }

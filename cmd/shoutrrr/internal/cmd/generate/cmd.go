@@ -105,7 +105,8 @@ invalid one is asked for again. A generator that does not build URLs for the
 service is an error. So is a property the generator does not read, or a value it
 cannot use for a setting it does not ask about. So is a missing or extra
 generator argument. The basic generator takes a setting's URL query key or field
-name in any case.
+name in any case. A URL that the service rejects is not printed, and the command
+fails with the reason.
 
 Secrets in the printed URL are masked unless --show-sensitive is given. Any flag
 not given on the command line is read from its SHOUTRRR_ environment variable.`,
@@ -182,7 +183,8 @@ not given on the command line is read from its SHOUTRRR_ environment variable.`,
 //   - error: an [options.ErrUsage] error for a missing or unknown service, an
 //     unknown generator, a malformed property, or a service, property, or
 //     argument the generator rejects.
-//     It is an [options.ErrGenerate] error when the generator fails. It is the
+//     It is an [options.ErrGenerate] error when the generator fails. It is an
+//     [options.ErrConfig] error when the service rejects the URL. It is the
 //     context's error when the context ended.
 func run(ctx context.Context, std streams, opts *settings, generatorArgs []string) error {
 	props, err := parseProperties(opts.properties)
@@ -236,9 +238,16 @@ func run(ctx context.Context, std streams, opts *settings, generatorArgs []strin
 		return fmt.Errorf("%w: %w", options.ErrGenerate, result.err)
 	}
 
-	url := format.MaskedURL(result.config)
-	if opts.showSensitive {
-		url = result.config.GetURL()
+	url := result.config.GetURL()
+
+	// A generator knows each setting's type but not every rule of the service, so
+	// the service reads the URL before it is printed.
+	if _, err := (&router.ServiceRouter{}).Locate(url.String()); err != nil {
+		return fmt.Errorf("%w: %w", options.ErrConfig, err)
+	}
+
+	if !opts.showSensitive {
+		url = format.MaskedURL(result.config)
 	}
 
 	if _, err := fmt.Fprintln(std.stdout, url); err != nil {

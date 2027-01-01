@@ -71,6 +71,7 @@
     dom.configTbody = document.getElementById("config-tbody");
     dom.outputSection = document.getElementById("output-section");
     dom.urlOutput = document.getElementById("url-output");
+    dom.urlProblem = document.getElementById("url-problem");
     dom.copyBtn = document.getElementById("copy-btn");
     dom.cliOutput = document.getElementById("cli-output");
     dom.copyCliBtn = document.getElementById("copy-cli-btn");
@@ -117,10 +118,7 @@
       dom.sendSection.style.display = "block";
 
       // Show just the scheme URL as default, update when user changes fields.
-      dom.urlOutput.textContent = currentService + "://";
-      dom.urlOutput.className = "";
-      dom.cliOutput.textContent = buildCliCommand(currentService + "://");
-      dom.cliOutput.className = "";
+      showUrl(currentService + "://");
     });
 
     // Config section toggle - uses CSS class for visual state
@@ -798,22 +796,39 @@
     );
 
     if (parsed.error) {
-      dom.urlOutput.textContent = "Error: " + parsed.error;
-      dom.urlOutput.className = "playground-error";
-      dom.cliOutput.textContent = "";
-      dom.cliOutput.className = "";
+      showUrlError(parsed.error);
     } else if (parsed.result.url) {
-      var url = parsed.result.url;
-      dom.urlOutput.textContent = url;
-      dom.urlOutput.className = "";
-      dom.cliOutput.textContent = buildCliCommand(url);
-      dom.cliOutput.className = "";
+      showUrl(parsed.result.url);
     } else {
-      dom.urlOutput.textContent = "Error: unexpected response";
-      dom.urlOutput.className = "playground-error";
-      dom.cliOutput.textContent = "";
-      dom.cliOutput.className = "";
+      showUrlError("unexpected response");
     }
+  }
+
+  /**
+   * Shows a service URL and its CLI command. If the service rejects the URL, the
+   * reason is shown below it.
+   * @param {string} url - The Shoutrrr URL
+   */
+  function showUrl(url) {
+    var checked = safeParseJSON(shoutrrrValidateURL(url));
+
+    dom.urlOutput.textContent = url;
+    dom.urlOutput.className = "";
+    dom.urlProblem.textContent = checked.error
+      ? "Not valid yet: " + checked.error
+      : "";
+    dom.cliOutput.textContent = buildCliCommand(url);
+  }
+
+  /**
+   * Shows an error in place of the service URL and clears the CLI command.
+   * @param {string} message - The error message
+   */
+  function showUrlError(message) {
+    dom.urlOutput.textContent = "Error: " + message;
+    dom.urlOutput.className = "playground-error";
+    dom.urlProblem.textContent = "";
+    dom.cliOutput.textContent = "";
   }
 
   /**
@@ -880,8 +895,7 @@
     var parsed = safeParseJSON(shoutrrrParseURL(rawUrl));
 
     if (parsed.error) {
-      dom.urlOutput.textContent = "Error: " + parsed.error;
-      dom.urlOutput.className = "playground-error";
+      showUrlError(parsed.error);
       dom.outputSection.style.display = "block";
       return;
     }
