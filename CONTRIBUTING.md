@@ -359,6 +359,7 @@ Every service follows the same rules, so services behave alike for users and for
   It accepts an empty hostname, so first reject a missing host or apply the service's default host.
 - Read the host with `serviceurl.FixedHost` when the provider has only fixed hosts, and reject any other host.
   It would receive the service's credentials.
+  Accept any valid hostname when other servers offer the same API, as for Opsgenie and PagerDuty.
 - Name only parts of a URL in a `url` tag, such as `user`, `password`, `host`, `port`, `path`, or `path2`.
   The tag tells the docs, the CLI, and the Playground where the field appears in the service URL.
   A misspelled name falls back to the query, so they show the field as a query prop instead of its part of the URL.

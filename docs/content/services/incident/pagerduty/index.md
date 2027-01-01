@@ -23,10 +23,15 @@ pagerduty://[__`HOST`__[:__`PORT`__]]/__`INTEGRATION_KEY`__[?__`QUERY_PARAMETERS
 __Components:__
 
 - __Scheme__: `pagerduty://` - Identifies the service type
-- `HOST` (optional): PagerDuty API hostname (default: `events.pagerduty.com`)
+- `HOST` (optional): PagerDuty API hostname (default: `events.pagerduty.com`).
+  An account in the EU [service region](https://docs.pagerduty.com/get-started/service-regions) uses `events.eu.pagerduty.com`.
 - `PORT` (optional): API port number (default: `443` for HTTPS)
 - `INTEGRATION_KEY`: 32-character hexadecimal string that routes events to your PagerDuty service
 - `QUERY_PARAMETERS` (optional): Additional configuration parameters
+
+> [!IMPORTANT] Check the host
+> Shoutrrr accepts any valid hostname and sends the integration key to the host in the URL.
+> A mistyped host can expose the key to someone else.
 
 ### Examples
 
@@ -36,11 +41,11 @@ pagerduty:///INTEGRATION_KEY
 
 Uses default host (`events.pagerduty.com`) and port (`443`)
 
-```url {filename="Custom host"}
-pagerduty://events.pagerduty.com/INTEGRATION_KEY
+```url {filename="EU service region"}
+pagerduty://events.eu.pagerduty.com/INTEGRATION_KEY
 ```
 
-Explicitly specifies the PagerDuty Events API host
+Uses the Events API host of PagerDuty's EU service region
 
 ```url {filename="With parameters"}
 pagerduty://events.pagerduty.com/INTEGRATION_KEY?severity=critical&source=production-db

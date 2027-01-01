@@ -21,8 +21,10 @@ type Config struct {
 	// IntegrationKey is the integration's routing key, written as the path of
 	// the service URL.
 	IntegrationKey string `desc:"The PagerDuty API integration key" sensitive:"true" url:"path"`
-	// Host is the Events API host.
-	Host string `default:"events.pagerduty.com" desc:"The PagerDuty API host." url:"host"`
+	// Host is the Events API host, events.eu.pagerduty.com for PagerDuty's EU
+	// service region. Any valid hostname is accepted, because other servers
+	// offer the same API.
+	Host string `default:"events.pagerduty.com" desc:"The PagerDuty API host. Use 'events.eu.pagerduty.com' for the EU service region" url:"host"`
 	// Severity is the event severity: critical, error, warning, or info.
 	// When neither the URL nor the send sets it, the level param chooses it.
 	Severity string `default:"error" desc:"The perceived severity of the status the event (critical, error, warning, or info); required" key:"severity" levelmapped:"true"`

@@ -11,7 +11,8 @@
 //	pagerduty://[host[:port]]/integration-key[?query]
 //
 // Where:
-//   - host: optional PagerDuty API host (default: events.pagerduty.com)
+//   - host: optional PagerDuty API host (default: events.pagerduty.com). The EU
+//     service region uses events.eu.pagerduty.com
 //   - port: optional port number (default: 443)
 //   - integration-key: the 32-character hexadecimal Events API v2 integration key
 //   - query: configuration parameters
