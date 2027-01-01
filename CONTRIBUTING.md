@@ -312,6 +312,11 @@ Every service follows the same rules, so services behave alike for users and for
 - Read the URL query with `format.ApplyQuery`.
   It matches keys in any case.
   It rejects a key given in two spellings and a key that is not a setting.
+- Start each `setURL` with the resolver's `SetDefaultProps`, before it stores any part of the URL.
+  A setting that the URL leaves out then gets its default instead of the value an earlier URL set.
+  A service that leaves the config unchanged for a rejected URL makes those checks first or reads the URL into a copy.
+  The reset also clears deprecated fields, but any other field without a key needs clearing there too.
+  Set a default only in the field's `default` tag, and leave `Initialize` to read the URL into an empty config.
 - Read a service URL by its values, and give no particular URL, host, or user its own handling.
   A tool that needs a service's fields without a URL, such as the `docs` command, reads the zero config of a new service with `format.GetServiceConfig`.
 - Apply send params to a copy of the stored config with `format.ApplyParams`, naming the params that fill the payload instead, such as a username.

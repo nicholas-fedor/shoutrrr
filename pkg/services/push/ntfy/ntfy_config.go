@@ -302,7 +302,12 @@ func (c *Config) prepare() error {
 //     parameter error, such as a scheme other than http or https. Otherwise the
 //     error from the config's checks, such as [ErrInvalidTopic] for an invalid
 //     topic name.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	if serviceURL.User != nil {
 		password, _ := serviceURL.User.Password()
 		c.Password = password
@@ -319,7 +324,6 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	c.Host = serviceurl.JoinHost(host, port)
 	c.Topic = strings.TrimPrefix(serviceURL.Path, "/")
-	c.Token = ""
 
 	// A literal semicolon in the query is a value, such as between actions.
 	// The query is read from a copy, so the caller's URL is not changed.

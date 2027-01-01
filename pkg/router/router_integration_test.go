@@ -335,6 +335,9 @@ const (
 	// config, without Initialize, sends at every level as the service that
 	// Initialize built from the same URL.
 	checkConfigOnlyService = "config_only_service"
+	// checkURLReplacesConfig verifies that reading a URL leaves nothing of what
+	// the config held before.
+	checkURLReplacesConfig = "url_replaces_config"
 )
 
 // Checks that run against the services that let users skip TLS certificate
@@ -408,6 +411,7 @@ const (
 	failExplicitDefaultLost                     // a key set to its default sent differently once its config's URL was read back
 	failConfigOnlyDiffers                       // a service built with only its config sent differently than the initialized service
 	failRefusalHidden                           // the error of a refused send leaves out what the provider said
+	failConfigKept                              // a config read from a URL kept a value it held before
 )
 
 // cancelAfter is when the context check cancels the caller's context.
@@ -554,7 +558,7 @@ var fixtures = []*fixture{
 	},
 	{
 		scheme:  "generic",
-		url:     "generic://hooks.example.invalid/webhook?@Authorization=Bearer%20SECRETgenericHEADER&token=SECRETgenericQUERY",
+		url:     "generic://hooks.example.invalid/webhook?@Authorization=Bearer%20SECRETgenericHEADER&$context=contract&token=SECRETgenericQUERY",
 		secrets: []string{"SECRETgenericHEADER", "SECRETgenericQUERY"},
 	},
 	{
@@ -983,6 +987,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkRequestBodyReplayable, runRequestBodyReplayable},
 		{checkExplicitDefaults, runExplicitDefaults},
 		{checkConfigOnlyService, runConfigOnlyService},
+		{checkURLReplacesConfig, runURLReplacesConfig},
 	}
 
 	for _, check := range checks {
@@ -2732,6 +2737,201 @@ func runConfigOnlyService(t *testing.T, fx *fixture) failure {
 	}
 
 	return failure{}
+}
+
+// runURLReplacesConfig verifies that reading a service URL leaves nothing of
+// what the config held before.
+//
+// It reads the fixture's URL, and each URL of [shorterURLs], into a config
+// whose exported fields all hold values other than the expected ones. The
+// result must be the config that Initialize builds from the same URL. A URL
+// that Initialize rejects is read into the fixture's config and must be
+// rejected too, so an earlier valid value cannot make up for a missing part.
+//
+// Parameters:
+//   - t: the test.
+//   - fx: the fixture.
+//
+// Returns:
+//   - failure: a failConfigKept failure, a failInit failure when the fixture
+//     fails to initialize, or none.
+func runURLReplacesConfig(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	base, result := fixtureConfig(t, fx.url)
+	if result.kind != failNone {
+		return result
+	}
+
+	if reflect.ValueOf(base).Elem().Kind() != reflect.Struct {
+		return failure{}
+	}
+
+	for _, rawURL := range append([]string{fx.url}, shorterURLs(t, fx.url)...) {
+		want, initFailure := fixtureConfig(t, rawURL)
+
+		got := cloneConfig(t, base)
+		if initFailure.kind == failNone {
+			got = refilledConfig(t, base, want)
+		}
+
+		serviceURL, err := url.Parse(rawURL)
+		require.NoError(t, err)
+
+		err = got.SetURL(serviceURL)
+
+		switch {
+		case initFailure.kind != failNone && err == nil:
+			return fail(failConfigKept, "a filled config accepted %s, which a new service rejects: %s", rawURL, initFailure.detail)
+		case initFailure.kind != failNone:
+			continue
+		case err != nil:
+			return fail(failConfigKept, "a filled config rejected %s: %v", rawURL, err)
+		}
+
+		if !reflect.DeepEqual(got, want) {
+			return fail(failConfigKept, "reading %s into a filled config gave %+v, but a new service has %+v", rawURL, got, want)
+		}
+	}
+
+	return failure{}
+}
+
+// shorterURLs returns copies of a service URL that each leave out one part.
+//
+// The parts are each query key, the password, the whole userinfo, the port,
+// the path, and the fragment. A part that the URL does not have is skipped.
+//
+// Parameters:
+//   - t: the test.
+//   - rawURL: the service URL.
+//
+// Returns:
+//   - []string: the shorter URLs.
+func shorterURLs(t *testing.T, rawURL string) []string {
+	t.Helper()
+
+	parsed, err := url.Parse(rawURL)
+	require.NoError(t, err)
+
+	var rawURLs []string
+
+	// add keeps the URL that cut leaves, unless cut removed nothing.
+	add := func(cut func(shorter *url.URL)) {
+		shorter := *parsed
+		cut(&shorter)
+
+		if text := shorter.String(); text != parsed.String() {
+			rawURLs = append(rawURLs, text)
+		}
+	}
+
+	add(func(shorter *url.URL) { shorter.User = nil })
+
+	if _, hasPassword := parsed.User.Password(); hasPassword {
+		add(func(shorter *url.URL) { shorter.User = url.User(parsed.User.Username()) })
+	}
+
+	add(func(shorter *url.URL) { shorter.Host = strings.TrimSuffix(parsed.Host, ":"+parsed.Port()) })
+	add(func(shorter *url.URL) { shorter.Path, shorter.RawPath = "", "" })
+	add(func(shorter *url.URL) { shorter.Fragment, shorter.RawFragment = "", "" })
+
+	for key := range parsed.Query() {
+		add(func(shorter *url.URL) {
+			query := parsed.Query()
+			query.Del(key)
+			shorter.RawQuery = query.Encode()
+		})
+	}
+
+	slices.Sort(rawURLs)
+
+	return rawURLs
+}
+
+// refilledConfig returns a copy of a config whose exported fields all differ
+// from those of another config. The test fails for a field with a config key
+// when it has no other value to give.
+//
+// Parameters:
+//   - t: the test.
+//   - config: the config to copy.
+//   - unwanted: the config to differ from, of the same type.
+//
+// Returns:
+//   - types.ServiceConfig: the copy.
+func refilledConfig(t *testing.T, config, unwanted types.ServiceConfig) types.ServiceConfig {
+	t.Helper()
+
+	refilled := cloneConfig(t, config)
+	unwantedValue := reflect.ValueOf(unwanted).Elem()
+
+	for field, value := range reflect.ValueOf(refilled).Elem().Fields() {
+		if !field.IsExported() || field.Anonymous {
+			continue
+		}
+
+		other, ok := otherValue(unwantedValue.FieldByIndex(field.Index))
+		if !ok {
+			require.Empty(t, field.Tag.Get("key"), "%T.%s has a key but no other value", config, field.Name)
+
+			continue
+		}
+
+		value.Set(other)
+	}
+
+	return refilled
+}
+
+// otherValue returns a value of the same type that differs from the given one.
+// A list or map gets one element, or none when it already holds just that one.
+// The element is the zero value when [sampleValue] has none for its type.
+//
+// Parameters:
+//   - value: the value to differ from.
+//
+// Returns:
+//   - reflect.Value: the other value.
+//   - bool: false when the type's kind has no other value here.
+func otherValue(value reflect.Value) (reflect.Value, bool) {
+	valueType := value.Type()
+
+	switch valueType.Kind() {
+	case reflect.Bool:
+		return reflect.ValueOf(!value.Bool()).Convert(valueType), true
+	case reflect.Slice:
+		list := reflect.MakeSlice(valueType, 1, 1)
+		if sample, ok := sampleValue(valueType.Elem()); ok {
+			list.Index(0).Set(sample)
+		}
+
+		if reflect.DeepEqual(list.Interface(), value.Interface()) {
+			list = reflect.MakeSlice(valueType, 0, 0)
+		}
+
+		return list, true
+	case reflect.Map:
+		entries := reflect.MakeMap(valueType)
+
+		key, ok := sampleValue(valueType.Key())
+		if ok {
+			entries.SetMapIndex(key, reflect.Zero(valueType.Elem()))
+		}
+
+		if reflect.DeepEqual(entries.Interface(), value.Interface()) {
+			entries = reflect.MakeMap(valueType)
+		}
+
+		return entries, ok
+	default:
+		sample, ok := sampleValue(valueType)
+		if ok && sample.Equal(value) {
+			sample = reflect.Zero(valueType)
+		}
+
+		return sample, ok
+	}
 }
 
 // runCheckedConfig verifies that a service checks the config of each send as

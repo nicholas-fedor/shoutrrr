@@ -262,6 +262,19 @@ func (pairs deprecatedFieldPairs) anySet(structValue reflect.Value) bool {
 	return slices.ContainsFunc(pairs, func(p deprecatedFieldPair) bool { return p.isSet(structValue) })
 }
 
+// clear sets each field with a `deprecated` tag to its zero value. A field
+// whose keys another key replaces is keyed, so it is left alone.
+//
+// Parameters:
+//   - structValue: the settable struct value.
+func (pairs deprecatedFieldPairs) clear(structValue reflect.Value) {
+	for i := range pairs {
+		if pairs[i].replaced == nil {
+			structValue.Field(pairs[i].deprecated).SetZero()
+		}
+	}
+}
+
 // move copies the deprecated fields of a struct into their replacements and
 // then clears them.
 //

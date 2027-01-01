@@ -118,6 +118,11 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     that is not a boolean. Otherwise the error from the config's checks,
 //     such as [ErrMissingBotMail].
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.BotMail = serviceURL.User.Username()
 	c.BotKey, _ = serviceURL.User.Password()
 
@@ -132,12 +137,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
-	}
-
-	// The options start from their defaults, so an option the URL leaves out
-	// does not keep the value an earlier URL set.
-	if err := resolver.SetDefaultProps(c); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	if err := format.ApplyQuery(resolver, query); err != nil {

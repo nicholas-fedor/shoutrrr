@@ -2,6 +2,7 @@ package wecom
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -103,7 +104,12 @@ func (c *Config) getURL(_ types.ConfigQueryResolver) *url.URL {
 // Returns:
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query, a query parameter error, [ErrEmptyKey], or [ErrInvalidKey].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	// Extract key from host
 	c.Key = serviceURL.Host
 

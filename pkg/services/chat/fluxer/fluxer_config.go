@@ -202,6 +202,11 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 		}
 	}
 
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.Host = serviceURL.Host
 	c.BasePath = strings.Join(segments[1:base], "/")
 	c.WebhookID, c.Token = segments[base+1], segments[base+2]
@@ -209,12 +214,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
-	}
-
-	// The options start from their defaults. An option the URL leaves out
-	// then keeps no value an earlier URL set.
-	if err := resolver.SetDefaultProps(c); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	if err := format.ApplyQuery(resolver, query); err != nil {

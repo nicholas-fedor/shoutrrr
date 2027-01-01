@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"fmt"
 	"net/url"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
@@ -84,10 +85,11 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query, a query prop error, or an error wrapping [ErrInvalidWebhookURL]
 //     for a webhook URL that Shoutrrr cannot send to.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
-	c.Color = ""
-	c.Title = ""
-	c.Host = ""
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
 
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {

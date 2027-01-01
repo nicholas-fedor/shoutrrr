@@ -200,15 +200,7 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.limitsFetched = false
 	s.limitsMu.Unlock()
 
-	if err := s.pkr.SetDefaultProps(s.Config); err != nil {
-		return fmt.Errorf("setting default properties: %w", err)
-	}
-
-	if err := s.Config.SetURL(serviceURL); err != nil {
-		return err
-	}
-
-	return nil
+	return s.Config.SetURL(serviceURL)
 }
 
 // Send delivers a notification message to Zulip without a deadline of its own.

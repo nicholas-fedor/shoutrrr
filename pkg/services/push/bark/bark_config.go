@@ -189,7 +189,12 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     query or a query parameter error, such as a scheme other than http or
 //     https. Otherwise the error from the config's checks, such as
 //     [ErrMissingDeviceKey] for a missing device key.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	password, _ := serviceURL.User.Password()
 	c.DeviceKey = password
 	c.Host = serviceURL.Host

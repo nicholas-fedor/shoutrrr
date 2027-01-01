@@ -1,6 +1,7 @@
 package join
 
 import (
+	"fmt"
 	"net/url"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/lists"
@@ -108,7 +109,12 @@ func (c *Config) prepare() error {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query or a query prop error. Otherwise the error from the config's
 //     checks, such as [ErrAPIKeyMissing].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	password, _ := serviceURL.User.Password()
 	c.APIKey = password
 

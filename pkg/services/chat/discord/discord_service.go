@@ -118,10 +118,6 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
-	if err := s.pkr.SetDefaultProps(s.Config); err != nil {
-		return fmt.Errorf("setting default properties: %w", err)
-	}
-
 	// The service's resolver applies the URL, so it records the props the URL
 	// sets explicitly.
 	if err := s.Config.setURL(&s.pkr, serviceURL); err != nil {

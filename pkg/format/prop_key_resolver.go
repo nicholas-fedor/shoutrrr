@@ -313,7 +313,9 @@ func (pkr *PropKeyResolver) Set(key, value string) error {
 //
 // A field without a default tag, or with an empty one, is set to its zero
 // value. A field whose default does not parse keeps its value, and the other
-// fields are still set.
+// fields are still set. In a config of the resolver's own type, each field with
+// a `deprecated` tag is cleared, since a value left there would move into the
+// field that replaces it.
 //
 // Parameters:
 //   - config: the config to update, or nil for the resolver's own config.
@@ -343,6 +345,8 @@ func (pkr *PropKeyResolver) SetDefaultProps(config types.ServiceConfig) error {
 	// of its defaults is set by name from the tag instead.
 	if confValue.Type() != defaults.value.Type() {
 		copied, parsed = nil, tables.fields
+	} else {
+		tables.pairs.clear(confValue)
 	}
 
 	for _, field := range copied {

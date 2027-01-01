@@ -168,7 +168,12 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     Notifiarr setting. Otherwise the error from the config's checks, such as
 //     [ErrAPIKeyMissing] when neither the host, other than a port alone, nor
 //     the query sets an API key.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.APIKey = serviceURL.Host
 
 	serviceQuery, err := serviceurl.ParseQuery(serviceURL)

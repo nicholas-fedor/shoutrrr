@@ -163,6 +163,11 @@ func (c *Config) prepare() error {
 //     ([serviceurl.ErrInvalidQuery]), or a query prop error. Otherwise the
 //     error from the config's checks, such as a missing integration key.
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.IntegrationKey = strings.TrimPrefix(serviceURL.Path, "/")
 
 	host, port, err := serviceurl.SplitHostPortNumber(serviceURL)
@@ -176,10 +181,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
-	}
-
-	if err := resolver.SetDefaultProps(c); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	if err := format.ApplyQuery(resolver, query); err != nil {

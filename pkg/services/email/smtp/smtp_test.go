@@ -237,8 +237,8 @@ func TestInitialize(t *testing.T) {
 			service := &Service{}
 			require.NoError(t, service.Initialize(parseConfigURL(t, tt.rawURL), log.New(t.Output(), "", 0)))
 
-			want := *newInitialConfig()
-			want.Port, want.ClientHost = DefaultSMTPPort, "localhost"
+			want := *newDefaultConfig(t)
+			want.Port = DefaultSMTPPort
 			want.Host, want.FromAddress, want.ToAddresses = "mail.example.com", "sender@example.com", []string{"rec@example.com"}
 			tt.override(&want)
 			assert.Equal(t, &want, service.Config)

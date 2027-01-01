@@ -164,12 +164,8 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.SetLogger(logger)
 	s.warnings.Reset()
 
-	// Get default config and property key resolver
-	config, pkr := DefaultConfig()
-	// Assign config to service
-	s.Config = config
-	// Assign resolver
-	s.pkr = pkr
+	s.Config = &Config{}
+	s.pkr = format.NewPropKeyResolver(s.Config)
 
 	// Set URL and return any error
 	return s.Config.setURL(&s.pkr, serviceURL)

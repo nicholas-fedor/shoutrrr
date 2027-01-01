@@ -140,12 +140,12 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "required fields only",
 			rawURL: "bark://:devicekey@hostname",
-			want:   Config{Host: "hostname", DeviceKey: "devicekey"},
+			want:   Config{Host: "hostname", DeviceKey: "devicekey", Scheme: "https"},
 		},
 		{
 			name:   "path and port",
 			rawURL: "bark://:devicekey@hostname:8080/bark/",
-			want:   Config{Host: "hostname:8080", Path: "/bark/", DeviceKey: "devicekey"},
+			want:   Config{Host: "hostname:8080", Path: "/bark/", DeviceKey: "devicekey", Scheme: "https"},
 		},
 		{
 			name: "all props",

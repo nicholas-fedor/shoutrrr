@@ -115,18 +115,17 @@ func (c *Config) pingURL() (string, error) {
 // Returns:
 //   - error: the error [Config.SetURL] documents.
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.Key = serviceURL.Host
 	c.Slug = strings.Trim(serviceURL.Path, "/")
 
 	query, err := serviceurl.ParseQuery(serviceURL)
 	if err != nil {
 		return err
-	}
-
-	// The options start from their defaults. An option the URL leaves out
-	// then keeps no value an earlier URL set.
-	if err := resolver.SetDefaultProps(c); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	if err := format.ApplyQuery(resolver, query); err != nil {

@@ -215,11 +215,6 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	// Initialize property key resolver
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
-	// Set default properties
-	if err := s.pkr.SetDefaultProps(s.Config); err != nil {
-		return fmt.Errorf("setting default properties: %w", err)
-	}
-
 	// Set URL and return any error
 	if err := s.Config.SetURL(serviceURL); err != nil {
 		return fmt.Errorf("setting config URL: %w", err)

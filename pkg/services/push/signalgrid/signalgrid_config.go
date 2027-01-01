@@ -97,7 +97,12 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 //     query, or a query parameter error. Otherwise the error from the config's
 //     checks, such as one wrapping [serviceurl.ErrInvalidHost] for a channel
 //     token that a URL host cannot hold.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	if serviceURL.User != nil {
 		c.ClientKey = serviceURL.User.Username()
 	} else {

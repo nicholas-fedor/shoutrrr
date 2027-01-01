@@ -49,22 +49,22 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "token only",
 			rawURL: "pushbullet://" + testToken,
-			want:   Config{Token: testToken},
+			want:   Config{Token: testToken, Title: "Shoutrrr notification"},
 		},
 		{
 			name:   "empty path segments",
 			rawURL: "pushbullet://" + testToken + "//test//other/",
-			want:   Config{Token: testToken, Targets: []string{"test", "other"}},
+			want:   Config{Token: testToken, Targets: []string{"test", "other"}, Title: "Shoutrrr notification"},
 		},
 		{
 			name:   "device",
 			rawURL: "pushbullet://" + testToken + "/test",
-			want:   Config{Token: testToken, Targets: []string{"test"}},
+			want:   Config{Token: testToken, Targets: []string{"test"}, Title: "Shoutrrr notification"},
 		},
 		{
 			name:   "device and channel",
 			rawURL: "pushbullet://" + testToken + "/foo#bar",
-			want:   Config{Token: testToken, Targets: []string{"foo", "#bar"}},
+			want:   Config{Token: testToken, Targets: []string{"foo", "#bar"}, Title: "Shoutrrr notification"},
 		},
 		{
 			name:   "email, device, and title",

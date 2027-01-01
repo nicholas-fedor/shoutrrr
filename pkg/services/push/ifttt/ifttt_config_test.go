@@ -45,12 +45,12 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "one event",
 			rawURL: "ifttt://dummyID/?events=event1",
-			want:   Config{WebHookID: "dummyID", Events: []string{"event1"}, UseMessageAsValue: DefaultMessageValue},
+			want:   Config{WebHookID: "dummyID", Events: []string{"event1"}, UseMessageAsValue: 2},
 		},
 		{
 			name:   "empty event names",
 			rawURL: "ifttt://dummyID/?events=a,,b,",
-			want:   Config{WebHookID: "dummyID", Events: []string{"a", "b"}, UseMessageAsValue: DefaultMessageValue},
+			want:   Config{WebHookID: "dummyID", Events: []string{"a", "b"}, UseMessageAsValue: 2},
 		},
 		{
 			name:   "events, values, and value fields",
@@ -171,7 +171,7 @@ func TestConfigQueryResolver(t *testing.T) {
 		resolver := format.NewPropKeyResolver(config)
 
 		require.NoError(t, resolver.SetDefaultProps(config))
-		assert.Equal(t, uint8(DefaultMessageValue), config.UseMessageAsValue)
+		assert.Equal(t, uint8(2), config.UseMessageAsValue)
 		assert.Equal(t, uint8(DisabledValue), config.UseTitleAsValue)
 		assert.Empty(t, config.Title)
 	})

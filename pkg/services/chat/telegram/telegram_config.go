@@ -209,11 +209,9 @@ func (c *Config) sendBudget() time.Duration {
 //     [serviceurl.ErrInvalidQuery] for a malformed query, a query prop error,
 //     [ErrNoChannelsDefined] when no chats are set, [ErrInvalidThreadID], or
 //     [ErrInvalidAPIURL].
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	password, _ := serviceURL.User.Password()
 
-	// The token is checked before the query is applied, so a URL with an
-	// invalid token leaves the config unchanged.
 	token := serviceURL.User.Username() + ":" + password
 	if err := checkToken(token); err != nil {
 		return err
@@ -224,20 +222,27 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 		return err
 	}
 
-	if err := format.ApplyQuery(resolver, query); err != nil {
+	// The URL is read into a copy, so a rejected URL leaves the config
+	// unchanged.
+	next := *c
+	bound := resolver.Bind(&next)
+
+	// A setting that the URL leaves out gets its default.
+	if err := bound.SetDefaultProps(&next); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
+	if err := format.ApplyQuery(&bound, query); err != nil {
 		return err
 	}
 
-	// The token is kept only once the whole config passes, so a rejected URL
-	// leaves no token behind.
-	read := *c
-	read.Token = token
+	next.Token = token
 
-	if _, err := read.prepare(); err != nil {
+	if _, err := next.prepare(); err != nil {
 		return err
 	}
 
-	*c = read
+	*c = next
 
 	return nil
 }

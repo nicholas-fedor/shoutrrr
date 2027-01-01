@@ -68,9 +68,7 @@ func (s *Service) GetID() string {
 func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error {
 	s.SetLogger(logger)
 
-	s.Config = &Config{
-		Title: "Shoutrrr notification", // Explicitly set default
-	}
+	s.Config = &Config{}
 	s.pkr = format.NewPropKeyResolver(s.Config)
 
 	return s.Config.setURL(&s.pkr, serviceURL)

@@ -138,7 +138,7 @@ func (c *Config) sendTargets() []string {
 //   - error: an access token error, an error wrapping
 //     [serviceurl.ErrInvalidQuery] for a malformed query, or a query prop
 //     error.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
 	// An escaped slash stays in its segment, so a target written by GetURL
 	// reads back whole.
 	targets := serviceurl.SplitEscapedPath(strings.TrimPrefix(serviceURL.EscapedPath(), "/"))
@@ -151,6 +151,11 @@ func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL)
 
 	if err := validateToken(serviceURL.Host); err != nil {
 		return err
+	}
+
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
 	}
 
 	c.Token = serviceURL.Host

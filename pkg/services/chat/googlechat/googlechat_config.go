@@ -133,8 +133,7 @@ func (c *Config) prepare() error {
 //     query or [format.ErrInvalidConfigKey] for an unknown key. Otherwise the
 //     error from the config's checks, such as [ErrMissingKey].
 func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
-	// The settings start from their defaults, so one that the URL leaves out
-	// does not keep the value an earlier URL set.
+	// A setting that the URL leaves out gets its default.
 	if err := resolver.SetDefaultProps(c); err != nil {
 		return fmt.Errorf("setting default props: %w", err)
 	}

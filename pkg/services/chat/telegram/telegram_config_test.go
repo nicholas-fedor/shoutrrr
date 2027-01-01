@@ -27,6 +27,21 @@ func TestConfigQueryAPI(t *testing.T) {
 	assert.Len(t, resolver.QueryFields(), 8)
 }
 
+// TestConfigSetURLRejectedQuery verifies that a URL with a rejected query
+// leaves the config as it was, so its settings still belong to its token.
+func TestConfigSetURLRejectedQuery(t *testing.T) {
+	t.Parallel()
+
+	config, want := &Config{}, &Config{}
+	require.NoError(t, config.SetURL(parseURL(t, testServiceURL+"&notification=no&title=kept")))
+	require.NoError(t, want.SetURL(parseURL(t, testServiceURL+"&notification=no&title=kept")))
+
+	for _, rejected := range []string{"&foo=bar", "&title=other&preview=maybe", "&title=a&Title=b"} {
+		require.Error(t, config.SetURL(parseURL(t, testServiceURL+rejected)), rejected)
+		assert.Equal(t, want, config, rejected)
+	}
+}
+
 // TestConfigGetURLToken verifies that the config URL holds the bot ID and
 // secret of a token as its userinfo, and that a token without a colon, such
 // as a masked one, becomes the username instead of panicking.

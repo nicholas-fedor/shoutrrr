@@ -86,10 +86,6 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 	next := Config{}
 	resolver := format.NewPropKeyResolver(&next)
 
-	if err := resolver.SetDefaultProps(&next); err != nil {
-		return fmt.Errorf("setting default props: %w", err)
-	}
-
 	if err := next.setURL(&resolver, serviceURL); err != nil {
 		return err
 	}
@@ -207,7 +203,12 @@ func (c *Config) prepare() error {
 //   - error: an error if the URL is invalid, including a port that is not a
 //     number from 1 to 65535 ([serviceurl.ErrInvalidPort]) and a malformed
 //     query ([serviceurl.ErrInvalidQuery]), or required fields are missing.
-func (c *Config) setURL(resolver types.ConfigQueryResolver, serviceURL *url.URL) error {
+func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) error {
+	// A setting that the URL leaves out gets its default.
+	if err := resolver.SetDefaultProps(c); err != nil {
+		return fmt.Errorf("setting default props: %w", err)
+	}
+
 	c.scheme = serviceURL.Scheme
 	if c.scheme == "" {
 		c.scheme = Scheme
