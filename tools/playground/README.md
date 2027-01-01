@@ -92,10 +92,12 @@ The module is published compressed because Cloudflare Pages serves no file over 
 ## Test
 
 ```bash
-GOOS=js GOARCH=wasm go test -exec="'$(go env GOROOT)/lib/wasm/go_js_wasm_exec'" ./tools/playground/
+PATH="$(go env GOROOT)/lib/wasm:$PATH" GOOS=js GOARCH=wasm go test ./tools/playground/
 ```
 
 The tests use Testify and run in [Node.js](https://nodejs.org/).
+The command adds Go's Node.js runner, a Bash script, to `PATH`.
+Windows cannot start that script, so use WSL there.
 Without `GOOS=js GOARCH=wasm`, `go test ./tools/playground/` runs only `wasm_integration_test.go`.
 
 ## Lint
