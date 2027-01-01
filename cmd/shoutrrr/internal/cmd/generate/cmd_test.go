@@ -97,6 +97,26 @@ func TestGeneratePrintsURL(t *testing.T) {
 	}
 }
 
+// TestGenerateKeepsScheme verifies that the URL has the scheme the user chose for
+// a service whose schemes differ in how they use TLS. The URL has no port,
+// because the service finds the server without one.
+func TestGenerateKeepsScheme(t *testing.T) {
+	t.Parallel()
+
+	for _, scheme := range []string{"xmpp", "xmpps"} {
+		t.Run(scheme, func(t *testing.T) {
+			t.Parallel()
+
+			got := execute(t, []string{
+				scheme, "-x", "-p", "host=xmpp.example.com", "-p", "user=alice",
+				"-p", "password=secret", "-p", "to=bob@example.com",
+			}, nil)
+			require.NoError(t, got.err)
+			assert.Equal(t, scheme+"://alice:secret@xmpp.example.com?to=bob%40example.com\n", got.stdout)
+		})
+	}
+}
+
 // TestGenerateUsage verifies the usage errors, which list the choices.
 func TestGenerateUsage(t *testing.T) {
 	t.Parallel()

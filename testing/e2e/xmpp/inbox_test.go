@@ -72,7 +72,7 @@ func startInbox(ctx context.Context, serviceURL *url.URL) (*inbox, error) {
 	port := cfg.Port
 	if port == 0 {
 		port = xmpp.DefaultPort
-		if serviceUsesImplicitTLS(cfg) {
+		if cfg.ImplicitTLS {
 			port = xmpp.DefaultTLSPort
 		}
 	}
@@ -177,7 +177,7 @@ func probeSession(
 		InsecureSkipVerify: cfg.SkipTLSVerify,
 	}
 
-	if serviceUsesImplicitTLS(cfg) {
+	if cfg.ImplicitTLS {
 		tlsConn := tls.Client(conn, tlsCfg)
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			return nil, nil, fmt.Errorf("probe TLS handshake: %w", err)
@@ -201,10 +201,6 @@ func probeSession(
 	}
 
 	return session, &muc.Client{}, nil
-}
-
-func serviceUsesImplicitTLS(cfg *xmpp.Config) bool {
-	return cfg.GetURL().Scheme == xmpp.SchemeTLS
 }
 
 func joinProbeRoom(

@@ -38,6 +38,8 @@ type Service struct {
 	pkr format.PropKeyResolver
 	// warnings logs each warning about the service's settings once.
 	warnings logging.Once
+	// implicitTLS is the ImplicitTLS setting of the configs NewConfig returns.
+	implicitTLS bool
 }
 
 // Time limits of an XMPP send.
@@ -59,7 +61,20 @@ var (
 	_ types.DialContextSetter = (*Service)(nil)
 	_ types.ContextSender     = (*Service)(nil)
 	_ types.ServiceTimeout    = (*Service)(nil)
+
+	// format.GetServiceConfig finds the method by this signature.
+	_ interface{ NewConfig() types.ServiceConfig } = (*Service)(nil)
 )
+
+// NewTLSService returns the service for the xmpps scheme. Only the configs from
+// its [Service.NewConfig] select implicit TLS. A URL that it reads decides by
+// its own scheme, and a [Config] built in code by its ImplicitTLS field.
+//
+// Returns:
+//   - *Service: the service, before Initialize.
+func NewTLSService() *Service {
+	return &Service{implicitTLS: true}
+}
 
 // GetID returns the service identifier.
 //
@@ -84,6 +99,16 @@ func (s *Service) Initialize(serviceURL *url.URL, logger types.StdLogger) error 
 	s.warnings.Reset()
 
 	return s.Config.setURL(&s.pkr, serviceURL)
+}
+
+// NewConfig returns a config for a generator to fill in. The service does not
+// keep it.
+//
+// Returns:
+//   - types.ServiceConfig: an empty [Config] with the TLS mode of the service's
+//     scheme.
+func (s *Service) NewConfig() types.ServiceConfig {
+	return &Config{ImplicitTLS: s.implicitTLS}
 }
 
 // Send sends a notification message over XMPP.

@@ -60,20 +60,20 @@ func TestConfigSetURL(t *testing.T) {
 		{
 			name:   "localpart user and chat recipient",
 			rawURL: "xmpp://alice:secret@xmpp.example.com/?to=bob@example.com",
-			want:   Config{Host: "xmpp.example.com", User: "alice", Password: "secret", To: []string{"bob@example.com"}, scheme: Scheme},
+			want:   Config{Host: "xmpp.example.com", User: "alice", Password: "secret", To: []string{"bob@example.com"}},
 		},
 		{
 			name:   "full auth JID distinct from the dial host",
 			rawURL: "xmpp://alice%40jabber.example.com:secret@xmpp.example.com/?to=bob@jabber.example.com",
 			want: Config{
 				Host: "xmpp.example.com", User: "alice@jabber.example.com", Password: "secret",
-				To: []string{"bob@jabber.example.com"}, scheme: Scheme,
+				To: []string{"bob@jabber.example.com"},
 			},
 		},
 		{
 			name:   "xmpps without a port",
 			rawURL: "xmpps://alice:secret@xmpp.example.com/?to=bob@example.com",
-			want:   Config{Host: "xmpp.example.com", User: "alice", Password: "secret", To: []string{"bob@example.com"}, scheme: SchemeTLS},
+			want:   Config{Host: "xmpp.example.com", User: "alice", Password: "secret", To: []string{"bob@example.com"}, ImplicitTLS: true},
 		},
 		{
 			name: "rooms, nick, room password, and custom port",
@@ -83,7 +83,7 @@ func TestConfigSetURL(t *testing.T) {
 				Host: "xmpp.example.com", Port: 5225, User: "alice", Password: "secret",
 				To:    []string{"bob@example.com", "carol@example.com"},
 				Rooms: []string{"a@conf.example.com", "b@conf.example.com"},
-				Nick:  "bot", RoomPassword: "s3cret", scheme: Scheme,
+				Nick:  "bot", RoomPassword: "s3cret",
 			},
 		},
 		{
@@ -91,13 +91,13 @@ func TestConfigSetURL(t *testing.T) {
 			rawURL: "xmpp://alice:secret@xmpp.example.com/?to=bob@example.com&disabletls=yes&skiptlsverify=yes&title=Alert",
 			want: Config{
 				Host: "xmpp.example.com", User: "alice", Password: "secret",
-				To: []string{"bob@example.com"}, Title: "Alert", DisableTLS: true, SkipTLSVerify: true, scheme: Scheme,
+				To: []string{"bob@example.com"}, Title: "Alert", DisableTLS: true, SkipTLSVerify: true,
 			},
 		},
 		{
 			name:   "empty targets dropped",
 			rawURL: "xmpp://alice:secret@xmpp.example.com/?to=,bob@example.com,&rooms=",
-			want:   Config{Host: "xmpp.example.com", User: "alice", Password: "secret", To: []string{"bob@example.com"}, scheme: Scheme},
+			want:   Config{Host: "xmpp.example.com", User: "alice", Password: "secret", To: []string{"bob@example.com"}},
 		},
 	}
 
@@ -120,7 +120,7 @@ func TestConfigSetURL(t *testing.T) {
 
 		config := &Config{}
 		require.NoError(t, config.SetURL(serviceURL))
-		assert.Equal(t, Scheme, config.scheme)
+		assert.False(t, config.ImplicitTLS)
 	})
 }
 
@@ -179,15 +179,15 @@ func TestConfigSetURLErrors(t *testing.T) {
 
 		assert.Equal(t, Config{
 			Host: "xmpp.example.com", User: "carol", Password: "other",
-			To: []string{"dave@example.com"}, scheme: Scheme,
+			To: []string{"dave@example.com"},
 		}, *config)
 	})
 }
 
-// TestConfigGetURL verifies that GetURL round-trips through SetURL, keeps the
-// xmpps scheme, defaults the scheme, and leaves out an unset port and empty
-// user info. An unset port must stay unset, since a send then looks the
-// server up through SRV records.
+// TestConfigGetURL verifies that GetURL round-trips through SetURL, writes the
+// scheme of the TLS mode, and leaves out an unset port and empty user info. An
+// unset port must stay unset, since a send then looks the server up through
+// SRV records.
 func TestConfigGetURL(t *testing.T) {
 	t.Parallel()
 
@@ -222,16 +222,22 @@ func TestConfigGetURL(t *testing.T) {
 		assert.Equal(t, "alice", serviceURL.User.Username())
 	})
 
+	t.Run("implicit TLS", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, SchemeTLS, (&Config{Host: "xmpp.example.com", ImplicitTLS: true}).GetURL().Scheme)
+	})
+
 	t.Run("no user", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Nil(t, (&Config{Host: "xmpp.example.com", scheme: Scheme, Port: DefaultPort}).GetURL().User)
+		assert.Nil(t, (&Config{Host: "xmpp.example.com", Port: DefaultPort}).GetURL().User)
 	})
 
 	t.Run("password without a user", func(t *testing.T) {
 		t.Parallel()
 
-		serviceURL := (&Config{Host: "xmpp.example.com", scheme: Scheme, Port: DefaultPort, Password: "secret"}).GetURL()
+		serviceURL := (&Config{Host: "xmpp.example.com", Port: DefaultPort, Password: "secret"}).GetURL()
 
 		assert.Equal(t, ":secret", serviceURL.User.String())
 	})
@@ -248,8 +254,6 @@ func TestConfigHelpers(t *testing.T) {
 	assert.Equal(t, "alice", (&Config{User: "alice", Host: "xmpp.example.com"}).mucNick())
 	assert.Equal(t, Resource, (&Config{User: "alice"}).mucNick())
 
-	assert.True(t, (&Config{scheme: SchemeTLS}).implicitTLS())
-	assert.False(t, (&Config{scheme: Scheme}).implicitTLS())
 	assert.True(t, (&Config{}).useTLS())
 	assert.False(t, (&Config{DisableTLS: true}).useTLS())
 }
@@ -341,8 +345,8 @@ func TestConfigUsesSRV(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, "xmpp-client", (&Config{scheme: Scheme}).srvService())
-	assert.Equal(t, "xmpps-client", (&Config{scheme: SchemeTLS}).srvService())
+	assert.Equal(t, "xmpp-client", (&Config{}).srvService())
+	assert.Equal(t, "xmpps-client", (&Config{ImplicitTLS: true}).srvService())
 }
 
 // TestASCIIDomain verifies that a domain name becomes the lowercase ASCII

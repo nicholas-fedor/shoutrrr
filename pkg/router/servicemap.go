@@ -72,6 +72,6 @@ var serviceMap = map[string]func() types.Service{
 	"watchgoose":    func() types.Service { return &watchgoose.Service{} },
 	"wecom":         func() types.Service { return &wecom.Service{} },
 	"xmpp":          func() types.Service { return &xmpp.Service{} },
-	"xmpps":         func() types.Service { return &xmpp.Service{} },
+	"xmpps":         func() types.Service { return xmpp.NewTLSService() },
 	"zulip":         func() types.Service { return &zulip.Service{} },
 }

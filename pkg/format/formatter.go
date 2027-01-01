@@ -13,6 +13,12 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
+// configCreator is implemented by a service whose new configs are not zero.
+type configCreator interface {
+	// NewConfig returns a new config for the service.
+	NewConfig() types.ServiceConfig
+}
+
 // Constants for map parsing and type sizes.
 const (
 	KeyValuePairSize = 2  // Number of elements in a key:value pair
@@ -72,15 +78,17 @@ var (
 
 // GetServiceConfig extracts the inner config from a service.
 //
-// The service must have a Config field. When it is nil, a new zero config of
-// its type is returned. The function panics for a service without a Config
-// field or with one that is not a [types.ServiceConfig].
+// The service must have a Config field. When it is nil, a new config is
+// returned. It comes from the service's NewConfig method, or is a zero config
+// of the field's type for a service without one. The function panics for a
+// service without a Config field or with one that is not a
+// [types.ServiceConfig].
 //
 // Parameters:
 //   - service: the service, usually a pointer to its struct.
 //
 // Returns:
-//   - types.ServiceConfig: the service's config, or a zero config.
+//   - types.ServiceConfig: the service's config, or a new one.
 func GetServiceConfig(service types.Service) types.ServiceConfig {
 	serviceValue := reflect.Indirect(reflect.ValueOf(service))
 
@@ -91,6 +99,10 @@ func GetServiceConfig(service types.Service) types.ServiceConfig {
 
 	configRef := serviceValue.FieldByIndex(configField.Index)
 	if configRef.IsNil() {
+		if creator, ok := service.(configCreator); ok {
+			return creator.NewConfig()
+		}
+
 		configType := configField.Type
 		if configType.Kind() == reflect.Pointer {
 			configType = configType.Elem()

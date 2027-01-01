@@ -36,6 +36,11 @@ type configService struct {
 	Config *testStruct
 }
 
+// creatorService is a service that supplies its new configs.
+type creatorService struct {
+	configService
+}
+
 // configlessService is a service without a Config field.
 type configlessService struct {
 	types.Service
@@ -55,6 +60,14 @@ type narrowConfig struct {
 	Signed int8
 	// Unsigned is an 8-bit unsigned integer.
 	Unsigned uint8
+}
+
+// NewConfig returns a config that is not zero.
+//
+// Returns:
+//   - types.ServiceConfig: the new config.
+func (*creatorService) NewConfig() types.ServiceConfig {
+	return &testStruct{Str: "new"}
 }
 
 // newFieldTarget returns a settable zero value of T and its field infos by
@@ -393,8 +406,8 @@ func TestGetConfigFieldString(t *testing.T) {
 }
 
 // TestGetServiceConfig verifies that a service's config is returned, that a
-// nil config pointer gives a new config, and that a service without a Config
-// field panics.
+// nil config pointer gives a new config, which the service can supply, and that
+// a service without a Config field panics.
 func TestGetServiceConfig(t *testing.T) {
 	t.Parallel()
 
@@ -404,6 +417,9 @@ func TestGetServiceConfig(t *testing.T) {
 	created, ok := GetServiceConfig(&configService{}).(*testStruct)
 	require.True(t, ok)
 	assert.Equal(t, &testStruct{}, created)
+
+	assert.Equal(t, &testStruct{Str: "new"}, GetServiceConfig(&creatorService{}))
+	assert.Same(t, config, GetServiceConfig(&creatorService{configService{Config: config}}))
 
 	assert.PanicsWithValue(t, "service does not have a Config field", func() {
 		GetServiceConfig(&configlessService{})
