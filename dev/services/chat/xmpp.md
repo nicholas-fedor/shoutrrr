@@ -28,7 +28,8 @@ xmpps://__`USER`__:__`PASSWORD`__@__`HOST`__[:__`PORT`__]/?to=__`JID`__[&rooms=_
 <br>URL part: Password
 * __Host__ - XMPP server hostname (__Required__)
 <br>URL part: Host
-* __Port__ - XMPP server port (__Required__)
+* __Port__ - XMPP server port (default from DNS, else 5222, or 5223 for xmpps)
+  Default: *empty*
 <br>URL part: Port
 
 ### Query/Param Props
