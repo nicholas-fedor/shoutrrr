@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
 )
 
@@ -19,7 +20,7 @@ var exampleURLs = map[string]string{
 	"bark":          "bark://:DEVICEKEY@bark.example.com",
 	"discord":       "discord://token@123456789",
 	"fluxer":        "fluxer://chat.example.com/api/webhooks/1447000000000000001/token",
-	"generic":       "generic://192.168.1.100:8123/api/webhook",
+	"generic":       "generic://user:password@192.168.1.100:8123/api/a%2Fb?@Authorization=Bearer+token&$context=backup&room=ops&title=Alert",
 	"googlechat":    "googlechat://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
 	"gotify":        "gotify://gotify.example.com/AzyoeNS.D4iJLVa?extras=%7B%22client%3A%3Adisplay%22%3A%7B%22contentType%22%3A%22text%2Fmarkdown%22%7D%7D",
 	"hangouts":      "hangouts://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
@@ -392,9 +393,9 @@ func TestGenerateURL(t *testing.T) {
 	}
 }
 
-// TestGenerateURLKeepsValues verifies that the URL generated from each example
-// URL's config values reads back to the same values, secrets included. The
-// playground shows that URL for people to send with.
+// TestGenerateURLKeepsValues verifies that the config values of each example URL
+// generate the URL that the service itself writes for its config, secrets
+// included. The playground shows that URL for people to send with.
 //
 // The schemes come from the router, so a new scheme fails until it has an
 // example URL.
@@ -419,12 +420,11 @@ func TestGenerateURLKeepsValues(t *testing.T) {
 
 			var generated map[string]string
 			require.NoError(t, json.Unmarshal([]byte(generateURLString(scheme, string(configJSON))), &generated))
-			require.NotEmpty(t, generated["url"])
 
-			var readBack parseResult
-			require.NoError(t, json.Unmarshal([]byte(parseURLString(generated["url"])), &readBack))
+			service, err := r.Locate(rawURL)
+			require.NoError(t, err)
 
-			assert.Equal(t, example.Config, readBack.Config, "values read back from %s", generated["url"])
+			assert.Equal(t, format.GetServiceConfig(service).GetURL().String(), generated["url"])
 		})
 	}
 }

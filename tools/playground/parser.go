@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json/v2"
 	"fmt"
-	"net/url"
 	"reflect"
 	"strings"
 
@@ -41,8 +40,8 @@ func parseURLString(rawURL string) string {
 
 	// The webhook URL has no scheme here, since DisableTLS holds whether it is
 	// http or https.
-	if webhook, ok := config.(types.WebhookConfig); ok {
-		values[webhookURLName] = webhookDisplay(config, webhook.WebhookURL())
+	if _, ok := config.(types.WebhookConfig); ok {
+		values[webhookURLName] = webhookDisplay(config)
 	}
 
 	data, err := json.Marshal(&parseResult{Service: scheme, Config: values}, jsonopts.Default)
@@ -142,31 +141,27 @@ func extractScheme(rawURL string) string {
 	return scheme
 }
 
-// webhookDisplay returns a config's webhook URL without its scheme, as its host,
-// path, and query.
+// webhookDisplay returns the webhook URL of a config without its scheme.
 //
-// A query key that shares its name with a setting is escaped as in a service
-// URL, so generating a URL from the values does not read it as the setting.
+// It is the config's service URL without the settings, which have values of
+// their own. Custom headers, extra data, and escaped webhook query keys stay as
+// the service URL writes them.
 //
 // Parameters:
-//   - config: the config, which holds the settings.
-//   - webhookURL: the config's webhook URL.
+//   - config: the config, which is set up from a webhook URL.
 //
 // Returns:
 //   - string: the webhook URL without its scheme.
-func webhookDisplay(config types.ServiceConfig, webhookURL *url.URL) string {
-	resolver := format.GetConfigQueryResolver(config)
-	query := format.BuildQueryWithCustomFields(resolver, webhookURL.Query())
+func webhookDisplay(config types.ServiceConfig) string {
+	serviceURL := config.GetURL()
+	query := serviceURL.Query()
 
-	// The settings have values of their own.
-	for _, key := range resolver.QueryFields() {
+	for _, key := range format.GetConfigQueryResolver(config).QueryFields() {
 		query.Del(key)
 	}
 
-	display := webhookURL.Host + webhookURL.Path
-	if len(query) > 0 {
-		display += "?" + query.Encode()
-	}
+	serviceURL.RawQuery = query.Encode()
+	_, display, _ := strings.Cut(serviceURL.String(), "://")
 
 	return display
 }

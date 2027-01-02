@@ -22,7 +22,6 @@ func TestParseURLString(t *testing.T) {
 		wantService     string
 		wantConfigKey   string
 		wantConfigValue string
-		wantContains    bool
 		wantError       bool
 	}{
 		{
@@ -36,12 +35,11 @@ func TestParseURLString(t *testing.T) {
 			wantService: "ntfy",
 		},
 		{
-			name:            "parses generic URL with webhook",
-			input:           "generic://192.168.1.100:8123/api/webhook/abc123",
+			name:            "keeps the headers, data, credentials, and escaped path of a webhook",
+			input:           "generic://user:password@example.com:8123/a%2Fb?@Authorization=Bearer+token&$context=backup&title=Alert",
 			wantService:     "generic",
-			wantConfigKey:   "WebhookURL",
-			wantConfigValue: "192.168.1.100",
-			wantContains:    true,
+			wantConfigKey:   webhookURLName,
+			wantConfigValue: "user:password@example.com:8123/a%2Fb?%24context=backup&%40Authorization=Bearer+token",
 		},
 		{
 			name:      "returns error for invalid URL",
@@ -87,11 +85,7 @@ func TestParseURLString(t *testing.T) {
 			assert.Equal(t, tt.wantService, parsed.Service)
 
 			if tt.wantConfigKey != "" {
-				if tt.wantContains {
-					assert.Contains(t, parsed.Config[tt.wantConfigKey], tt.wantConfigValue)
-				} else {
-					assert.Equal(t, tt.wantConfigValue, parsed.Config[tt.wantConfigKey])
-				}
+				assert.Equal(t, tt.wantConfigValue, parsed.Config[tt.wantConfigKey])
 			} else {
 				assert.NotEmpty(t, parsed.Config)
 			}
