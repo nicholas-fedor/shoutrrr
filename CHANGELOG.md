@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- Keep every part of a parsed generic URL by @nicholas-fedor in [#2749](https://github.com/nicholas-fedor/shoutrrr/pull/2749)
 - Correct the test and lint instructions by @nicholas-fedor in [#2730](https://github.com/nicholas-fedor/shoutrrr/pull/2730)
 - Name the provider hosts and where the key goes by @nicholas-fedor in [#2728](https://github.com/nicholas-fedor/shoutrrr/pull/2728)
 - Update hextra to v0.13.1 and remove the edit link workaround by @nicholas-fedor in [#2670](https://github.com/nicholas-fedor/shoutrrr/pull/2670)
