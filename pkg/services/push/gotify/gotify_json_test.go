@@ -90,3 +90,56 @@ func TestExtrasMarshalJSONToError(t *testing.T) {
 	require.ErrorAs(t, err, &semanticErr)
 	assert.Equal(t, "/extras/c", string(semanticErr.JSONPointer))
 }
+
+// TestExtrasProp verifies that extras are read from a JSON object and written
+// back as one. An empty value and null give nil extras, which are written as an
+// empty value.
+func TestExtrasProp(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the texts with the extras they give and the text those write.
+	tests := []struct {
+		want     Extras
+		name     string
+		text     string
+		wantText string
+	}{
+		{name: "object", text: `{"b": 1, "a": {"c": "x"}}`, want: Extras{"a": map[string]any{"c": "x"}, "b": 1.0}, wantText: `{"a":{"c":"x"},"b":1}`},
+		{name: "empty object", text: "{}", want: Extras{}, wantText: "{}"},
+		{name: "empty", text: ""},
+		{name: "null", text: "null"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			extras := Extras{"old": true}
+			require.NoError(t, extras.SetFromProp(tt.text))
+			assert.Equal(t, tt.want, extras)
+
+			text, err := extras.GetPropValue()
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantText, text)
+		})
+	}
+}
+
+// TestExtrasPropErrors verifies that a text that is not a JSON object is
+// rejected and leaves the extras unchanged, and that extras that JSON cannot
+// hold have no text.
+func TestExtrasPropErrors(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{"{invalid", `["a"]`, `{"a":1} x`} {
+		extras := Extras{"old": true}
+
+		require.ErrorIs(t, extras.SetFromProp(text), ErrExtrasParseFailed, text)
+		assert.Equal(t, Extras{"old": true}, extras, text)
+	}
+
+	_, err := (&Extras{"channel": make(chan int)}).GetPropValue()
+
+	var semanticErr *json.SemanticError
+	require.ErrorAs(t, err, &semanticErr)
+}

@@ -39,6 +39,7 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/internal/logging"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
+	"github.com/nicholas-fedor/shoutrrr/pkg/generators/basic"
 	"github.com/nicholas-fedor/shoutrrr/pkg/router"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 	mockTypes "github.com/nicholas-fedor/shoutrrr/pkg/types/mocks"
@@ -294,6 +295,9 @@ const (
 	// checkUnknownKeys verifies that a URL query key that is not a config key is
 	// rejected.
 	checkUnknownKeys = "unknown_keys"
+	// checkGeneratedURL verifies that the basic generator builds the fixture's
+	// URL from its settings.
+	checkGeneratedURL = "generated_url"
 	// checkCheckedConfig verifies that a send whose config fails the checks of
 	// reading its URL fails without a request or dial.
 	checkCheckedConfig = "checked_config"
@@ -392,6 +396,7 @@ const (
 	failConflictAccepted                        // a URL with one config key in two spellings was accepted
 	failUnknownParamAccepted                    // a send with an unknown param did not fail as an unknown config key
 	failUnknownKeyAccepted                      // a URL with an unknown query key was not rejected
+	failGeneratedURLDiffers                     // the basic generator gave no URL or another one
 	failUncheckedConfig                         // a send with an invalid config succeeded or made a request or dial
 	failReadBackDiffers                         // a send did not do what a send with the config read back from its URL does
 	failPathSegmentLeft                         // a config value left its segment of a request path
@@ -527,7 +532,7 @@ var fixedHostSchemes = []string{"googlechat", "hangouts", "lark"}
 var fixtures = []*fixture{
 	{
 		scheme:  "bark",
-		url:     "bark://:SECRETbarkDEVICEKEY@bark.example.invalid",
+		url:     "bark://:SECRETbarkDEVICEKEY@bark.example.invalid/",
 		secrets: []string{"SECRETbarkDEVICEKEY"},
 		body:    `{"code":200,"message":"success"}`,
 		refusal: `{"code":400,"message":"REFUSAL","timestamp":1}`,
@@ -975,6 +980,7 @@ func TestIntegrationContract(t *testing.T) {
 		{checkConflictingKeys, runConflictingKeys},
 		{checkUnknownParams, runUnknownParams},
 		{checkUnknownKeys, runUnknownKeys},
+		{checkGeneratedURL, runGeneratedURL},
 		{checkCheckedConfig, runCheckedConfig},
 		{checkSendLikeReadBack, runSendLikeReadBack},
 		{checkPathSegments, runPathSegments},
@@ -2204,6 +2210,60 @@ func runUnknownKeys(t *testing.T, fx *fixture) failure {
 
 	if _, err := locateDefault(t, rawURL, log.New(io.Discard, "", 0)); !errors.Is(err, format.ErrInvalidConfigKey) {
 		return fail(failUnknownKeyAccepted, "a URL with an unknown query key was not rejected as one: %v", err)
+	}
+
+	return failure{}
+}
+
+// runGeneratedURL verifies that the basic generator builds the fixture's URL
+// when it is given each setting that the URL holds and no other input. A
+// required setting that it cannot ask for, or that no answer fits, fails.
+//
+// Parameters:
+//   - t: the test for this case.
+//   - fx: the fixture under test.
+//
+// Returns:
+//   - failure: a failInit or failGeneratedURLDiffers failure, or the zero value.
+func runGeneratedURL(t *testing.T, fx *fixture) failure {
+	t.Helper()
+
+	config, result := fixtureConfig(t, fx.url)
+	if config == nil {
+		return result
+	}
+
+	configValue := reflect.Indirect(reflect.ValueOf(config))
+	props := map[string]string{}
+
+	for _, item := range format.GetConfigFormat(config).Items {
+		field := item.Field()
+
+		value, err := format.GetConfigFieldString(configValue, field)
+		if err != nil {
+			return fail(failGeneratedURLDiffers, "the field %s cannot be written as text: %v", field.Name, err)
+		}
+
+		if value != "" {
+			props[field.Name] = value
+		}
+	}
+
+	if _, ok := config.(types.WebhookConfig); ok {
+		_, rest, _ := strings.Cut(fx.url, "://")
+		props["WebhookURL"] = "https://" + rest
+	}
+
+	service, err := new(router.ServiceRouter).NewService(fx.scheme)
+	require.NoError(t, err)
+
+	generated, err := (&basic.Generator{Input: strings.NewReader(""), Output: io.Discard}).Generate(service, props, nil)
+	if err != nil {
+		return fail(failGeneratedURLDiffers, "the generator failed: %v", err)
+	}
+
+	if got, want := generated.GetURL().String(), config.GetURL().String(); got != want {
+		return fail(failGeneratedURLDiffers, "generated %s instead of %s", got, want)
 	}
 
 	return failure{}

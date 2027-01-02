@@ -1,6 +1,7 @@
 package types
 
-// ConfigProp interface is used to de-/serialize structs from/to a string representation.
+// ConfigProp is implemented by the type of a config field that reads and writes
+// its own text.
 type ConfigProp interface {
 	// SetFromProp sets the receiver from its string representation.
 	//

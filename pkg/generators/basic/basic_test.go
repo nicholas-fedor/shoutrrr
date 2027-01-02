@@ -105,6 +105,19 @@ type propConfig struct {
 	Remark string `key:"note" optional:""`
 }
 
+// webhookConfig is set up from a webhook URL besides its fields.
+//
+// The embedded config provides the service config methods and is not prompted
+// for.
+type webhookConfig struct {
+	mockConfig
+
+	// webhookURL is the URL that SetWebhookURL set.
+	webhookURL string
+	// Zone is an optional field whose name sorts after WebhookURL.
+	Zone string `default:"none" key:"zone"`
+}
+
 // configService is a test service whose Config is a config of type C.
 //
 // The embedded service provides the service methods.
@@ -121,6 +134,9 @@ const generateTimeout = 5 * time.Second
 
 // errReadFailed is the error a failing input reader returns.
 var errReadFailed = errors.New("read failed")
+
+// errWebhookRejected is the error of a webhook URL that a webhookConfig rejects.
+var errWebhookRejected = errors.New("webhook rejected")
 
 func (m *mockConfig) Enums() map[string]types.EnumFormatter {
 	return nil
@@ -218,6 +234,32 @@ func (m *mockConfig) SetURL(u *url.URL) error {
 	m.url = u
 
 	return nil
+}
+
+// SetWebhookURL sets the webhook URL, and the zone as a URL that names it does.
+//
+// Parameters:
+//   - webhookURL: the URL, rejected when it is "invalid".
+//
+// Returns:
+//   - error: errWebhookRejected for a rejected URL.
+func (c *webhookConfig) SetWebhookURL(webhookURL string) error {
+	if webhookURL == "invalid" {
+		return errWebhookRejected
+	}
+
+	c.webhookURL = webhookURL
+	c.Zone = "from the webhook URL"
+
+	return nil
+}
+
+// WebhookURL returns the URL that SetWebhookURL set, as a path.
+//
+// Returns:
+//   - *url.URL: the URL.
+func (c *webhookConfig) WebhookURL() *url.URL {
+	return &url.URL{Path: c.webhookURL}
 }
 
 func (m *mockServiceConfig) GetID() string {
@@ -635,24 +677,24 @@ func TestGenerator_GenerateSkipsDeprecated(t *testing.T) {
 	assert.Empty(t, service.Config.OldName)
 }
 
-// TestFieldPrompt verifies that a question names the field and its default.
-func TestFieldPrompt(t *testing.T) {
+// TestQuestionPrompt verifies that a question names the setting and its default.
+func TestQuestionPrompt(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		field *format.FieldInfo
-		want  string
+		name     string
+		want     string
+		question question
 	}{
 		{
-			name:  "field with default",
-			field: &format.FieldInfo{Name: "Host", DefaultValue: "localhost"},
-			want:  "Host[localhost]:",
+			name:     "setting with default",
+			question: question{name: "Host", defaultValue: "localhost"},
+			want:     "Host[localhost]:",
 		},
 		{
-			name:  "field without default",
-			field: &format.FieldInfo{Name: "Port"},
-			want:  "Port:",
+			name:     "setting without default",
+			question: question{name: "Port"},
+			want:     "Port:",
 		},
 	}
 
@@ -660,7 +702,7 @@ func TestFieldPrompt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, fieldPrompt(tt.field))
+			assert.Equal(t, tt.want, tt.question.prompt())
 		})
 	}
 }
@@ -1033,6 +1075,66 @@ func TestGenerator_GeneratePropKeys(t *testing.T) {
 			assert.Equal(t, tt.want.Remark, service.Config.Remark)
 		})
 	}
+}
+
+// TestGenerator_GenerateWebhookURL verifies that a config that is set up from a
+// webhook URL is asked for it last, or takes it from a prop in any case. A
+// generation without one fails.
+func TestGenerator_GenerateWebhookURL(t *testing.T) {
+	t.Parallel()
+
+	// tests lists the input and the props with the webhook URL or the error they
+	// give.
+	tests := []struct {
+		props   map[string]string
+		wantErr error
+		name    string
+		input   string
+		want    string
+	}{
+		{name: "answer", input: "a zone\nhttps://example.com\n", want: "https://example.com"},
+		{name: "rejected answer", input: "a zone\ninvalid\n\nhttps://example.com\n", want: "https://example.com"},
+		{name: "prop", props: map[string]string{"webhookurl": "https://example.com"}, want: "https://example.com"},
+		{name: "prop in the setting's case", props: map[string]string{"WebhookURL": "https://example.com"}, want: "https://example.com"},
+		{name: "no answer", wantErr: ErrRequiredFieldMissing},
+		{name: "rejected prop", props: map[string]string{"webhookurl": "invalid"}, wantErr: errWebhookRejected},
+		{
+			name:    "two props",
+			props:   map[string]string{"webhookurl": "a", "WebhookURL": "b"},
+			wantErr: format.ErrConflictingKeys,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			service := &configService[webhookConfig]{Config: &webhookConfig{}}
+			g := &Generator{Input: strings.NewReader(tt.input), Output: io.Discard}
+
+			err := generateWithTimeout(t, g, service, tt.props)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, "WebhookURL")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, service.Config.webhookURL)
+			assert.Equal(t, "from the webhook URL", service.Config.Zone, "the webhook URL is set last")
+		})
+	}
+
+	t.Run("prop for a config without a webhook", func(t *testing.T) {
+		t.Parallel()
+
+		service := &configService[propConfig]{Config: &propConfig{}}
+		g := &Generator{Input: strings.NewReader(""), Output: io.Discard}
+
+		err := generateWithTimeout(t, g, service, map[string]string{"webhookurl": "https://example.com"})
+		require.ErrorIs(t, err, format.ErrInvalidConfigKey)
+	})
 }
 
 // generateWithTimeout runs Generate and fails the test when it does not return

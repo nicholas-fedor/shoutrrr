@@ -1,13 +1,10 @@
 package gotify
 
 import (
-	"encoding/json/v2"
 	"fmt"
-	"maps"
 	"net/url"
 	"strings"
 
-	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
 	"github.com/nicholas-fedor/shoutrrr/pkg/services/standard"
@@ -27,9 +24,9 @@ type Config struct {
 	// keeps the priority key at its default and the level param leaves it alone.
 	urlKeys
 
-	// Extras holds the custom key-value pairs sent with each message, parsed
-	// from JSON.
-	Extras map[string]any
+	// Extras holds the custom key-value pairs sent with each message. A URL
+	// holds them as a JSON object.
+	Extras Extras `desc:"Custom key-value pairs to send with each message, as a JSON object" key:"extras" optional:""`
 
 	// Token is the application token. Gotify 3.0 and later issue gtfya.
 	// tokens. Earlier versions issue 15-character tokens starting with A,
@@ -83,8 +80,8 @@ const (
 	Scheme = "gotify"
 )
 
-// extrasKey names the extras JSON in the URL query and the send params. It is
-// not a config key, so the query and the params are read for it directly.
+// extrasKey is the config key of [Config.Extras]. A send reads its param apart
+// from the others, since a malformed one does not fail the send.
 const extrasKey = "extras"
 
 // priorityKey is the config key of [Config.Priority].
@@ -118,8 +115,7 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 	return c.setURL(&resolver, serviceURL)
 }
 
-// getURL writes the config as a service URL, with the extras as JSON in the
-// query.
+// getURL writes the config as a service URL.
 //
 // Parameters:
 //   - resolver: the resolver that writes the config's keys into the query.
@@ -127,65 +123,12 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 // Returns:
 //   - *url.URL: the service URL.
 func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
-	query := format.BuildQuery(resolver)
-
-	if c.Extras != nil {
-		// Extras that cannot be written as JSON, such as a channel, are left
-		// out of the URL.
-		extrasJSON, err := json.Marshal(&c.Extras, jsonopts.Default)
-		if err == nil {
-			if query != "" {
-				query += "&"
-			}
-
-			query += "extras=" + url.QueryEscape(string(extrasJSON))
-		}
-	}
-
 	return &url.URL{
 		Host:     c.Host,
 		Scheme:   Scheme,
 		Path:     c.tokenPath(),
-		RawQuery: query,
+		RawQuery: format.BuildQuery(resolver),
 	}
-}
-
-// processQueryParameters processes query parameters from URL.
-// This function handles both standard configuration parameters and the special 'extras'
-// JSON parameter, setting appropriate config fields through the resolver or direct assignment.
-//
-// Parameters:
-//   - resolver: Configuration resolver for setting standard config properties
-//   - query: URL query parameters to process
-//
-// Returns:
-//   - error: [ErrExtrasParseFailed], or [ErrConfigPropertyFailed] wrapping
-//     the error of [format.ApplyQuery], which names the key, or nil.
-func (c *Config) processQueryParameters(
-	resolver *format.PropKeyResolver,
-	query url.Values,
-) error {
-	// extras holds JSON, which the config sets directly rather than through a
-	// config key.
-	if extras := query.Get(extrasKey); extras != "" {
-		c.Extras = make(map[string]any)
-
-		if err := json.Unmarshal([]byte(extras), &c.Extras, jsonopts.UserInput); err != nil {
-			return fmt.Errorf("%w: %w", ErrExtrasParseFailed, err)
-		}
-	}
-
-	configQuery := maps.Clone(query)
-	delete(configQuery, extrasKey)
-
-	if err := format.ApplyQuery(resolver, configQuery); err != nil {
-		return fmt.Errorf("%w: %w", ErrConfigPropertyFailed, err)
-	}
-
-	// A priority this URL sets under any spelling, even 0, is sent.
-	c.prioritySet = !resolver.KeepsDefault(c, nil, priorityKey)
-
-	return nil
 }
 
 // setURL updates the configuration from a URL representation.
@@ -205,9 +148,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 	if err := resolver.SetDefaultProps(c); err != nil {
 		return fmt.Errorf("setting default props: %w", err)
 	}
-
-	// The extras have no key, so they are cleared here.
-	c.Extras = nil
 
 	// Extract and clean the path from the URL
 	path := serviceURL.Path
@@ -232,10 +172,12 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 		return err
 	}
 
-	// Process query parameters to set remaining configuration fields
-	if err := c.processQueryParameters(resolver, query); err != nil {
-		return fmt.Errorf("failed to process query parameters: %w", err)
+	if err := format.ApplyQuery(resolver, query); err != nil {
+		return fmt.Errorf("%w: %w", ErrConfigPropertyFailed, err)
 	}
+
+	// A priority this URL sets under any spelling, even 0, is sent.
+	c.prioritySet = !resolver.KeepsDefault(c, nil, priorityKey)
 
 	return c.validate()
 }

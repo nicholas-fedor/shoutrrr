@@ -315,3 +315,96 @@ func TestConfigMaskedURL(t *testing.T) {
 		})
 	}
 }
+
+// TestConfigSetWebhookURL verifies that a webhook URL sets the webhook and the
+// settings that its query names. Its scheme decides TLS, and a URL without one
+// leaves that to the config and the query.
+func TestConfigSetWebhookURL(t *testing.T) {
+	t.Parallel()
+
+	// tests lists webhook URLs with the service URL of the config they give.
+	tests := []struct {
+		name       string
+		webhookURL string
+		want       string
+		disableTLS bool
+	}{
+		{name: "https", webhookURL: "https://user:pass@example.com:8443/hook?a=b", want: "generic://user:pass@example.com:8443/hook?a=b"},
+		{name: "http", webhookURL: "http://localhost:8080/hook", want: "generic://localhost:8080/hook?disabletls=Yes"},
+		{name: "scheme in capitals", webhookURL: "HTTP://localhost/hook", want: "generic://localhost/hook?disabletls=Yes"},
+		{name: "https with TLS disabled", webhookURL: "https://example.com/hook", disableTLS: true, want: "generic://example.com/hook"},
+		{name: "https with disabletls", webhookURL: "https://example.com/hook?disabletls=yes", want: "generic://example.com/hook"},
+		{name: "no scheme", webhookURL: "localhost:8080/hook", want: "generic://localhost:8080/hook"},
+		{name: "no scheme with TLS disabled", webhookURL: "localhost:8080/hook", disableTLS: true, want: "generic://localhost:8080/hook?disabletls=Yes"},
+		{name: "no scheme with disabletls", webhookURL: "localhost/hook?disabletls=yes", want: "generic://localhost/hook?disabletls=Yes"},
+		{
+			name:       "no scheme and a URL in the query",
+			webhookURL: "example.com/hook?next=http://example.org",
+			want:       "generic://example.com/hook?next=http%3A%2F%2Fexample.org",
+		},
+		{
+			name:       "settings, headers, and extra data",
+			webhookURL: "https://example.com/hook?template=json&@x-key=v&$source=s&__title=t",
+			want:       "generic://example.com/hook?%24source=s&%40X-Key=v&__title=t&template=json",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config, _ := DefaultConfig()
+			config.DisableTLS = tt.disableTLS
+
+			require.NoError(t, config.SetWebhookURL(tt.webhookURL))
+			assert.Equal(t, tt.want, config.GetURL().String())
+		})
+	}
+
+	t.Run("keeps the other settings", func(t *testing.T) {
+		t.Parallel()
+
+		config, _ := DefaultConfig()
+		config.Title, config.Template = "Kept", "replaced"
+
+		require.NoError(t, config.SetWebhookURL("https://example.com/hook?template=json"))
+		assert.Equal(t, "generic://example.com/hook?template=json&title=Kept", config.GetURL().String())
+	})
+}
+
+// TestConfigSetWebhookURLErrors verifies that a rejected webhook URL leaves the
+// config unchanged and that an unreadable one is not quoted in the error.
+func TestConfigSetWebhookURLErrors(t *testing.T) {
+	t.Parallel()
+
+	// tests lists webhook URLs with the error each gives.
+	tests := []struct {
+		wantErr    error
+		name       string
+		webhookURL string
+	}{
+		{name: "unreadable path", webhookURL: "https://example.com/s3cret%zz", wantErr: ErrInvalidWebhookURL},
+		{name: "another scheme", webhookURL: "ftp://example.com/s3cret", wantErr: ErrInvalidWebhookURL},
+		{name: "service URL", webhookURL: "generic://example.com/s3cret", wantErr: ErrInvalidWebhookURL},
+		{name: "empty scheme", webhookURL: "://example.com/s3cret", wantErr: ErrInvalidWebhookURL},
+		{name: "no host", webhookURL: "https:///s3cret", wantErr: ErrHostMissing},
+		{name: "empty", webhookURL: "", wantErr: ErrHostMissing},
+		{name: "invalid setting", webhookURL: "https://example.com/s3cret?title=Changed&skiptlsverify=maybe", wantErr: format.ErrInvalidBoolValue},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			const before = "generic://example.com/kept?title=Kept"
+
+			config := &Config{}
+			require.NoError(t, config.SetURL(parseTestURL(t, before)))
+
+			err := config.SetWebhookURL(tt.webhookURL)
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.NotContains(t, err.Error(), "s3cret")
+			assert.Equal(t, before, config.GetURL().String())
+		})
+	}
+}

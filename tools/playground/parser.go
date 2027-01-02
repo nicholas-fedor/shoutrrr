@@ -16,8 +16,8 @@ import (
 // parseURLString reads a Shoutrrr URL into its service name and config values.
 //
 // The URL is read by [router.ServiceRouter.Locate], which initializes the
-// service as the CLI's verify command does. For a config with a WebhookURL
-// method, such as generic's, the values also hold the webhook URL without its
+// service as the CLI's verify command does. For a config that is set up from a
+// webhook URL, such as Generic's, the values also hold that URL without its
 // scheme.
 //
 // Parameters:
@@ -39,12 +39,10 @@ func parseURLString(rawURL string) string {
 	configNode := format.GetConfigFormat(config)
 	values := extractConfigValues(config, configNode)
 
-	// Extract webhook URL for services that have it (e.g., generic).
-	// Display without scheme since the generic service uses DisableTLS
-	// to determine http vs https.
-	webhookDisplay := extractWebhookDisplay(reflect.ValueOf(config))
-	if webhookDisplay != "" {
-		values["WebhookURL"] = webhookDisplay
+	// The webhook URL has no scheme here, since DisableTLS holds whether it is
+	// http or https.
+	if webhook, ok := config.(types.WebhookConfig); ok {
+		values[webhookURLName] = webhookDisplay(config, webhook.WebhookURL())
 	}
 
 	data, err := json.Marshal(&parseResult{Service: scheme, Config: values}, jsonopts.Default)
@@ -144,49 +142,30 @@ func extractScheme(rawURL string) string {
 	return scheme
 }
 
-// extractWebhookDisplay returns a config's webhook URL without its scheme.
+// webhookDisplay returns a config's webhook URL without its scheme, as its host,
+// path, and query.
 //
-// The URL comes from the config's WebhookURL method, which must take no
-// arguments and return a *url.URL. It is written as its host, path, and query.
+// A query key that shares its name with a setting is escaped as in a service
+// URL, so generating a URL from the values does not read it as the setting.
 //
 // Parameters:
-//   - configValue: the config, as a reflect value.
+//   - config: the config, which holds the settings.
+//   - webhookURL: the config's webhook URL.
 //
 // Returns:
-//   - string: the webhook URL without its scheme, or empty when the config has
-//     no such method or the method returns nil.
-func extractWebhookDisplay(configValue reflect.Value) string {
-	method := configValue.MethodByName("WebhookURL")
-	if !method.IsValid() {
-		return ""
-	}
+//   - string: the webhook URL without its scheme.
+func webhookDisplay(config types.ServiceConfig, webhookURL *url.URL) string {
+	resolver := format.GetConfigQueryResolver(config)
+	query := format.BuildQueryWithCustomFields(resolver, webhookURL.Query())
 
-	// Validate method signature before calling.
-	methodType := method.Type()
-	if methodType.NumIn() != 0 || methodType.NumOut() != 1 {
-		return ""
-	}
-
-	// Validate output type is nillable (pointer or interface) before calling
-	// IsNil to avoid panic on non-nillable return types.
-	outKind := methodType.Out(0).Kind()
-	if outKind != reflect.Pointer && outKind != reflect.Interface {
-		return ""
-	}
-
-	results := method.Call(nil)
-	if len(results) != 1 || results[0].IsNil() {
-		return ""
-	}
-
-	webhookURL, ok := reflect.TypeAssert[*url.URL](results[0])
-	if !ok {
-		return ""
+	// The settings have values of their own.
+	for _, key := range resolver.QueryFields() {
+		query.Del(key)
 	}
 
 	display := webhookURL.Host + webhookURL.Path
-	if webhookURL.RawQuery != "" {
-		display += "?" + webhookURL.RawQuery
+	if len(query) > 0 {
+		display += "?" + query.Encode()
 	}
 
 	return display

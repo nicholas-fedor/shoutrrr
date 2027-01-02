@@ -18,8 +18,8 @@ var (
 	// ErrExtrasUnmarshalFailed indicates failure to unmarshal extras JSON.
 	ErrExtrasUnmarshalFailed = errors.New("failed to unmarshal extras JSON")
 
-	// ErrExtrasParseFailed indicates failure to parse extras JSON from URL query.
-	ErrExtrasParseFailed = errors.New("failed to parse extras JSON from URL query")
+	// ErrExtrasParseFailed indicates an extras setting that is not a JSON object.
+	ErrExtrasParseFailed = errors.New("failed to parse extras JSON")
 )
 
 // Send errors.
