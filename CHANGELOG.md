@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Name the provider hosts and where the key goes by @nicholas-fedor in [#2728](https://github.com/nicholas-fedor/shoutrrr/pull/2728)
 - Update hextra to v0.13.1 and remove the edit link workaround by @nicholas-fedor in [#2670](https://github.com/nicholas-fedor/shoutrrr/pull/2670)
 
+### Tests
+
+- Send every enum value in the contract checks by @nicholas-fedor in [#2755](https://github.com/nicholas-fedor/shoutrrr/pull/2755)
+
 ### Continuous Integration
 
 - Switch to install-cosign-action by @nicholas-fedor in [#2752](https://github.com/nicholas-fedor/shoutrrr/pull/2752)
