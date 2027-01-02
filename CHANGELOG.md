@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Build URLs for Generic, Gotify, and other services by @nicholas-fedor in [#2745](https://github.com/nicholas-fedor/shoutrrr/pull/2745)
 - Report a generated URL that the service rejects by @nicholas-fedor in [#2742](https://github.com/nicholas-fedor/shoutrrr/pull/2742)
 - Keep implicit TLS in generated xmpps URLs by @nicholas-fedor in [#2740](https://github.com/nicholas-fedor/shoutrrr/pull/2740)
 - Return a usable pushover url by @nicholas-fedor in [#2736](https://github.com/nicholas-fedor/shoutrrr/pull/2736)
