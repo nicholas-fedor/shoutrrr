@@ -126,6 +126,6 @@ A service whose config is set up from a webhook URL, such as Generic, works as f
 - Its config implements `types.WebhookConfig`.
 - The config schema lists a "WebhookURL" field for it.
 - Generating a URL passes that field's value to the config's `SetWebhookURL()` method after the other values.
-- Parsing a URL reads the field from the config's `WebhookURL()` method.
+- Parsing a URL fills the field from the config's `GetURL()` method, without the scheme and the settings.
 
 No service-specific code changes are needed — the playground uses Shoutrrr's public API.
