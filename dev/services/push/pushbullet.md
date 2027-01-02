@@ -10,7 +10,8 @@ pushbullet://__`API_TOKEN`__[/__`DEVICE`__/#__`CHANNEL`__/__`EMAIL`__]
 
 * __Token__ (__Required__)
 <br>URL part: Host
-* __Targets__ (__Required__)
+* __Targets__ - Devices, e-mail addresses, or #channels to push to. All devices when left out
+  Default: *empty*
 <br>URL part: Path
 
 ### Query/Param Props

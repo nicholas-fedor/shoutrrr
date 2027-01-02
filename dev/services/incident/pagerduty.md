@@ -23,18 +23,23 @@ The service supports rich incident context including custom details, links to re
 
 Props can be given in the params argument or in the URL query, as `?key=value&key=value`.
 
-* __client__ - The name of the monitoring client that is triggering this event (__Required__)
-
-* __client_url__ - The URL of the monitoring client that is triggering this event (__Required__)
-
-* __contexts__ - Additional context links or images (__Required__)
-
-* __dedup_key__ - Identifies the alert, at most 255 characters. Acknowledge and resolve events need it (__Required__)
-
-* __details__ - Additional details about the incident (JSON string that will be parsed into an object) (__Required__)
-
 * __action__ - The type of event (trigger, acknowledge, or resolve)
   Default: `trigger`
+
+* __client__ - The name of the monitoring client that is triggering this event
+  Default: *empty*
+
+* __client_url__ - The URL of the monitoring client that is triggering this event
+  Default: *empty*
+
+* __contexts__ - Additional context links or images
+  Default: *empty*
+
+* __dedup_key__ - Identifies the alert, at most 255 characters. Acknowledge and resolve events need it
+  Default: *empty*
+
+* __details__ - Additional details about the incident (JSON string that will be parsed into an object)
+  Default: *empty*
 
 * __severity__ - The perceived severity of the status the event (critical, error, warning, or info); required
   Default: `error`

@@ -43,6 +43,7 @@ The default generator that dynamically prompts for service configuration fields.
 - Reads each answer as a service URL reads the field. An enum field takes one of its names. A number may use a `0x` or `#` prefix for base 16. The generator reports an invalid answer and asks for the field again until it gets a valid one. Input that ends first fails the generation.
 - Takes a field's default for a blank answer and asks again when a required field is left blank. When input ends, an optional field takes its default. A required field without a value then fails the generation.
 - Integrates with `-p` properties to skip prompts for prefilled fields. A property names its field by one of the field's URL query keys or by the field's name, in any case. A property answers its field even when empty. The generator reports a property whose value is invalid and prompts for the field instead.
+- Asks for the webhook address of the [Generic service](../../../services/specialized/generic/#generating-a-url) last, as `WebhookURL`. The `webhookurl` property answers it. Its scheme and the settings in its query replace the answers before it.
 - Fails before asking anything when a property names no field, or when two properties name the same field.
 - Reads no arguments. Any argument fails before anything is asked.
 

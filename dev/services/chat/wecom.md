@@ -16,9 +16,11 @@ Props can be given in the params argument or in the URL query, as `?key=value&ke
 
 * __key__ - Bot webhook key (__Required__)
 
-* __mentioned_list__ - Users to mention (comma-separated) (__Required__)
+* __mentioned_list__ - Users to mention (comma-separated)
+  Default: *empty*
 
-* __mentioned_mobile_list__ - Mobile numbers to mention (comma-separated) (__Required__)
+* __mentioned_mobile_list__ - Mobile numbers to mention (comma-separated)
+  Default: *empty*
 
 
 - `KEY`: The webhook key from your WeChat Work bot (required). It consists of letters, digits, hyphens, and underscores, and a `key` query parameter or send param replaces it.

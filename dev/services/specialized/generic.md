@@ -97,6 +97,17 @@ generic+https://example.com/api/v1/postStuff
 generic+https://example.com/api/v1/postStuff
 ```
 
+## Generating a URL
+
+The `shoutrrr generate generic` command and the docs playground build the service URL from the webhook address.
+Enter the address as `WebhookURL`, with or without its scheme.
+An `http://` or `https://` scheme decides whether TLS is used, whatever `DisableTLS` says.
+An address without a scheme leaves that to `DisableTLS`.
+
+```bash
+shoutrrr generate generic -p webhookurl=https://example.com/api/v1/postStuff
+```
+
 ## Forwarded query variables
 
 All query variables that are not listed in the [Query/Param Props](#queryparam-props) section will be forwarded to the target endpoint.
