@@ -5,8 +5,6 @@
 package mocks
 
 import (
-	"net/url"
-
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -93,52 +91,6 @@ func (_c *MockWebhookConfig_SetWebhookURL_Call) Return(err error) *MockWebhookCo
 }
 
 func (_c *MockWebhookConfig_SetWebhookURL_Call) RunAndReturn(run func(webhookURL string) error) *MockWebhookConfig_SetWebhookURL_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// WebhookURL provides a mock function for the type MockWebhookConfig
-func (_mock *MockWebhookConfig) WebhookURL() *url.URL {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for WebhookURL")
-	}
-
-	var r0 *url.URL
-	if returnFunc, ok := ret.Get(0).(func() *url.URL); ok {
-		r0 = returnFunc()
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*url.URL)
-		}
-	}
-	return r0
-}
-
-// MockWebhookConfig_WebhookURL_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WebhookURL'
-type MockWebhookConfig_WebhookURL_Call struct {
-	*mock.Call
-}
-
-// WebhookURL is a helper method to define mock.On call
-func (_e *MockWebhookConfig_Expecter) WebhookURL() *MockWebhookConfig_WebhookURL_Call {
-	return &MockWebhookConfig_WebhookURL_Call{Call: _e.mock.On("WebhookURL")}
-}
-
-func (_c *MockWebhookConfig_WebhookURL_Call) Run(run func()) *MockWebhookConfig_WebhookURL_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *MockWebhookConfig_WebhookURL_Call) Return(uRL *url.URL) *MockWebhookConfig_WebhookURL_Call {
-	_c.Call.Return(uRL)
-	return _c
-}
-
-func (_c *MockWebhookConfig_WebhookURL_Call) RunAndReturn(run func() *url.URL) *MockWebhookConfig_WebhookURL_Call {
 	_c.Call.Return(run)
 	return _c
 }
