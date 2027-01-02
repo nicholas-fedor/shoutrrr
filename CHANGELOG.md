@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Name the provider hosts and where the key goes by @nicholas-fedor in [#2728](https://github.com/nicholas-fedor/shoutrrr/pull/2728)
 - Update hextra to v0.13.1 and remove the edit link workaround by @nicholas-fedor in [#2670](https://github.com/nicholas-fedor/shoutrrr/pull/2670)
 
+### Continuous Integration
+
+- Switch to install-cosign-action by @nicholas-fedor in [#2752](https://github.com/nicholas-fedor/shoutrrr/pull/2752)
+
 ### Chores
 
 - Restore the upstream copyright notice in the license by @nicholas-fedor in [#2747](https://github.com/nicholas-fedor/shoutrrr/pull/2747)
