@@ -398,7 +398,7 @@ const (
 	failUnknownKeyAccepted                      // a URL with an unknown query key was not rejected
 	failGeneratedURLDiffers                     // the basic generator gave no URL or another one
 	failUncheckedConfig                         // a send with an invalid config succeeded or made a request or dial
-	failReadBackDiffers                         // a send did not do what a send with the config read back from its URL does
+	failReadBackDiffers                         // a config read back from its URL lost an enum value or sent differently
 	failPathSegmentLeft                         // a config value left its segment of a request path
 	failEmptyElementKept                        // a list with an empty element read back or sent unlike the list without it
 	failRedirectAccepted                        // a send answered with a redirect status succeeded
@@ -505,7 +505,14 @@ var basicCredentials = regexp.MustCompile(`Basic ([A-Za-z0-9+/]+=*)`)
 // checked_config check gives each enum field in turn.
 //
 // One lies below every enum and one past the last value of each.
-var undefinedEnumValues = []int64{-1, 99}
+var undefinedEnumValues = []int{-1, 99}
+
+// inferredEnumFields lists, by scheme, the enum fields whose value 0 leaves the
+// choice to the service. The send_like_read_back check lets such a field read
+// back with the value that the service chose.
+var inferredEnumFields = map[string][]string{
+	"smtp": {"Auth"},
+}
 
 // listSamples gives, by scheme and field, the element the empty_list_elements
 // check gives a string-list field that the fixture leaves empty and that does
@@ -2995,10 +3002,9 @@ func otherValue(value reflect.Value) (reflect.Value, bool) {
 }
 
 // runCheckedConfig verifies that a service checks the config of each send as
-// reading a service URL checks it. It sends with the zero value of the
-// service's config type, as a caller building one in code would leave it. It
-// then sends with the fixture's config with each set field cleared in turn.
-// Last come copies of that config with an enum field outside its enum.
+// reading a service URL checks it. It sends with the configs of
+// [configVariants], such as the zero value of the service's config type, as a
+// caller building one in code would leave it.
 // When reading such a config's own URL back fails, the send must fail too. It
 // must fail without a panic and before any request or dial. The check skips a
 // service without an exported Config field.
@@ -3038,6 +3044,10 @@ func runCheckedConfig(t *testing.T, fx *fixture) failure {
 // do what a send with the config read back does, as [sameSends] judges it. A
 // default that reading a URL applies, such as a host or port, then applies to
 // a config built in code too.
+//
+// Each enum field must also read back unchanged, because a send that stops at
+// the dial does not show a changed value. [inferredEnumFields] lists the
+// exceptions.
 func runSendLikeReadBack(t *testing.T, fx *fixture) failure {
 	t.Helper()
 
@@ -3049,6 +3059,19 @@ func runSendLikeReadBack(t *testing.T, fx *fixture) failure {
 	for _, variant := range variants {
 		if variant.readBackErr != nil {
 			continue
+		}
+
+		for name := range variant.config.Enums() {
+			set := reflect.ValueOf(variant.config).Elem().FieldByName(name).Int()
+			readBack := reflect.ValueOf(variant.readBack).Elem().FieldByName(name).Int()
+
+			if set == 0 && slices.Contains(inferredEnumFields[fx.scheme], name) {
+				continue
+			}
+
+			if readBack != set {
+				return fail(failReadBackDiffers, "%s reads back from its URL with %s set to %d", variant.name, name, readBack)
+			}
 		}
 
 		send, result := sendVariant(t, fx, variant.config)
@@ -4006,10 +4029,10 @@ func configField(service types.Service) (reflect.Value, bool) {
 //
 // They are the zero config of the service's config type and the fixture's
 // config with each set exported field cleared in turn. Then come the fixture's
-// config with each enum field set to each of [undefinedEnumValues]. The
-// variants of [deprecatedVariants] follow, then the fixture's config with its
-// Host field set to each of [invalidHosts], and last the variants of
-// [subpathVariants].
+// config with each enum field set to each value of its enum and to each of
+// [undefinedEnumValues]. The variants of [deprecatedVariants] follow, then the
+// fixture's config with its Host field set to each of [invalidHosts], and last
+// the variants of [subpathVariants].
 //
 // Parameters:
 //   - t: the test.
@@ -4140,8 +4163,8 @@ func subpathVariants(t *testing.T, config types.ServiceConfig, fields []string) 
 	return variants
 }
 
-// enumVariants returns copies of a config with each enum field set to each of
-// [undefinedEnumValues], in field name order.
+// enumVariants returns copies of a config with each enum field set to each
+// value of its enum and to each of [undefinedEnumValues], in field name order.
 //
 // Parameters:
 //   - t: the test.
@@ -4156,14 +4179,21 @@ func enumVariants(t *testing.T, config types.ServiceConfig) []configVariant {
 	variants := make([]configVariant, 0, len(enums)*len(undefinedEnumValues))
 
 	for _, name := range slices.Sorted(maps.Keys(enums)) {
-		for _, undefined := range undefinedEnumValues {
+		enum := enums[name]
+		values := slices.Clone(undefinedEnumValues)
+
+		for _, valueName := range enum.Names() {
+			values = append(values, enum.Parse(valueName))
+		}
+
+		for _, value := range values {
 			// The format package reads only int fields as enums.
 			changed := cloneConfig(t, config)
-			reflect.ValueOf(changed).Elem().FieldByName(name).SetInt(undefined)
+			reflect.ValueOf(changed).Elem().FieldByName(name).SetInt(int64(value))
 
 			variants = append(variants, configVariant{
 				config: changed,
-				name:   fmt.Sprintf("the fixture's config with %s set to %d", name, undefined),
+				name:   fmt.Sprintf("the fixture's config with %s set to %d (%s)", name, value, enum.Print(value)),
 			})
 		}
 	}
