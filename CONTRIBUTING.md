@@ -465,6 +465,8 @@ Every service follows the same rules, so services behave alike for users and for
   The configs also include the fixture's config with each server subpath field set to a path without a leading slash, both with its host and without one.
   The configs also include the fixture's config with each deprecated field set in code and its replacement cleared.
   Reading such a config's URL back moves the value into the replacement, so the send must do the same.
+  Each enum field is also set to each value of its enum, and that value must read back unchanged.
+  Add a field whose value 0 leaves the choice to the service, such as SMTP's `auth`, to the check's list of exceptions.
 - The `path_segments` contract check sets each string config field to values with slashes, dot segments, `?`, and `#`.
   It builds them on a plain value that reaches a request URL.
   That value is a marker, or the fixture's own value for a field that rejects the marker.
