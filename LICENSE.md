@@ -1,6 +1,8 @@
 MIT License
 
-Copyright (c) 2026 Nicholas Fedor
+Copyright (c) 2019 Containrrr
+
+Copyright (c) 2027 Nicholas Fedor
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
