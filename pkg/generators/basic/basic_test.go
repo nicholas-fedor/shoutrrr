@@ -254,14 +254,6 @@ func (c *webhookConfig) SetWebhookURL(webhookURL string) error {
 	return nil
 }
 
-// WebhookURL returns the URL that SetWebhookURL set, as a path.
-//
-// Returns:
-//   - *url.URL: the URL.
-func (c *webhookConfig) WebhookURL() *url.URL {
-	return &url.URL{Path: c.webhookURL}
-}
-
 func (m *mockServiceConfig) GetID() string {
 	return "mockID"
 }
