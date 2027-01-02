@@ -218,8 +218,9 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(s.Config, params))
 
 	// The extras param is read below, where a malformed one does not fail the
-	// send.
-	if err := format.ApplyParams(&s.pkr, &config, params, extrasKey); err != nil {
+	// send. Extras in two spellings fail here, so the one found is the only one.
+	extrasParamKey, extrasValue := extrasParam(params)
+	if err := format.ApplyParams(&s.pkr, &config, params, extrasParamKey); err != nil {
 		return config, fmt.Errorf("failed to update config from params: %w", err)
 	}
 
@@ -240,7 +241,7 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 		})
 	}
 
-	extras, err := parseExtras(params, &config)
+	extras, err := parseExtras(extrasValue, config.Extras)
 	if err != nil {
 		s.LogAttrs(ctx, slog.LevelWarn, "extras param not parsed, using the configured extras",
 			slog.Any(logging.KeyError, err))

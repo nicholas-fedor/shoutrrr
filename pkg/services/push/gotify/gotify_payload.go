@@ -1,6 +1,8 @@
 package gotify
 
 import (
+	"strings"
+
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
@@ -30,30 +32,49 @@ func newMessageRequest(message string, config *Config) *MessageRequest {
 	return &withPriority.request
 }
 
-// parseExtras returns the extras param parsed as a JSON object, or the
-// configured extras when the params set none.
+// extrasParam returns the extras param of a send under the key it was given,
+// which matches in any case as the other params do.
 //
 // Parameters:
-//   - params: the send params, which may hold the extras param as JSON.
-//   - config: the config with the configured extras.
+//   - params: the send params, or nil.
 //
 // Returns:
-//   - Extras: the extras for this send.
-//   - error: [ErrExtrasUnmarshalFailed] when the extras param is not a JSON
-//     object.
-func parseExtras(params *types.Params, config *Config) (Extras, error) {
+//   - key: the key as the params spell it, or "extras" when they hold none.
+//   - value: the param's value, or empty when the params hold none.
+func extrasParam(params *types.Params) (key, value string) { //nolint:nonamedreturns // Same-type returns need names.
 	if params != nil {
-		var extras Extras
-		if err := extras.SetFromProp((*params)[extrasKey]); err != nil {
-			return nil, ErrExtrasUnmarshalFailed
-		}
-
-		// A missing or empty param sets no extras, as null does, so the
-		// configured ones apply.
-		if extras != nil {
-			return extras, nil
+		for paramKey, paramValue := range *params {
+			// The length check rules out the letters outside ASCII that fold to
+			// ASCII ones, such as the long s, since they take more bytes.
+			if len(paramKey) == len(extrasKey) && strings.EqualFold(paramKey, extrasKey) {
+				return paramKey, paramValue
+			}
 		}
 	}
 
-	return config.Extras, nil
+	return extrasKey, ""
+}
+
+// parseExtras returns the extras param parsed as a JSON object, or the
+// configured extras when the param sets none.
+//
+// Parameters:
+//   - param: the value of the extras param, or empty for none.
+//   - configured: the configured extras.
+//
+// Returns:
+//   - Extras: the extras for this send.
+//   - error: [ErrExtrasUnmarshalFailed] when the param is not a JSON object.
+func parseExtras(param string, configured Extras) (Extras, error) {
+	var extras Extras
+	if err := extras.SetFromProp(param); err != nil {
+		return nil, ErrExtrasUnmarshalFailed
+	}
+
+	// An empty or null param sets no extras.
+	if extras == nil {
+		return configured, nil
+	}
+
+	return extras, nil
 }

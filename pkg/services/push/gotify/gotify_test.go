@@ -187,6 +187,9 @@ func TestInitialize(t *testing.T) {
 func TestSend(t *testing.T) {
 	t.Parallel()
 
+	// extrasURL configures extras for the sends whose params may replace them.
+	extrasURL := testServiceURL + "?extras=" + url.QueryEscape(`{"client::display":{"contentType":"text/plain"}}`)
+
 	// tests lists sends with the request each should produce.
 	tests := []struct {
 		params   *types.Params
@@ -284,7 +287,7 @@ func TestSend(t *testing.T) {
 		},
 		{
 			name:     "extras in the URL",
-			rawURL:   testServiceURL + "?extras=" + url.QueryEscape(`{"client::display":{"contentType":"text/plain"}}`),
+			rawURL:   extrasURL,
 			message:  "Hello",
 			wantURL:  testEndpoint,
 			wantKey:  testToken,
@@ -292,7 +295,7 @@ func TestSend(t *testing.T) {
 		},
 		{
 			name:     "extras param over the URL extras",
-			rawURL:   testServiceURL + "?extras=" + url.QueryEscape(`{"client::display":{"contentType":"text/plain"}}`),
+			rawURL:   extrasURL,
 			params:   &types.Params{"extras": `{"client::display":{"contentType":"text/markdown"}}`},
 			message:  "Hello",
 			wantURL:  testEndpoint,
@@ -301,8 +304,44 @@ func TestSend(t *testing.T) {
 		},
 		{
 			name:     "invalid extras param",
-			rawURL:   testServiceURL + "?extras=" + url.QueryEscape(`{"client::display":{"contentType":"text/plain"}}`),
+			rawURL:   extrasURL,
 			params:   &types.Params{"extras": "{invalid"},
+			message:  "Hello",
+			wantURL:  testEndpoint,
+			wantKey:  testToken,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","extras":{"client::display":{"contentType":"text/plain"}}}`,
+		},
+		{
+			name:     "extras param in another case",
+			rawURL:   extrasURL,
+			params:   &types.Params{"Extras": `{"client::display":{"contentType":"text/markdown"}}`},
+			message:  "Hello",
+			wantURL:  testEndpoint,
+			wantKey:  testToken,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","extras":{"client::display":{"contentType":"text/markdown"}}}`,
+		},
+		{
+			name:     "invalid extras param in another case",
+			rawURL:   extrasURL,
+			params:   &types.Params{"Extras": "{invalid"},
+			message:  "Hello",
+			wantURL:  testEndpoint,
+			wantKey:  testToken,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","extras":{"client::display":{"contentType":"text/plain"}}}`,
+		},
+		{
+			name:     "null extras param in another case",
+			rawURL:   extrasURL,
+			params:   &types.Params{"Extras": "null"},
+			message:  "Hello",
+			wantURL:  testEndpoint,
+			wantKey:  testToken,
+			wantBody: `{"message":"Hello","title":"Shoutrrr notification","extras":{"client::display":{"contentType":"text/plain"}}}`,
+		},
+		{
+			name:     "empty extras param in another case",
+			rawURL:   extrasURL,
+			params:   &types.Params{"Extras": ""},
 			message:  "Hello",
 			wantURL:  testEndpoint,
 			wantKey:  testToken,
@@ -408,8 +447,8 @@ func TestSendLogsDroppedParams(t *testing.T) {
 		logs.String())
 }
 
-// TestSendValidation verifies that a send rejects an empty message or an
-// unknown param before any request.
+// TestSendValidation verifies that a send rejects an empty message, an unknown
+// param, or a param in two spellings before any request.
 func TestSendValidation(t *testing.T) {
 	t.Parallel()
 
@@ -423,6 +462,7 @@ func TestSendValidation(t *testing.T) {
 	}{
 		{name: "empty message", rawURL: testServiceURL, wantErr: ErrEmptyMessage},
 		{name: "unknown param", rawURL: testServiceURL, params: &types.Params{"unknown": "value"}, message: "Hello", wantErr: format.ErrInvalidConfigKey},
+		{name: "extras param in two spellings", rawURL: testServiceURL, params: &types.Params{"extras": "{}", "Extras": "{}"}, message: "Hello", wantErr: format.ErrConflictingKeys},
 	}
 
 	for _, tt := range tests {

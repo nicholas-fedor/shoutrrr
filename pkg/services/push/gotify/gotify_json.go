@@ -103,12 +103,16 @@ func (e *Extras) MarshalJSONTo(enc *jsontext.Encoder) error {
 //   - error: an error wrapping [ErrExtrasParseFailed] when the value is not a
 //     JSON object. The extras are then unchanged.
 func (e *Extras) SetFromProp(propValue string) error {
-	var extras map[string]any
+	// Decoding moves the map to the heap, which an empty value does not need.
+	if propValue == "" {
+		*e = nil
 
-	if propValue != "" {
-		if err := json.Unmarshal([]byte(propValue), &extras, jsonopts.UserInput); err != nil {
-			return fmt.Errorf("%w: %w", ErrExtrasParseFailed, err)
-		}
+		return nil
+	}
+
+	var extras map[string]any
+	if err := json.Unmarshal([]byte(propValue), &extras, jsonopts.UserInput); err != nil {
+		return fmt.Errorf("%w: %w", ErrExtrasParseFailed, err)
 	}
 
 	*e = extras
