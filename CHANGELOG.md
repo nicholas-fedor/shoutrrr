@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Remove the unused WebhookURL from WebhookConfig by @nicholas-fedor in [#2751](https://github.com/nicholas-fedor/shoutrrr/pull/2751)
 - Write the error of a refused request in one place by @nicholas-fedor in [#2700](https://github.com/nicholas-fedor/shoutrrr/pull/2700)
 - Share the check for success replies a service does not need by @nicholas-fedor in [#2692](https://github.com/nicholas-fedor/shoutrrr/pull/2692)
 
