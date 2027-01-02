@@ -16,10 +16,10 @@ type Config struct {
 	// Key is the bot's webhook key, written as the host of the service URL.
 	Key string `desc:"Bot webhook key" key:"key" sensitive:"true"`
 	// MentionedList is the comma-separated user IDs to mention.
-	MentionedList string `desc:"Users to mention (comma-separated)" key:"mentioned_list"`
+	MentionedList string `desc:"Users to mention (comma-separated)" key:"mentioned_list" optional:""`
 	// MentionedMobileList is the comma-separated mobile numbers of the users
 	// to mention.
-	MentionedMobileList string `desc:"Mobile numbers to mention (comma-separated)" key:"mentioned_mobile_list"`
+	MentionedMobileList string `desc:"Mobile numbers to mention (comma-separated)" key:"mentioned_mobile_list" optional:""`
 }
 
 // Scheme is the identifier for the WeCom service protocol.

@@ -120,10 +120,12 @@ The playground is a page of the Hugo docs site:
 
 ## Adding Service Support
 
-The playground supports all Shoutrrr services automatically. Special handling exists for services with unexported `*url.URL` fields (e.g., generic):
+The playground supports all Shoutrrr services automatically.
+A service whose config is set up from a webhook URL, such as Generic, works as follows:
 
-- A synthetic "WebhookURL" field is added to the config schema
-- The `SetURL()` method is called via reflection to initialize the config
-- The webhook URL is extracted via the `WebhookURL()` method when parsing
+- Its config implements `types.WebhookConfig`.
+- The config schema lists a "WebhookURL" field for it.
+- Generating a URL passes that field's value to the config's `SetWebhookURL()` method after the other values.
+- Parsing a URL reads the field from the config's `WebhookURL()` method.
 
 No service-specific code changes are needed — the playground uses Shoutrrr's public API.

@@ -161,7 +161,8 @@ func GetConfigFormat(config types.ServiceConfig) *ContainerNode {
 // SetConfigField updates a config field with a deserialized value from a string.
 //
 // Enum, duration, string, integer, bool, map, struct, slice, and array fields
-// can be set. Fields of any other kind fail.
+// can be set. A field of a type that implements [types.ConfigProp] reads its
+// own text, which a struct needs. Fields of any other kind fail.
 //
 // Parameters:
 //   - config: the config struct value, which must be settable.
@@ -182,6 +183,10 @@ func SetConfigField(config reflect.Value, field *FieldInfo, inputValue string) (
 		return setDurationField(configField, inputValue)
 	}
 
+	if field.configProp {
+		return setPropField(configField, field, inputValue)
+	}
+
 	switch field.Type.Kind() {
 	case reflect.String:
 		configField.SetString(inputValue)
@@ -196,7 +201,7 @@ func SetConfigField(config reflect.Value, field *FieldInfo, inputValue string) (
 	case reflect.Map:
 		return setMapField(configField, field, inputValue)
 	case reflect.Struct:
-		return setStructField(configField, field, inputValue)
+		return setPropField(configField, field, inputValue)
 	case reflect.Slice, reflect.Array:
 		return setSliceOrArrayField(configField, field, inputValue)
 	case reflect.Invalid,
@@ -369,17 +374,17 @@ func setMapField(configField reflect.Value, field *FieldInfo, inputValue string)
 	return true, nil
 }
 
-// setStructField sets a struct field from its text.
+// setPropField sets a field from the text that its [types.ConfigProp] reads.
 //
 // Parameters:
 //   - configField: the field to set.
 //   - field: the field's info, with its type.
-//   - inputValue: the field's value, as its [types.ConfigProp] reads it.
+//   - inputValue: the field's value.
 //
 // Returns:
 //   - bool: true when the field was set.
 //   - error: the error from [GetConfigPropFromString], or nil.
-func setStructField(configField reflect.Value, field *FieldInfo, inputValue string) (bool, error) {
+func setPropField(configField reflect.Value, field *FieldInfo, inputValue string) (bool, error) {
 	valuePtr, err := GetConfigPropFromString(field.Type, inputValue)
 	if err != nil {
 		return false, err

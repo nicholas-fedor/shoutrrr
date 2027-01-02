@@ -58,6 +58,9 @@ gotify://gotify.example.com/TOKEN?extras=%7B%22image%22%3A%22https%3A%2F%2Fexamp
 
 This includes an image URL in the notification.
 
+The JSON is percent-encoded in the URL.
+The `shoutrrr generate gotify` command and the docs playground take it as plain JSON and encode it.
+
 ### Disable TLS
 
 The `disabletls` parameter can be set to `yes` to disable TLS entirely, forcing the use of HTTP instead of HTTPS. This is useful for:
@@ -285,7 +288,7 @@ gotify://gotify.example.com/TOKEN?skiptlsverify=yes
 
 ##### Malformed Extras JSON
 
-**Error**: `failed to parse extras JSON from URL query` when the URL is read.
+**Error**: `failed to parse extras JSON` when the URL is read.
 A malformed extras param does not fail the send.
 It logs the warning `extras param not parsed, using the configured extras` with a `failed to unmarshal extras JSON` error.
 The send then uses the configured extras.

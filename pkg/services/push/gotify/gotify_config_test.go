@@ -115,6 +115,7 @@ func TestConfigSetURL(t *testing.T) {
 				Extras: map[string]any{"client::display": map[string]any{"contentType": "text/markdown"}},
 			},
 		},
+		{name: "null extras", rawURL: testServiceURL + "?extras=null", want: Config{Host: testHost, Token: testToken, Title: defaultTitle, UseHeader: true}},
 		{name: "empty extras", rawURL: testServiceURL + "?extras=", want: Config{Host: testHost, Token: testToken, Title: defaultTitle, UseHeader: true}},
 		{
 			name:   "extras with a repeated key keep the last",
@@ -221,8 +222,14 @@ func TestConfigGetURL(t *testing.T) {
 				Extras:      map[string]any{"client::display": map[string]any{"contentType": "text/markdown"}},
 				prioritySet: true,
 			},
-			want: testServiceURL + "?date=2023-12-25T10%3A00%3A00Z&disabletls=Yes&priority=5&skiptlsverify=Yes&title=Backup&useheader=No" +
-				"&extras=" + url.QueryEscape(`{"client::display":{"contentType":"text/markdown"}}`),
+			want: testServiceURL + "?date=2023-12-25T10%3A00%3A00Z&disabletls=Yes" +
+				"&extras=" + url.QueryEscape(`{"client::display":{"contentType":"text/markdown"}}`) +
+				"&priority=5&skiptlsverify=Yes&title=Backup&useheader=No",
+		},
+		{
+			name:   "empty extras",
+			config: Config{Host: testHost, Token: testToken, Title: defaultTitle, UseHeader: true, Extras: Extras{}},
+			want:   testServiceURL + "?extras=" + url.QueryEscape("{}"),
 		},
 		{name: "priority the URL set to 0", rawURL: testServiceURL + "?priority=0", want: testServiceURL + "?priority=0"},
 		{name: "title the URL set to its default", rawURL: testServiceURL + "?title=" + url.QueryEscape(defaultTitle), want: testServiceURL},
@@ -349,6 +356,6 @@ func TestConfigQueryResolver(t *testing.T) {
 
 	assert.Empty(t, config.Enums())
 	assert.Equal(t,
-		[]string{"date", "disabletls", "insecureskipverify", "priority", "skiptlsverify", "title", "useheader"},
+		[]string{"date", "disabletls", "extras", "insecureskipverify", "priority", "skiptlsverify", "title", "useheader"},
 		format.GetConfigQueryResolver(config).QueryFields())
 }

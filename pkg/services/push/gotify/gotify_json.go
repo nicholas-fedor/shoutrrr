@@ -4,6 +4,9 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+
+	"github.com/nicholas-fedor/shoutrrr/internal/jsonopts"
+	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
 // MessageRequest is a message for the Gotify message endpoint, sent as the
@@ -43,6 +46,27 @@ type responseError struct {
 	Code uint64 `json:"errorCode"`
 }
 
+// Compile-time check that the extras read and write their own text.
+var _ types.ConfigProp = (*Extras)(nil)
+
+// GetPropValue returns the extras as a JSON object.
+//
+// Returns:
+//   - string: the JSON object, or empty for nil extras.
+//   - error: an error encoding a value of the extras, such as a channel.
+func (e *Extras) GetPropValue() (string, error) {
+	if *e == nil {
+		return "", nil
+	}
+
+	data, err := json.Marshal(e, jsonopts.Default)
+	if err != nil {
+		return "", fmt.Errorf("encoding extras: %w", err)
+	}
+
+	return string(data), nil
+}
+
 // Error implements the error interface for responseError.
 // This method formats the error information into a consistent error message
 // that can be returned as a standard Go error.
@@ -68,4 +92,26 @@ func (e *Extras) MarshalJSONTo(enc *jsontext.Encoder) error {
 	var extras any = map[string]any(*e)
 
 	return json.MarshalEncode(enc, &extras) //nolint:wrapcheck // json adds the value's path to its own error, and a wrapped one would hide it.
+}
+
+// SetFromProp sets the extras from a JSON object.
+//
+// Parameters:
+//   - propValue: the JSON object. An empty value or null sets nil extras.
+//
+// Returns:
+//   - error: an error wrapping [ErrExtrasParseFailed] when the value is not a
+//     JSON object. The extras are then unchanged.
+func (e *Extras) SetFromProp(propValue string) error {
+	var extras map[string]any
+
+	if propValue != "" {
+		if err := json.Unmarshal([]byte(propValue), &extras, jsonopts.UserInput); err != nil {
+			return fmt.Errorf("%w: %w", ErrExtrasParseFailed, err)
+		}
+	}
+
+	*e = extras
+
+	return nil
 }

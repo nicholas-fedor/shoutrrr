@@ -12,9 +12,9 @@ import (
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
-// urlTypeName is the reflected type name for *url.URL fields,
-// used to identify services that require a webhook URL.
-const urlTypeName = "*url.URL"
+// webhookURLName is the name of the value that holds the webhook URL of a config
+// that is set up from one.
+const webhookURLName = "WebhookURL"
 
 // classifyType returns a human-readable type string for typ.
 //

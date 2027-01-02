@@ -3,6 +3,7 @@ package generic
 import (
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/nicholas-fedor/shoutrrr/internal/serviceurl"
 	"github.com/nicholas-fedor/shoutrrr/pkg/format"
@@ -50,11 +51,16 @@ const (
 	Scheme = "generic"
 	// DefaultWebhookScheme is the webhook scheme unless TLS is disabled.
 	DefaultWebhookScheme = "https"
+	// insecureWebhookScheme is the webhook scheme when TLS is disabled.
+	insecureWebhookScheme = "http"
 	// plainContentType is the default content type without a template.
 	plainContentType = "text/plain"
 	// templateContentType is the default content type with a template.
 	templateContentType = "application/json"
 )
+
+// Compile-time check that a URL generator can ask for the webhook URL.
+var _ types.WebhookConfig = (*Config)(nil)
 
 // DefaultConfig creates a new Config with default values and its associated PropKeyResolver.
 //
@@ -79,9 +85,10 @@ func DefaultConfig() (*Config, format.PropKeyResolver) {
 
 // ConfigFromWebhookURL constructs a Config from a parsed webhook URL.
 //
+// The scheme decides whether TLS is used, whatever the disabletls key says.
+//
 // Parameters:
-//   - webhookURL: the webhook URL, whose query is rewritten without the
-//     config props, custom headers, and extra data.
+//   - webhookURL: the webhook URL.
 //
 // Returns:
 //   - *Config: the config, or nil on error.
@@ -89,34 +96,13 @@ func DefaultConfig() (*Config, format.PropKeyResolver) {
 //   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
 //     query, or a query prop error.
 func ConfigFromWebhookURL(webhookURL *url.URL) (*Config, format.PropKeyResolver, error) {
-	// Get default config and resolver
 	config, pkr := DefaultConfig()
 
-	// Extract query parameters
-	webhookQuery, err := serviceurl.ParseQuery(webhookURL)
-	if err != nil {
+	if err := config.readWebhook(&pkr, webhookURL); err != nil {
 		return nil, pkr, err
 	}
 
-	// Extract custom headers and extra data
-	headers, extraData := stripCustomQueryValues(webhookQuery)
-
-	// Set config properties from remaining query params
-	_, err = format.SetConfigPropsFromQuery(&pkr, webhookQuery)
-	if err != nil {
-		return nil, pkr, fmt.Errorf("setting config properties from query: %w", err)
-	}
-
-	// Update URL with modified query
-	webhookURL.RawQuery = webhookQuery.Encode()
-	// Assign webhook URL
-	config.webhookURL = webhookURL
-	// Assign extracted headers
-	config.headers = headers
-	// Assign extracted extra data
-	config.extraData = extraData
-	// Set TLS based on scheme
-	config.DisableTLS = webhookURL.Scheme == "http"
+	config.DisableTLS = webhookURL.Scheme == insecureWebhookScheme
 
 	return config, pkr, nil
 }
@@ -183,6 +169,58 @@ func (c *Config) SetURL(serviceURL *url.URL) error {
 	return c.setURL(&resolver, serviceURL)
 }
 
+// SetWebhookURL sets the webhook from its URL, such as one that a person pastes.
+//
+// The query is read as in a service URL, so it can name settings, custom
+// headers, and extra data. The settings that it leaves out keep their values.
+// An http or https scheme decides whether TLS is used, whatever the disabletls
+// key says. A URL without a scheme leaves that to the key and the config.
+//
+// Parameters:
+//   - webhookURL: the webhook URL, with or without its scheme.
+//
+// Returns:
+//   - error: [ErrInvalidWebhookURL] for a URL that does not parse or has
+//     another scheme, [ErrHostMissing] for one without a host, or the error
+//     from reading its query. The config is then unchanged.
+func (c *Config) SetWebhookURL(webhookURL string) error {
+	// A colon and two slashes after the host belong to the path or the query,
+	// such as in example.com/hook?next=https://example.org.
+	scheme, _, found := strings.Cut(webhookURL, "://")
+	hasScheme := found && !strings.ContainsAny(scheme, "/?#")
+
+	if !hasScheme {
+		webhookURL = DefaultWebhookScheme + "://" + webhookURL
+	}
+
+	// The parse error quotes the URL, which can hold credentials.
+	parsed, err := url.Parse(webhookURL)
+	if err != nil || (parsed.Scheme != DefaultWebhookScheme && parsed.Scheme != insecureWebhookScheme) {
+		return ErrInvalidWebhookURL
+	}
+
+	if err := validateWebhook(parsed); err != nil {
+		return err
+	}
+
+	// The URL is read into a copy, so a rejected query leaves the config
+	// unchanged.
+	next := *c
+	resolver := format.NewPropKeyResolver(&next)
+
+	if err := next.readWebhook(&resolver, parsed); err != nil {
+		return err
+	}
+
+	if hasScheme {
+		next.DisableTLS = parsed.Scheme == insecureWebhookScheme
+	}
+
+	*c = next
+
+	return nil
+}
+
 // WebhookURL returns the configured webhook URL, adjusted for TLS settings.
 //
 // Returns:
@@ -196,7 +234,7 @@ func (c *Config) WebhookURL() *url.URL {
 
 	if c.DisableTLS {
 		// Use HTTP if TLS is disabled
-		webhookURL.Scheme = "http"
+		webhookURL.Scheme = insecureWebhookScheme
 	}
 
 	return &webhookURL
@@ -225,6 +263,41 @@ func (c *Config) getURL(resolver types.ConfigQueryResolver) *url.URL {
 	serviceURL.Scheme = Scheme
 
 	return &serviceURL
+}
+
+// readWebhook sets the webhook from its URL, along with the settings, the custom
+// headers, and the extra data that the query holds. The settings that the query
+// leaves out keep their values.
+//
+// Parameters:
+//   - resolver: the resolver bound to the config.
+//   - webhookURL: the webhook URL.
+//
+// Returns:
+//   - error: an error wrapping [serviceurl.ErrInvalidQuery] for a malformed
+//     query, or a query prop error. The config is then left part-way changed.
+func (c *Config) readWebhook(resolver *format.PropKeyResolver, webhookURL *url.URL) error {
+	query, err := serviceurl.ParseQuery(webhookURL)
+	if err != nil {
+		return err
+	}
+
+	headers, extraData := stripCustomQueryValues(query)
+
+	// What is left of the query belongs to the webhook.
+	webhookQuery, err := format.SetConfigPropsFromQuery(resolver, query)
+	if err != nil {
+		return fmt.Errorf("setting config properties from query: %w", err)
+	}
+
+	webhook := *webhookURL
+	webhook.RawQuery = webhookQuery.Encode()
+
+	c.webhookURL = &webhook
+	c.headers = headers
+	c.extraData = extraData
+
+	return nil
 }
 
 // requestContentType returns the Content-Type of a request, as
@@ -258,17 +331,6 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 		return err
 	}
 
-	// Copy service URL
-	webhookURL := *serviceURL
-	// Extract query parameters
-	serviceQuery, err := serviceurl.ParseQuery(serviceURL)
-	if err != nil {
-		return err
-	}
-
-	// Extract custom headers and extra data
-	headers, extraData := stripCustomQueryValues(serviceQuery)
-
 	// The URL is read into a copy, so a rejected query leaves the config
 	// unchanged.
 	next := *c
@@ -279,20 +341,9 @@ func (c *Config) setURL(resolver *format.PropKeyResolver, serviceURL *url.URL) e
 		return fmt.Errorf("setting default props: %w", err)
 	}
 
-	// Set config properties from query
-	customQuery, err := format.SetConfigPropsFromQuery(&bound, serviceQuery)
-	if err != nil {
-		return fmt.Errorf("setting config properties from service URL query: %w", err)
+	if err := next.readWebhook(&bound, serviceURL); err != nil {
+		return err
 	}
-
-	// Update URL with remaining query
-	webhookURL.RawQuery = customQuery.Encode()
-	// Assign webhook URL
-	next.webhookURL = &webhookURL
-	// Assign extracted headers
-	next.headers = headers
-	// Assign extracted extra data
-	next.extraData = extraData
 
 	*c = next
 
@@ -331,8 +382,8 @@ func maskedValues(values map[string]string) map[string]string {
 
 // validateWebhook checks that a webhook URL has a host to send to.
 //
-// Reading a service URL checks the URL first, so a rejected URL leaves the
-// config unchanged. Each send checks the config's webhook URL, so a config
+// Reading a service URL or a webhook URL checks it first, so a rejected URL
+// leaves the config unchanged. Each send checks the config's webhook URL, so a config
 // built in code fails before a request.
 //
 // Parameters:

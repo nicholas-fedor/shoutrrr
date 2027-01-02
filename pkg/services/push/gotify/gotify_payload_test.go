@@ -15,23 +15,23 @@ import (
 func TestParseExtras(t *testing.T) {
 	t.Parallel()
 
-	configExtras := map[string]any{"client::display": map[string]any{"contentType": "text/plain"}}
+	configExtras := Extras{"client::display": map[string]any{"contentType": "text/plain"}}
 
 	// tests lists params with the extras each should produce.
 	tests := []struct {
 		params *types.Params
-		want   map[string]any
+		want   Extras
 		name   string
 	}{
 		{
 			name:   "param extras",
 			params: &types.Params{"extras": `{"client::display":{"contentType":"text/markdown"}}`},
-			want:   map[string]any{"client::display": map[string]any{"contentType": "text/markdown"}},
+			want:   Extras{"client::display": map[string]any{"contentType": "text/markdown"}},
 		},
 		{
 			name:   "param extras with a repeated key keep the last",
 			params: &types.Params{"extras": `{"a":1,"a":"x"}`},
-			want:   map[string]any{"a": "x"},
+			want:   Extras{"a": "x"},
 		},
 		{name: "no params", want: configExtras},
 		{name: "no extras param", params: &types.Params{"title": "Backup"}, want: configExtras},

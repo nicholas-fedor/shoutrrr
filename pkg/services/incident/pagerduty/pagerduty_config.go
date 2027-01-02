@@ -36,19 +36,19 @@ type Config struct {
 	// DedupKey identifies the alert, so later events with the same key update,
 	// acknowledge, or resolve it. Acknowledge and resolve events need it, and
 	// it holds at most 255 characters.
-	DedupKey string `desc:"Identifies the alert, at most 255 characters. Acknowledge and resolve events need it" key:"dedup_key"`
+	DedupKey string `desc:"Identifies the alert, at most 255 characters. Acknowledge and resolve events need it" key:"dedup_key" optional:""`
 	// Title becomes the summary of a trigger event, and the message then goes
 	// to the custom details.
 	Title string `default:"" desc:"Notification title, sent as the event summary" key:"title"`
 	// Details is a JSON object of custom details about the event.
-	Details string `desc:"Additional details about the incident (JSON string that will be parsed into an object)" key:"details"`
+	Details string `desc:"Additional details about the incident (JSON string that will be parsed into an object)" key:"details" optional:""`
 	// Contexts lists links and images for the event, as a JSON array or as
 	// comma-separated type:value entries.
-	Contexts string `desc:"Additional context links or images" key:"contexts"`
+	Contexts string `desc:"Additional context links or images" key:"contexts" optional:""`
 	// Client is the name of the monitoring client that triggers the event.
-	Client string `desc:"The name of the monitoring client that is triggering this event" key:"client"`
+	Client string `desc:"The name of the monitoring client that is triggering this event" key:"client" optional:""`
 	// ClientURL is the URL of the monitoring client that triggers the event.
-	ClientURL string `desc:"The URL of the monitoring client that is triggering this event" key:"client_url"`
+	ClientURL string `desc:"The URL of the monitoring client that is triggering this event" key:"client_url" optional:""`
 	// Port is the Events API port.
 	Port uint16 `default:"443" desc:"The PagerDuty API port." url:"port"`
 }

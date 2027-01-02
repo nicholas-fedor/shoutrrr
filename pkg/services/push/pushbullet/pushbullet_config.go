@@ -29,7 +29,7 @@ type Config struct {
 	// written as the path of the service URL. An empty target pushes to all of
 	// the token user's devices. A URL without a path gives one, and a send
 	// without targets pushes to all devices too.
-	Targets []string `url:"path"`
+	Targets []string `desc:"Devices, e-mail addresses, or #channels to push to. All devices when left out" optional:"" url:"path"`
 }
 
 // Scheme is the scheme part of the service configuration URL.

@@ -58,6 +58,9 @@ var (
 	ErrTemplateNotLoaded = errors.New("template has not been loaded")
 	// ErrHostMissing indicates a config without a webhook host.
 	ErrHostMissing = errors.New("host missing from config")
+	// ErrInvalidWebhookURL indicates a webhook URL that does not parse or whose
+	// scheme is neither http nor https.
+	ErrInvalidWebhookURL = errors.New("the webhook URL is not a valid http or https URL")
 )
 
 // Compile-time checks that Service implements the interfaces the router relies on.

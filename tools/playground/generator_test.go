@@ -87,6 +87,36 @@ func TestGenerateURLString(t *testing.T) {
 			wantSubstr: []string{"generic://", "192.168.1.100", "foo=bar"},
 		},
 		{
+			name:       "turns TLS off for an http webhook",
+			service:    "generic",
+			configJSON: `{"WebhookURL":"http://localhost:8080/hook","DisableTLS":"No"}`,
+			wantURL:    "generic://localhost:8080/hook?disabletls=Yes",
+		},
+		{
+			name:       "keeps the other values of a webhook without a scheme",
+			service:    "generic",
+			configJSON: `{"WebhookURL":"localhost:8080/hook","DisableTLS":"Yes","Title":"Backup"}`,
+			wantURL:    "generic://localhost:8080/hook?disabletls=Yes&title=Backup",
+		},
+		{
+			name:       "accepts a URL in the query of a webhook without a scheme",
+			service:    "generic",
+			configJSON: `{"WebhookURL":"example.com/hook?next=http://example.org"}`,
+			wantURL:    "generic://example.com/hook?next=http%3A%2F%2Fexample.org",
+		},
+		{
+			name:        "rejects a webhook URL for a service without a webhook",
+			service:     "logger",
+			configJSON:  `{"WebhookURL":"https://example.com"}`,
+			wantErrResp: true,
+		},
+		{
+			name:       "sets a JSON value by name",
+			service:    "gotify",
+			configJSON: `{"Host":"gotify.example.com","Token":"Aaa.bbb.ccc.ddd","Extras":"{\"a\": 1}"}`,
+			wantURL:    "gotify://gotify.example.com/Aaa.bbb.ccc.ddd?extras=%7B%22a%22%3A1%7D",
+		},
+		{
 			name:        "returns error for invalid service",
 			service:     "nonexistent",
 			configJSON:  `{}`,

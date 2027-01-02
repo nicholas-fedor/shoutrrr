@@ -21,7 +21,7 @@ var exampleURLs = map[string]string{
 	"fluxer":        "fluxer://chat.example.com/api/webhooks/1447000000000000001/token",
 	"generic":       "generic://192.168.1.100:8123/api/webhook",
 	"googlechat":    "googlechat://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
-	"gotify":        "gotify://gotify.example.com/AzyoeNS.D4iJLVa",
+	"gotify":        "gotify://gotify.example.com/AzyoeNS.D4iJLVa?extras=%7B%22client%3A%3Adisplay%22%3A%7B%22contentType%22%3A%22text%2Fmarkdown%22%7D%7D",
 	"hangouts":      "hangouts://chat.googleapis.com/v1/spaces/example/messages?key=abc&token=xyz",
 	"healthchecks":  "healthchecks://hc.example.com/ping/7ea17c4e-c5a1-4b0d-9e55-0c0ffee0c4ec",
 	"homeassistant": "homeassistant://token@ha.example.com",

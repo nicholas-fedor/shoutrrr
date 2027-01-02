@@ -63,6 +63,9 @@ type FieldInfo struct {
 	// URL that its config writes keeps the key whenever a URL set it, as
 	// [URLKeys] describes.
 	levelMapped bool
+	// configProp reports that the field's type is a [types.ConfigProp], which
+	// reads and writes its own text whatever its kind.
+	configProp bool
 }
 
 // DefaultBase represents the default numeric base (decimal) for fields.
@@ -162,6 +165,7 @@ func newValueFieldInfo(name string, valueType reflect.Type, base int) *FieldInfo
 		Title:          false,
 		Sensitive:      false,
 		levelMapped:    false,
+		configProp:     false,
 		replacedBy:     "",
 		replaced:       false,
 	}
@@ -205,6 +209,7 @@ func getStructFieldInfo(structType reflect.Type, enums map[string]types.EnumForm
 			ItemSeparator: ',',
 			owner:         structType,
 			index:         i,
+			configProp:    reflect.PointerTo(fieldDef.Type).Implements(configPropType),
 		}
 
 		if isNumeric(fieldDef.Type.Kind()) {

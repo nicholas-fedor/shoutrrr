@@ -78,3 +78,35 @@ func (*failingProp) GetPropValue() (string, error) {
 func (*failingProp) SetFromProp(string) error {
 	return nil
 }
+
+// TestMapConfigProp verifies that a field of a map type that is a config prop
+// is set, written, and shown through the type's own text. A map without a text
+// fails, and the query leaves it out.
+func TestMapConfigProp(t *testing.T) {
+	t.Parallel()
+
+	config := &propMapConfig{}
+	resolver := NewPropKeyResolver(config)
+
+	require.NoError(t, resolver.Set("keys", "@b@a"))
+	assert.Equal(t, propMap{"a": true, "b": true}, config.Keys)
+	require.ErrorIs(t, resolver.Set("keys", "b"), errInvalidProp)
+
+	text, err := resolver.Get("keys")
+	require.NoError(t, err)
+	assert.Equal(t, "@a@b", text)
+	assert.Contains(t, BuildQuery(&resolver), "keys=%40a%40b")
+
+	for _, item := range GetConfigFormat(config).Items {
+		if item.Field().Name == "Keys" {
+			require.IsType(t, &ValueNode{}, item)
+			assert.Equal(t, PropToken, item.TokenType())
+		}
+	}
+
+	config.Keys = propMap{"invalid": true}
+
+	_, err = resolver.Get("keys")
+	require.ErrorIs(t, err, ErrInvalidFieldValueData)
+	assert.NotContains(t, BuildQuery(&resolver), "keys=")
+}

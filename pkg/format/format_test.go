@@ -2,7 +2,10 @@ package format
 
 import (
 	"errors"
+	"maps"
 	"net/url"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,6 +28,19 @@ type subStruct struct {
 type subPropStruct struct {
 	// Value is the value without its "@" prefix.
 	Value string
+}
+
+// propMap is a map type that implements [types.ConfigProp] with its keys
+// written as "@key". A map with a key of "invalid" has no text.
+type propMap map[string]any
+
+// propMapConfig is a service config with a field of a map type that is a
+// config prop.
+type propMapConfig struct {
+	testStruct
+
+	// Keys is the field that the tests set and read.
+	Keys propMap `key:"keys" optional:""`
 }
 
 // onceProp is a [types.ConfigProp] that accepts its first parse and rejects
@@ -291,6 +307,45 @@ func (s *subPropStruct) SetFromProp(propValue string) error {
 	}
 
 	s.Value = propValue[1:]
+
+	return nil
+}
+
+// GetPropValue writes the keys in order, each with an "@" prefix.
+//
+// Returns:
+//   - string: the keys.
+//   - error: errInvalidProp for a map with an "invalid" key.
+func (m *propMap) GetPropValue() (string, error) {
+	if _, found := (*m)["invalid"]; found {
+		return "", errInvalidProp
+	}
+
+	var text strings.Builder
+	for _, key := range slices.Sorted(maps.Keys(*m)) {
+		text.WriteString("@" + key)
+	}
+
+	return text.String(), nil
+}
+
+// SetFromProp reads keys written with an "@" prefix.
+//
+// Parameters:
+//   - propValue: the keys.
+//
+// Returns:
+//   - error: errInvalidProp when the first prefix is missing.
+func (m *propMap) SetFromProp(propValue string) error {
+	rest, found := strings.CutPrefix(propValue, "@")
+	if !found {
+		return errInvalidProp
+	}
+
+	*m = propMap{}
+	for key := range strings.SplitSeq(rest, "@") {
+		(*m)[key] = true
+	}
 
 	return nil
 }

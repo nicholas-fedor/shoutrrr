@@ -452,6 +452,9 @@ Every service follows the same rules, so services behave alike for users and for
   Add a service that reads its host with `serviceurl.FixedHost` to that list.
 - The `unknown_keys` contract check adds a query key that no service uses to each service URL, and fails a service that accepts it.
   Generic and the logger are listed as exceptions, because Generic passes such keys on to the webhook and the logger ignores its URL.
+- The `generated_url` contract check gives the basic generator each setting of the fixture's URL, and fails a service whose generated URL differs.
+  A setting that the URL can leave out needs a `default` or an `optional` tag, because the generator requires a value for any other.
+  A config that is set up from a webhook URL implements `types.WebhookConfig`, so the generator and the docs playground can ask for that URL.
 - The `checked_config` contract check sends with the zero config, and with the fixture's config with each set field cleared in turn.
   It also sends with the fixture's config with each enum field set to a value outside its enum.
   When reading such a config's own URL fails, a service passes only if the send returns an error before any request or dial.

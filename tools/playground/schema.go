@@ -74,9 +74,9 @@ func listServicesJSON() string {
 // configSchemaJSON returns the config schema of a service as JSON.
 //
 // The schema lists each field the config format has, with its type, default,
-// URL part, keys, and enum names. For a config with a nil *url.URL field, such
-// as generic's, it also starts with a required WebhookURL field, since a URL
-// cannot be generated without one.
+// URL part, keys, and enum names. For a config that is set up from a webhook
+// URL, such as Generic's, it starts with a required WebhookURL field, since a
+// URL cannot be generated without one.
 //
 // Parameters:
 //   - serviceName: the service's scheme.
@@ -96,30 +96,18 @@ func configSchemaJSON(serviceName string) string {
 	configNode := format.GetConfigFormat(config)
 	fields := convertFields(configNode.Items)
 
-	// Add synthetic WebhookURL field for services with nil *url.URL fields.
-	// These services (e.g., generic) need a webhook URL set via SetURL().
-	configValue := reflect.Indirect(reflect.ValueOf(config))
-
-	for i := range configValue.NumField() {
-		field := configValue.Type().Field(i)
-		fieldValue := configValue.Field(i)
-
-		if field.Type.Kind() == reflect.Pointer &&
-			field.Type.String() == urlTypeName &&
-			fieldValue.IsNil() {
-			fields = append([]fieldSchema{{
-				Name:         "WebhookURL",
-				Type:         "string",
-				Required:     true,
-				Description:  "The webhook URL to send notifications to",
-				DefaultValue: "",
-				URLPart:      "host",
-				Keys:         nil,
-				EnumValues:   nil,
-			}}, fields...)
-
-			break
-		}
+	// A webhook is no field of its config, so it gets a field of its own here.
+	if _, ok := config.(types.WebhookConfig); ok {
+		fields = append([]fieldSchema{{
+			Name:         webhookURLName,
+			Type:         "string",
+			Required:     true,
+			Description:  "The webhook URL to send notifications to",
+			DefaultValue: "",
+			URLPart:      "host",
+			Keys:         nil,
+			EnumValues:   nil,
+		}}, fields...)
 	}
 
 	schema := configSchema{

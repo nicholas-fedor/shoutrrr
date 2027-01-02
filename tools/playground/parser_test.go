@@ -99,6 +99,28 @@ func TestParseURLString(t *testing.T) {
 	}
 }
 
+// TestParseURLStringKeepsWebhookKeys verifies that a webhook query key that
+// shares its name with a setting is read back escaped. Generating a URL from the
+// values then keeps both the webhook's value and the setting's.
+func TestParseURLStringKeepsWebhookKeys(t *testing.T) {
+	t.Parallel()
+
+	const rawURL = "generic://example.com/hook?__method=GET&__title=webhook&a=b&method=PUT&title=Alert"
+
+	var parsed parseResult
+	require.NoError(t, json.Unmarshal([]byte(parseURLString(rawURL)), &parsed))
+	assert.Equal(t, "example.com/hook?__method=GET&__title=webhook&a=b", parsed.Config[webhookURLName])
+
+	values, err := json.Marshal(parsed.Config)
+	require.NoError(t, err)
+
+	var generated struct {
+		URL string `json:"url"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(generateURLString("generic", string(values))), &generated))
+	assert.Equal(t, rawURL, generated.URL)
+}
+
 // TestValidateURLString verifies that valid URLs pass and that an invalid URL
 // or an unknown service gives an error.
 func TestValidateURLString(t *testing.T) {

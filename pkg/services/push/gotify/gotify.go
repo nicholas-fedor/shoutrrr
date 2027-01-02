@@ -142,7 +142,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 		return ErrEmptyMessage
 	}
 
-	config, extras, err := s.processConfig(ctx, params)
+	config, err := s.processConfig(ctx, params)
 	if err != nil {
 		return fmt.Errorf("failed to process config: %w", err)
 	}
@@ -155,7 +155,7 @@ func (s *Service) SendContext(ctx context.Context, message string, params *types
 	ctx, cancel := httpclient.BoundContext(ctx, s.ServiceTimeout(params))
 	defer cancel()
 
-	return s.sendRequest(ctx, s.sendClient(ctx, &config), &config, newMessageRequest(message, &config, extras))
+	return s.sendRequest(ctx, s.sendClient(ctx, &config), &config, newMessageRequest(message, &config))
 }
 
 // SetHTTPClient allows external injection of a custom HTTP client (for router propagation).
@@ -191,12 +191,13 @@ func applyLevel(config *Config, params *types.Params) {
 	}
 }
 
-// processConfig returns the config and extras of a send, with its params
-// applied and checked.
+// processConfig returns the config of a send, with its params applied and
+// checked.
 //
 // Deprecated config fields move into their replacements before the params
 // apply, so a param can still turn an option off. A priority the params set is
-// sent even when it is 0. A date is ignored, because Gotify sets it. Each
+// sent even when it is 0. An extras param that is not a JSON object is warned
+// about and leaves the configured extras. A date is ignored, because Gotify sets it. Each
 // deprecated field, param key, and the date is warned about once.
 //
 // Parameters:
@@ -205,25 +206,25 @@ func applyLevel(config *Config, params *types.Params) {
 //
 // Returns:
 //   - Config: the config for this send.
-//   - map[string]any: the extras for this send.
 //   - error: a params error or the error from the config's checks, such as
 //     [ErrHostMissing].
-func (s *Service) processConfig(ctx context.Context, params *types.Params) (Config, map[string]any, error) {
+func (s *Service) processConfig(ctx context.Context, params *types.Params) (Config, error) {
 	config := *s.Config
 
 	if err := logging.ApplyDeprecatedFields(ctx, &s.warnings, s, &config); err != nil {
-		return config, nil, err
+		return config, err
 	}
 
 	s.warnings.DeprecatedKeys(ctx, s, s.pkr.DeprecatedParams(s.Config, params))
 
-	// The extras param fills the payload instead of the config.
+	// The extras param is read below, where a malformed one does not fail the
+	// send.
 	if err := format.ApplyParams(&s.pkr, &config, params, extrasKey); err != nil {
-		return config, nil, fmt.Errorf("failed to update config from params: %w", err)
+		return config, fmt.Errorf("failed to update config from params: %w", err)
 	}
 
 	if err := config.validate(); err != nil {
-		return config, nil, err
+		return config, err
 	}
 
 	// A priority the URL or the params set, even 0, is sent as it is. The level
@@ -243,11 +244,11 @@ func (s *Service) processConfig(ctx context.Context, params *types.Params) (Conf
 	if err != nil {
 		s.LogAttrs(ctx, slog.LevelWarn, "extras param not parsed, using the configured extras",
 			slog.Any(logging.KeyError, err))
-
-		extras = config.Extras
+	} else {
+		config.Extras = extras
 	}
 
-	return config, extras, nil
+	return config, nil
 }
 
 // sendClient returns the client for a send. A send that skips certificate

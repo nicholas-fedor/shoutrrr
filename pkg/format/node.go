@@ -272,7 +272,8 @@ func getMapNode(mapValue reflect.Value, fieldInfo *FieldInfo) *ContainerNode {
 // getNode builds the tree node that represents a single config field.
 //
 // Arrays, slices, and maps become ContainerNodes.
-// Every other kind becomes a ValueNode.
+// Every other kind becomes a ValueNode. So does a [types.ConfigProp] of any
+// kind, since its text is not a list of its items.
 //
 // Parameters:
 //   - fieldVal: The reflected field value.
@@ -281,6 +282,10 @@ func getMapNode(mapValue reflect.Value, fieldInfo *FieldInfo) *ContainerNode {
 // Returns:
 //   - Node: the node for the field.
 func getNode(fieldVal reflect.Value, fieldInfo *FieldInfo) Node {
+	if fieldInfo.configProp {
+		return getValueNode(fieldVal, fieldInfo)
+	}
+
 	switch fieldInfo.Type.Kind() {
 	case reflect.Array, reflect.Slice:
 		return getArrayNode(fieldVal, fieldInfo)
@@ -379,7 +384,8 @@ func getValueNode(fieldVal reflect.Value, fieldInfo *FieldInfo) *ValueNode {
 
 // getValueNodeValue renders a field value as its display string and token type.
 //
-// Enums print via their formatter and durations via Go duration syntax.
+// Enums print via their formatter, durations via Go duration syntax, and a
+// [types.ConfigProp] via its own text.
 // All other kinds are formatted from their reflect.Kind.
 //
 // Parameters:
@@ -405,6 +411,10 @@ func getValueNodeValue(fieldValue reflect.Value, fieldInfo *FieldInfo) (string, 
 		return time.Duration(fieldValue.Int()).String(), StringToken
 	}
 
+	if fieldInfo.configProp {
+		return getPropValueString(fieldValue)
+	}
+
 	switch kind {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		val := strconv.FormatUint(fieldValue.Uint(), base)
@@ -427,11 +437,7 @@ func getValueNodeValue(fieldValue reflect.Value, fieldInfo *FieldInfo) (string, 
 	case reflect.Array, reflect.Slice, reflect.Map:
 		return getContainerValueString(fieldValue, fieldInfo), UnknownToken
 	case reflect.Pointer, reflect.Struct:
-		if val, err := GetConfigPropString(fieldValue); err == nil {
-			return val, PropToken
-		}
-
-		return "<ERR>", ErrorToken
+		return getPropValueString(fieldValue)
 	case reflect.Invalid,
 		reflect.Uintptr,
 		reflect.Float32,
@@ -506,4 +512,22 @@ func getContainerValueString(fieldValue reflect.Value, fieldInfo *FieldInfo) str
 	}
 
 	return stringBuilder.String()
+}
+
+// getPropValueString renders a [types.ConfigProp] as its display string and
+// token type.
+//
+// Parameters:
+//   - fieldValue: the property to render, or a pointer to it.
+//
+// Returns:
+//   - string: the text the property writes, or "<ERR>" when it has none.
+//   - NodeTokenType: [PropToken], or [ErrorToken] for a value without a text.
+func getPropValueString(fieldValue reflect.Value) (string, NodeTokenType) {
+	value, err := GetConfigPropString(fieldValue)
+	if err != nil {
+		return "<ERR>", ErrorToken
+	}
+
+	return value, PropToken
 }
