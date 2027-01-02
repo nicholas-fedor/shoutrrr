@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 
+- Update peter-evans/create-pull-request action to v8.1.7 by @renovate[bot] in [#2756](https://github.com/nicholas-fedor/shoutrrr/pull/2756)
 - Restore the upstream copyright notice in the license by @nicholas-fedor in [#2747](https://github.com/nicholas-fedor/shoutrrr/pull/2747)
 - Update axllent/mailpit docker tag to v1.35.2 by @renovate[bot] in [#2743](https://github.com/nicholas-fedor/shoutrrr/pull/2743)
 - Update peter-evans/create-pull-request action to v8.1.6 by @renovate[bot] in [#2737](https://github.com/nicholas-fedor/shoutrrr/pull/2737)
